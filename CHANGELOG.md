@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.18 — stable
+
+- API 31/32 live blur: FULL live blur now enables on Android 12/12L — GPU qualification no longer needs the API 33 fence; on 31/32 the probe waits on the image planes instead, on a dedicated thread.
+- Notes: API 31 is provisional (Haze recapture cost on 31 is unmeasured); older TVs (likely API 30 and below) still use static frost.
+- Tests: 361 JVM tests, all passing; lint 0 errors.
+
 ## 2.7.17 — stable
 
 - Liquid glass Phase 1: whole-launcher iOS-style liquid glass with live backdrop blur — the floating header blurs scrolling posters (Haze 2.1.0), glass tokens with WCAG contrast gates, wallpaper-tinted frost, focus springs, and dialog blur-behind with an always-present fallback.
