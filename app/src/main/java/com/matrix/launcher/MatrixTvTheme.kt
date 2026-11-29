@@ -60,6 +60,13 @@ private val matrixTypography = Typography(
     labelSmall = matrixText(11, 16, FontWeight.Medium)
 )
 
+internal fun matrixColorScheme(theme: ThemeState) = darkColorScheme(
+    primary = Color(theme.accent), onPrimary = Color(GlassContrast.contrastingBase(theme.accent)),
+    background = Color(theme.background), onBackground = Color(theme.text),
+    surface = Color(theme.panel), onSurface = Color(theme.text),
+    surfaceVariant = Color(theme.surface), onSurfaceVariant = Color(theme.textSecondary)
+)
+
 /** TV Material components use the existing Matrix roles, licensed typeface and visual direction. */
 @Composable
 internal fun MatrixTvTheme(theme: ThemeState = MatrixLayout.theme, content: @Composable () -> Unit) {
@@ -68,14 +75,8 @@ internal fun MatrixTvTheme(theme: ThemeState = MatrixLayout.theme, content: @Com
         override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
             ComposeRevealPolicy.distance(offset, size, containerSize, inset)
     } }
-    val background = Color(theme.background)
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(theme.accent), onPrimary = Color.Black,
-            background = background, onBackground = Color(theme.text),
-            surface = Color(theme.panel), onSurface = Color(theme.text),
-            surfaceVariant = Color(theme.surface), onSurfaceVariant = Color(theme.textSecondary)
-        ),
+        colorScheme = matrixColorScheme(theme),
         typography = matrixTypography
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground,

@@ -20,8 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -46,9 +44,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -80,33 +75,14 @@ internal object MatrixControlStyle {
  * Fill includes the strongest edge highlight when solving contrast; draw edge light only at the rim.
  * Geometry continues to come from MatrixLayout.panelCorner/cardCorner. */
 internal object MatrixGlass {
-    enum class Role { NowPlaying, Panel }
+    enum class Role { Toolbar, NowPlaying }
     val blurRadius = 18.dp // Never exceed 24dp; raising this requires device measurement. Used by dialog blur-behind.
     val edgeWidth = .75.dp
     val toolbarCorner = 28.dp
-    val toolbarShape = RoundedCornerShape(toolbarCorner)
-    private val homeTint = Color(HomeGlassPolicy.tint)
-    val favoritesWash = Brush.verticalGradient(listOf(.10f, .035f, .055f).map { wash ->
-        homeTint.copy(alpha = HomeGlassPolicy.tintAlpha.toFloat())
-            .compositeOver(Color.White.copy(alpha = wash))
-    })
-
-    fun toolbarFill(scrim: GlassScrim): Color {
-        val alpha = scrim.tintAlpha + scrim.alpha * (1 - scrim.tintAlpha)
-        return Color(GlassContrast.over(HomeGlassPolicy.tint, scrim.tintAlpha / alpha, scrim.base))
-            .copy(alpha = alpha.toFloat())
-    }
-
-    data class Material(val fill: Brush, val tint: Color, val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
-    fun material(role: Role, analysis: WallpaperAnalysis, foreground: Color): Material {
+    data class Material(val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
+    fun panelMaterial(analysis: WallpaperAnalysis, foreground: Color): Material {
         val light = analysis.luminance.toFloat().coerceIn(0f, 1f)
-        val minimum = when (role) {
-            Role.NowPlaying -> .72
-            Role.Panel -> .85 + .10 * light
-        }
-        val tintAlpha = when (role) { Role.NowPlaying -> .08; Role.Panel -> .04 }
-        val scrim = GlassContrast.scrim(foreground.toArgb(), analysis.tint, tintAlpha, .15, minimum)
-        val tint = Color(analysis.tint).copy(alpha = scrim.tintAlpha.toFloat())
+        val scrim = GlassContrast.scrim(foreground.toArgb(), analysis.tint, .04, .15, .85 + .10 * light)
         // Collapse base + tint into one translucent fill with equivalent source-over composition.
         val alpha = scrim.tintAlpha + scrim.alpha * (1 - scrim.tintAlpha)
         val mix = if (alpha == 0.0) 0.0 else scrim.tintAlpha / alpha
@@ -117,7 +93,7 @@ internal object MatrixGlass {
         val litAlpha = alpha + scrim.highlightAlpha * (1 - alpha)
         val litMix = if (litAlpha == 0.0) 0.0 else scrim.highlightAlpha / litAlpha
         val lit = Color(GlassContrast.over(analysis.tint, litMix, fill.toArgb())).copy(alpha = litAlpha.toFloat())
-        return Material(Brush.verticalGradient(listOf(lit, fill, fill)), tint, edge, scrim, listOf(lit, fill, fill))
+        return Material(edge, scrim, listOf(lit, fill, fill))
     }
 }
 
@@ -308,7 +284,7 @@ internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
 /** Correct icon-only geometry; shares the text controls' visual tokens, never their row padding. */
 @Composable
 internal fun MatrixIconButton(icon: Int, label: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier, role: MatrixControlRole = MatrixControlRole.Action, compact: Boolean = false, contentAlpha: Float = 1f) {
+    modifier: Modifier = Modifier, role: MatrixControlRole = MatrixControlRole.Action, compact: Boolean = false, contentAlpha: Float = 1f, chrome: HomeGlassPolicy.ChromeTone? = null) {
     val inspection = LocalMatrixUiInspection.current
     val geometry = remember(label) { MatrixIconGeometry() }
     DisposableEffect(inspection, label) {
@@ -321,28 +297,39 @@ internal fun MatrixIconButton(icon: Int, label: String, onClick: () -> Unit,
             .onGloballyPositioned { geometry.button = it.boundsInRoot() },
         shape = ButtonDefaults.shape(MatrixControlStyle.shape),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
-        colors = matrixControlColors(role), border = matrixControlBorder(role)) {
+        colors = matrixControlColors(role, chrome), border = matrixControlBorder(role, chrome)) {
+        val contentColor = LocalContentColor.current
+        val alpha = if (chrome != null && contentColor == Color(chrome.focusedGlyph)) 1f else contentAlpha
         Icon(painterResource(icon), label,
             Modifier.size(MatrixControlStyle.iconSize).onGloballyPositioned { geometry.icon = it.boundsInRoot() },
-            tint = LocalContentColor.current.copy(alpha = contentAlpha))
+            tint = contentColor.copy(alpha = alpha))
     }
 }
 
 @Composable
-private fun matrixControlColors(role: MatrixControlRole = MatrixControlRole.Action): ButtonColors {
+private fun matrixControlColors(role: MatrixControlRole, chrome: HomeGlassPolicy.ChromeTone? = null): ButtonColors {
+    if (chrome != null) {
+        val foreground = Color(chrome.foreground)
+        return ButtonDefaults.colors(
+            containerColor = foreground.copy(alpha = matrixButtonFaceAlpha), contentColor = foreground,
+            focusedContainerColor = foreground, focusedContentColor = Color(chrome.focusedGlyph))
+    }
     val colors = MaterialTheme.colorScheme
     val destructive = role == MatrixControlRole.Destructive
+    val (focusedFill, focusedContent) = matrixFocusedControlColors(colors, role)
     return ButtonDefaults.colors(
         containerColor = if (destructive) colors.errorContainer else MatrixControlStyle.fill(colors),
         contentColor = if (destructive) colors.onErrorContainer else colors.onSurface,
-        focusedContainerColor = if (destructive) colors.error else colors.primary,
-        focusedContentColor = if (destructive) colors.onError else colors.onPrimary)
+        focusedContainerColor = focusedFill, focusedContentColor = focusedContent)
 }
 
+internal fun matrixFocusedControlColors(colors: ColorScheme, role: MatrixControlRole): Pair<Color, Color> =
+    if (role == MatrixControlRole.Destructive) colors.error to colors.onError else colors.primary to colors.onPrimary
+
 @Composable
-private fun matrixControlBorder(role: MatrixControlRole = MatrixControlRole.Action): ButtonBorder {
+private fun matrixControlBorder(role: MatrixControlRole, chrome: HomeGlassPolicy.ChromeTone? = null): ButtonBorder {
     val colors = MaterialTheme.colorScheme
-    val (border, focusedBorder) = matrixControlBorders(role, colors.onSurface, colors.error, colors.onErrorContainer)
+    val (border, focusedBorder) = matrixControlBorders(role, chrome?.let { Color(it.foreground) } ?: colors.onSurface, colors.error, colors.onErrorContainer)
     return ButtonDefaults.border(border = border, focusedBorder = focusedBorder)
 }
 

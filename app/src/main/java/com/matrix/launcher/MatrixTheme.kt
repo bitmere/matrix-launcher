@@ -89,12 +89,20 @@ internal object MatrixTheme {
             } ?: return fail("'$name' must be a number")
         }
 
-        val background = colours["background"] ?: ThemeState.DEFAULT_BACKGROUND
-        val panel = colours["panel"] ?: ThemeState.DEFAULT_PANEL
-        val surface = colours["surface"] ?: ThemeState.DEFAULT_SURFACE
-        val text = colours["text"] ?: ThemeState.DEFAULT_TEXT
-        val textSecondary = colours["textSecondary"] ?: ThemeState.DEFAULT_TEXT_SECONDARY
-        val accent = colours["accent"] ?: text
+        val rawBackground = colours["background"] ?: ThemeState.DEFAULT_BACKGROUND
+        val background = GlassContrast.onBase(rawBackground, ThemeState.DEFAULT_BACKGROUND)
+        val panel = GlassContrast.onBase(colours["panel"] ?: ThemeState.DEFAULT_PANEL, background)
+        val surface = GlassContrast.onBase(colours["surface"] ?: ThemeState.DEFAULT_SURFACE, background)
+        fun foreground(name: String, default: Int, target: Double): Int? {
+            val raw = colours[name] ?: default
+            val composite = GlassContrast.onBase(raw, background)
+            if (GlassContrast.ratio(composite, background) >= target) return composite
+            // Recover saved alpha-bearing roles and defaults against the displayed base.
+            val opaque = raw or HomeGlassPolicy.black
+            if (raw == opaque && rawBackground == background && name in colours) return null
+            return if (GlassContrast.ratio(opaque, background) >= target) opaque
+                else GlassContrast.contrastingBase(background)
+        }
         val radius = numbers["radius"]?.toFloat() ?: ThemeState.DEFAULT_RADIUS_DP
         val gap = numbers["gap"]?.toFloat() ?: ThemeState.DEFAULT_GAP_DP
         val focusScale = numbers["focusScale"]?.toFloat() ?: ThemeState.DEFAULT_FOCUS_SCALE
@@ -104,12 +112,11 @@ internal object MatrixTheme {
         if (gap !in 0f..32f) return fail("gap must be 0–32dp (was $gap)")
         if (focusScale !in 1.0f..1.08f) return fail("focusScale must be 1.0–1.08 (was $focusScale)")
         if (tileSize !in 3..6) return fail("tileSize must be 3–6 (was $tileSize)")
-        if (contrastRatio(text, background) < 4.5) {
-            return fail("text/background contrast must be at least 4.5")
-        }
-        if (contrastRatio(textSecondary, background) < 3.0) {
-            return fail("textSecondary/background contrast must be at least 3.0")
-        }
+        val text = foreground("text", ThemeState.DEFAULT_TEXT, GlassContrast.text)
+            ?: return fail("text/background contrast must be at least 4.5")
+        val textSecondary = foreground("textSecondary", ThemeState.DEFAULT_TEXT_SECONDARY, GlassContrast.largeTextAndBoundary)
+            ?: return fail("textSecondary/background contrast must be at least 3.0")
+        val accent = colours["accent"]?.takeIf { it ushr 24 != 0 }?.let { GlassContrast.onBase(it, background) } ?: text
         return ThemeState(background, panel, surface, text, textSecondary, accent,
             radius, gap, focusScale, tileSize, ignoredReason = null, fromFile = true)
     }
@@ -219,10 +226,12 @@ internal object MatrixTheme {
         put("tileSize", state.tileSize)
     }.toString()
 
-    /** Write a state to theme.json in the app's files dir (IO thread). */
-    fun save(filesDir: File, state: ThemeState) {
+    /** Write theme.json on the IO thread and return the same resolved state as load. */
+    fun save(filesDir: File, state: ThemeState): ThemeState {
         val text = encode(state)
-        require(parse(text).ignoredReason == null) { "Invalid theme" }
+        val resolved = parse(text)
+        require(resolved.ignoredReason == null) { "Invalid theme" }
         BoundedInput.replace(File(filesDir, THEME_FILE_NAME), text)
+        return resolved
     }
 }

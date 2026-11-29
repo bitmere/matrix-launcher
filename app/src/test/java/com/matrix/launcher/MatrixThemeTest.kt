@@ -2,6 +2,7 @@ package com.matrix.launcher
 
 import org.junit.Assert.*
 import org.junit.Test
+import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import java.nio.file.Files
 
@@ -58,6 +59,62 @@ class MatrixThemeTest {
         assertEquals(ThemeState.DEFAULT_TEXT, state.text)
         // Dim secondary text below the 3.0 minimum is rejected too.
         assertNotNull(MatrixTheme.parse("""{"textSecondary":"#FF222222"}""").ignoredReason)
+    }
+
+    @Test fun transparentWhiteTextIsNormalizedToOpaqueWhite() {
+        // The audit's headline case: {"text":"#00FFFFFF"} used to pass at
+        // 21:1 because contrast ignores alpha, then rendered invisible.
+        val state = MatrixTheme.parse("""{"text":"#00FFFFFF"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFFFFFFFF.toInt(), state.text)
+        assertEquals(255, state.text ushr 24)
+    }
+
+    @Test fun lightBackgroundWithDarkTextStaysVisible() {
+        val state = MatrixTheme.parse("""{"background":"#FFFFFFFF","text":"#FF000000"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFFFFFFFF.toInt(), state.background)
+        assertEquals(0xFF000000.toInt(), state.text)
+        // The default light-grey secondary cannot be read on white, so it
+        // migrates to a visible fallback instead of staying invisible.
+        assertEquals(0xFF000000.toInt(), state.textSecondary)
+    }
+
+    @Test fun intermediateGreyTextIsJudgedByItsOpaqueContrast() {
+        // #FF999999 passes 4.5:1 on black and is kept; #FF666666 does not,
+        // and an explicitly imported failing colour still rejects the file.
+        val passing = MatrixTheme.parse("""{"text":"#FF999999"}""")
+        assertNull(passing.ignoredReason)
+        assertEquals(0xFF999999.toInt(), passing.text)
+        val failing = MatrixTheme.parse("""{"text":"#FF666666"}""")
+        assertNotNull(failing.ignoredReason)
+        assertEquals(ThemeState.DEFAULT_TEXT, failing.text)
+    }
+
+    @Test fun translucentPanelCompositesOverTheHomeBase() {
+        val state = MatrixTheme.parse("""{"panel":"#801C1E24"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFF0E0F12.toInt(), state.panel)
+        assertEquals(255, state.panel ushr 24)
+    }
+
+    @Test fun translucentBackgroundMigratesTextToAVisibleColour() {
+        // Half-white over the default black base is mid-grey; the default
+        // white text cannot be read on it, so it migrates to black.
+        val state = MatrixTheme.parse("""{"background":"#80FFFFFF"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFF808080.toInt(), state.background)
+        assertEquals(0xFF000000.toInt(), state.text)
+        assertEquals(0xFF000000.toInt(), state.textSecondary)
+    }
+
+    @Test fun transparentAccentFallsBackToText() {
+        val state = MatrixTheme.parse("""{"accent":"#00000000"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(ThemeState.DEFAULT_TEXT, state.accent)
+        val translucent = MatrixTheme.parse("""{"accent":"#804D9FFF"}""")
+        assertNull(translucent.ignoredReason)
+        assertEquals(0xFF275080.toInt(), translucent.accent)
     }
 
     @Test fun missingFileYieldsDefaults() {
@@ -192,6 +249,52 @@ class MatrixThemeTest {
             assertEquals(1.05f, loaded.focusScale, 0.001f)
             assertEquals(4, loaded.tileSize)
             assertEquals(0xFF4DA3FF.toInt(), loaded.accent)
+        } finally {
+            File(dir, THEME_FILE_NAME).delete()
+            dir.delete()
+        }
+    }
+
+    @Test fun whiteSurfaceEditFavoritesStaysReadableInBothFocusStates() {
+        // The re-audit's exact case: {"surface":"#FFFFFF"} gave white text on a
+        // white card — 1.00:1 focused, 1.47:1 idle — and a white pencil icon.
+        val state = MatrixTheme.parse("""{"surface":"#FFFFFFFF"}""")
+        assertNull(state.ignoredReason)
+        val scheme = matrixColorScheme(state)
+        for (focused in listOf(false, true)) {
+            val tone = matrixActionCardTone(focused, scheme)
+            assertEquals(255, tone.foreground ushr 24)
+            assertEquals(255, tone.fill ushr 24)
+            assertTrue("focused=$focused", GlassContrast.ratio(tone.foreground, tone.fill) >= GlassContrast.text)
+        }
+        assertEquals(HomeGlassPolicy.black, matrixActionCardTone(true, scheme).foreground)
+        assertEquals(HomeGlassPolicy.black, matrixActionCardTone(false, scheme).foreground)
+    }
+
+    @Test fun blackAccentFocusedControlsUseAContrastingForeground() {
+        val state = MatrixTheme.parse("""{"accent":"#FF000000"}""")
+        assertNull(state.ignoredReason)
+        val scheme = matrixColorScheme(state)
+        assertEquals(HomeGlassPolicy.white, scheme.onPrimary.toArgb())
+        val (fill, content) = matrixFocusedControlColors(scheme, MatrixControlRole.Action)
+        assertEquals(scheme.primary, fill)
+        assertEquals(scheme.onPrimary, content)
+        assertTrue(GlassContrast.ratio(content.toArgb(), fill.toArgb()) >= GlassContrast.text)
+        // Destructive controls keep their own error pair.
+        val (errorFill, errorContent) = matrixFocusedControlColors(scheme, MatrixControlRole.Destructive)
+        assertEquals(scheme.error, errorFill)
+        assertEquals(scheme.onError, errorContent)
+    }
+
+    @Test fun presetSaveAppliesTheSameResolvedStateAsReload() {
+        val dir = Files.createTempDirectory("matrix-theme-test").toFile()
+        try {
+            val state = ThemeState.defaults().copy(accent = 0xFF000000.toInt(), surface = 0xFFFFFFFF.toInt())
+            val saved = MatrixTheme.save(dir, state)
+            val loaded = MatrixTheme.load(dir)
+            assertNull(loaded.ignoredReason)
+            assertEquals(saved, loaded)
+            assertEquals(HomeGlassPolicy.white, matrixColorScheme(saved).onPrimary.toArgb())
         } finally {
             File(dir, THEME_FILE_NAME).delete()
             dir.delete()

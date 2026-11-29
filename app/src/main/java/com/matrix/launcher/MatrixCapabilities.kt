@@ -6,6 +6,29 @@ import androidx.compose.runtime.compositionLocalOf
 internal enum class MatrixMaterialQuality { FULL, STATIC, CHEAP }
 internal enum class MatrixMotionPolicy { NORMAL, REDUCED }
 
+internal data class WallpaperWorkState private constructor(private val mode: Mode, private val epoch: Long) {
+    private enum class Mode { READY, PRESSURE, STOPPED, FAILED }
+
+    val allowed get() = mode == Mode.READY
+
+    fun trim(foreground: Boolean) = when {
+        mode == Mode.FAILED -> this
+        foreground -> moveTo(Mode.PRESSURE)
+        else -> stop()
+    }
+
+    fun stop() = if (mode == Mode.FAILED) this else moveTo(Mode.STOPPED)
+    fun resume() = if (mode == Mode.STOPPED) moveTo(Mode.READY) else this
+    fun fail() = moveTo(Mode.FAILED)
+    fun accepts(started: WallpaperWorkState) = allowed && this == started
+
+    private fun moveTo(next: Mode) = if (mode == next) this else WallpaperWorkState(next, epoch + 1)
+
+    companion object {
+        val Stopped = WallpaperWorkState(Mode.STOPPED, 0)
+    }
+}
+
 /** Material, motion and cross-window support are independent runtime decisions. */
 internal data class MatrixCapabilities(
     val material: MatrixMaterialQuality,
@@ -16,6 +39,9 @@ internal data class MatrixCapabilities(
     val wallpaper get() = material != MatrixMaterialQuality.CHEAP
     val animations get() = material == MatrixMaterialQuality.FULL && motion == MatrixMotionPolicy.NORMAL
     val transitions get() = material != MatrixMaterialQuality.CHEAP && motion == MatrixMotionPolicy.NORMAL
+
+    fun withWallpaperWork(state: WallpaperWorkState) =
+        if (state.allowed) this else copy(material = MatrixMaterialQuality.CHEAP)
     companion object {
         val FULL = MatrixCapabilities(MatrixMaterialQuality.FULL)
         val STATIC = MatrixCapabilities(MatrixMaterialQuality.STATIC)

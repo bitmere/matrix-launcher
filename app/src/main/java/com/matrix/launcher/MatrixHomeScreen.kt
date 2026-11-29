@@ -141,10 +141,9 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     BackHandler(enabled = page != "home" && page != "order") { back() }
 
     val reducedMotion = rememberMatrixReducedMotion()
-    val glassSource = rememberMatrixGlassSource(repository, wallpaper, wallpaperGeneration, reducedMotion)
+    val glassSource = rememberMatrixGlassSource(wallpaper, wallpaperGeneration, fadeFrost = page != "home" && !reducedMotion)
     val inheritedCapabilities = LocalMatrixCapabilities.current
-    val glassCapabilities = inheritedCapabilities.copy(
-        material = if (glassSource.allocationFailed) MatrixMaterialQuality.CHEAP else inheritedCapabilities.material,
+    val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)
     CompositionLocalProvider(LocalMatrixGlassSource provides glassSource, LocalMatrixCapabilities provides glassCapabilities) {
     CompositionLocalProvider(LocalMatrixSurfaceVisible provides (page == "home")) {

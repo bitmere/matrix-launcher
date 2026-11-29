@@ -23,7 +23,7 @@ internal fun MatrixPanel(wide: Boolean = false, content: @Composable BoxScope.()
     val analysis = LocalMatrixGlassSource.current?.analysis ?: WallpaperAnalysis.Empty
     val foreground = androidx.tv.material3.MaterialTheme.colorScheme.onSurface
     val glassBorder = remember(analysis, foreground) {
-        MatrixGlass.material(MatrixGlass.Role.Panel, analysis, foreground).edgeLight
+        MatrixGlass.panelMaterial(analysis, foreground).edgeLight
     }
     MatrixBackdropSurface(
         modifier = Modifier

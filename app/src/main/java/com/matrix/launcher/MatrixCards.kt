@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -30,6 +31,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlin.math.roundToInt
 import androidx.tv.material3.Border
 import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.ClassicCard
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -178,7 +184,8 @@ internal object MatrixCardDefaults {
 @Composable
 internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, width: Dp,
                            onFocus: (String, Int) -> Unit, modifier: Modifier = Modifier,
-                           onLongClick: (() -> Unit)? = null, showTitle: Boolean = true, onClick: () -> Unit) {
+                           onLongClick: (() -> Unit)? = null, showTitle: Boolean = true,
+                           artworkBounds: ((LayoutCoordinates) -> Unit)? = null, onClick: () -> Unit) {
     val art by rememberMatrixBanner(app.id, repository)
     val fallback = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val palette = remember(art?.second, fallback) { ArtworkPalette.app(art?.second ?: fallback) }
@@ -194,7 +201,7 @@ internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, wi
         colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
         scale = MatrixCardDefaults.scale(),
         image = {
-            MatrixArtwork(16f / 9f, focused, palette = palette) {
+            MatrixArtwork(16f / 9f, focused, palette = palette, artworkBounds = artworkBounds) {
                 if (art != null) Image(art!!.first.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else Image(painterResource(R.drawable.ic_apps), null, Modifier.size(32.dp))
             }
@@ -206,17 +213,22 @@ internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, wi
     )
 }
 
+internal fun matrixActionCardTone(focused: Boolean, colors: ColorScheme): HomeGlassPolicy.SolidTone =
+    HomeGlassPolicy.badge(cardTitleColor(focused, colors.onSurface, colors.onSurfaceVariant).toArgb(),
+        colors.surfaceVariant.toArgb(), colors.background.toArgb())
+
 @Composable
 internal fun MatrixActionCard(title: String, icon: Int, width: Dp, click: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
+    val tone = matrixActionCardTone(focused, MaterialTheme.colorScheme)
+    val foreground = Color(tone.foreground)
     ClassicCard(onClick = click, interactionSource = interaction, modifier = modifier.matrixFocusScale(interaction).width(width).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }, scale = MatrixCardDefaults.scale(),
-        image = { MatrixArtwork(16f / 9f, focused) {
+        image = { MatrixArtwork(16f / 9f, focused, fill = Color(tone.fill)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(painterResource(icon), null, Modifier.size(40.dp))
+                Image(painterResource(icon), null, Modifier.size(40.dp), colorFilter = ColorFilter.tint(foreground))
                 Text(title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp),
-                    color = cardTitleColor(focused, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant),
-                    fontWeight = cardTitleWeight(focused))
+                    color = foreground, fontWeight = cardTitleWeight(focused))
             }
         } }, title = {}, colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border())
 }
@@ -248,7 +260,7 @@ internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: Co
 @Composable
 internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Unit,
                              modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width,
-                             captionModifier: Modifier = Modifier, onClick: () -> Unit) {
+                             home: HomeMediaCardLayout? = null, onClick: () -> Unit) {
     val progress = if (card.duration > 0 && card.position > 0)
         (card.position.toDouble() / card.duration).coerceIn(0.0, 1.0).toFloat() else null
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -269,7 +281,101 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         if (card.image.isBlank()) null
         else ImageRequest.Builder(context).data(card.image).size(imageWidth, imageHeight).crossfade(false).allowRgb565(true).build()
     }
+    val colors = MaterialTheme.colorScheme
+    val badge = remember(colors.surface, colors.onSurface, colors.background) {
+        HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
+    }
+    val badgeText = Color(badge.foreground)
+    val badgeSurface = Color(badge.fill)
     val interaction = remember { MutableInteractionSource() }
+    val artwork: @Composable (Modifier) -> Unit = { frame ->
+        MatrixArtwork(frameAspect, focused, frame, sourceAspect,
+            artworkBounds = home?.bounds?.let { bounds -> { bounds.artwork = it } }) {
+            if (request != null) AsyncImage(
+                model = request,
+                contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                onLoading = { posterOutcome = PosterOutcome.Loading },
+                onSuccess = {
+                    val aspect = ArtworkFit.aspect(it.result.drawable.intrinsicWidth, it.result.drawable.intrinsicHeight, frameAspect)
+                    artworkAspects.put(card.image, aspect)
+                    sourceAspect = aspect
+                    posterOutcome = PosterOutcome.Loaded
+                },
+                onError = { posterOutcome = PosterOutcome.Failed }
+            ) else Image(painterResource(R.drawable.ic_apps), null, Modifier.align(Alignment.Center).size(32.dp))
+            if (posterState == PosterState.Loading || posterState == PosterState.Error) {
+                PosterStateMark(posterState, Modifier.fillMaxSize())
+            }
+            if (card.mediaType.isNotBlank()) Text(card.mediaType, Modifier.align(Alignment.TopStart).padding(8.dp)
+                .background(if (home != null) badgeSurface else colors.surface.copy(alpha = .94f), MatrixControlStyle.shape)
+                .padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                color = if (home != null) badgeText else colors.onSurface, maxLines = 1)
+            val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
+            val isUpcoming = remember(card.metadata, ratingBadge) {
+                ratingBadge == null && (
+                    card.metadata.contains("Upcoming", ignoreCase = true) ||
+                        card.metadata.trim().let { m ->
+                            val y = m.filter(Char::isDigit).take(4).toIntOrNull()
+                            y != null && y >= currentYear
+                        }
+                )
+            }
+            if (ratingBadge != null) {
+                Text(
+                    text = ratingBadge,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .then(if (home != null) Modifier.background(badgeSurface, MatrixControlStyle.shape) else Modifier
+                            .background(Color(0xEE111524), MatrixControlStyle.shape)
+                            .border(0.8.dp, Color(0xFFF59E0B).copy(alpha = .75f), MatrixControlStyle.shape))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (home != null) badgeText else Color(0xFFFFD166),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            } else if (isUpcoming) {
+                Text(
+                    text = "UPCOMING",
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .then(if (home != null) Modifier.background(badgeSurface, MatrixControlStyle.shape) else Modifier
+                            .background(Color(0xEE0F172A), MatrixControlStyle.shape)
+                            .border(0.8.dp, Color(0xFF38BDF8).copy(alpha = .6f), MatrixControlStyle.shape))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (home != null) badgeText else Color(0xFF38BDF8),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+            if (progress != null) {
+                MatrixPlaybackProgress(progress, Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 10.dp, vertical = 7.dp).fillMaxWidth())
+            }
+        }
+    }
+    val title: @Composable () -> Unit = {
+        val style = MaterialTheme.typography.bodyMedium
+        Text(card.title, Modifier.fillMaxWidth(), style = home?.captions?.style(style) ?: style,
+            color = home?.captions?.color ?: cardTitleColor(focused, colors.onSurface, colors.onSurfaceVariant),
+            fontWeight = cardTitleWeight(focused),
+            textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    val details: @Composable () -> Unit = {
+        val style = MaterialTheme.typography.bodySmall
+        val captionStyle = home?.captions?.style(style) ?: style
+        val captionColor = home?.captions?.color ?: colors.onSurfaceVariant
+        val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
+        if (metaText.isNotBlank()) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
+            style = captionStyle, color = captionColor,
+            textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (card.mediaType.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
+            style = captionStyle, color = captionColor,
+            textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
     ClassicCard(
         interactionSource = interaction,
         onClick = onClick, onLongClick = null,
@@ -279,87 +385,65 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
         scale = MatrixCardDefaults.scale(),
         image = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            MatrixArtwork(frameAspect, focused, Modifier.width(artworkWidth), sourceAspect) {
-                if (request != null) AsyncImage(
-                    model = request,
-                    contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                    onLoading = { posterOutcome = PosterOutcome.Loading },
-                    onSuccess = {
-                        val aspect = ArtworkFit.aspect(it.result.drawable.intrinsicWidth, it.result.drawable.intrinsicHeight, frameAspect)
-                        artworkAspects.put(card.image, aspect)
-                        sourceAspect = aspect
-                        posterOutcome = PosterOutcome.Loaded
-                    },
-                    onError = { posterOutcome = PosterOutcome.Failed }
-                ) else Image(painterResource(R.drawable.ic_apps), null, Modifier.align(Alignment.Center).size(32.dp))
-                if (posterState == PosterState.Loading || posterState == PosterState.Error) {
-                    PosterStateMark(posterState, Modifier.fillMaxSize())
-                }
-                if (card.mediaType.isNotBlank()) Text(card.mediaType, Modifier.align(Alignment.TopStart).padding(8.dp)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = .94f), MatrixControlStyle.shape)
-                    .padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
-                val isUpcoming = remember(card.metadata, ratingBadge) {
-                    ratingBadge == null && (
-                        card.metadata.contains("Upcoming", ignoreCase = true) ||
-                            card.metadata.trim().let { m ->
-                                val y = m.filter(Char::isDigit).take(4).toIntOrNull()
-                                y != null && y >= currentYear
-                            }
-                    )
-                }
-                if (ratingBadge != null) {
-                    Text(
-                        text = ratingBadge,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .background(Color(0xEE111524), MatrixControlStyle.shape)
-                            .border(0.8.dp, Color(0xFFF59E0B).copy(alpha = 0.75f), MatrixControlStyle.shape)
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFFD166),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                } else if (isUpcoming) {
-                    Text(
-                        text = "UPCOMING",
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .background(Color(0xEE0F172A), MatrixControlStyle.shape)
-                            .border(0.8.dp, Color(0xFF38BDF8).copy(alpha = 0.6f), MatrixControlStyle.shape)
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF38BDF8),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-                if (progress != null) {
-                    MatrixPlaybackProgress(progress, Modifier.align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp, vertical = 7.dp).fillMaxWidth())
-                }
-            }
+            if (home == null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { artwork(Modifier.width(artworkWidth)) }
+            } else {
+                HomeMediaCardContent(home, artworkWidth, frameAspect, artwork, title, details)
             }
         },
-        title = { Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).then(captionModifier)) {
-            Text(card.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
-                color = cardTitleColor(focused, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant),
-                fontWeight = cardTitleWeight(focused),
-                textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
-            if (metaText.isNotBlank()) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (card.mediaType.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        } }
+        title = {
+            if (home == null) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                title()
+                details()
+            }
+        }
     )
+}
+
+internal data class HomeMediaCardLayout(
+    val viewportHeight: Dp,
+    val captions: HomeTextSection,
+    val onCaptionBounds: (Int, Int) -> Unit,
+    val bounds: MatrixHomeCardBounds? = null,
+)
+
+@Composable
+private fun HomeMediaCardContent(
+    home: HomeMediaCardLayout,
+    preferredWidth: Dp,
+    aspect: Float,
+    artwork: @Composable (Modifier) -> Unit,
+    title: @Composable () -> Unit,
+    details: @Composable () -> Unit,
+) {
+    // Measure the text first so viewport fitting never changes its normal width or line count.
+    val inspect = home.bounds?.let { bounds -> Modifier.onGloballyPositioned { bounds.card = it } } ?: Modifier
+    Layout(modifier = inspect, content = {
+        Box { artwork(Modifier.fillMaxWidth()) }
+        Box(Modifier.onGloballyPositioned {
+            home.bounds?.title = it
+            val height = it.parentLayoutCoordinates?.size?.height ?: return@onGloballyPositioned
+            home.onCaptionBounds(it.positionInParent().y.roundToInt(), height)
+        }.padding(start = 8.dp, end = 8.dp, top = 6.dp)) { title() }
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp)) { details() }
+    }) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val textConstraints = Constraints.fixedWidth(width)
+        val captionTitle = measurables[1].measure(textConstraints)
+        val captionDetails = measurables[2].measure(textConstraints)
+        val captionHeight = captionTitle.height + captionDetails.height
+        val minimumFrame = ((MatrixLayout.artworkInset * 2 + 1.dp).toPx() / aspect.coerceAtMost(1f)).roundToInt()
+        val safeHeight = ((home.viewportHeight.roundToPx() - MatrixLayout.focusInset.roundToPx() * 2) /
+            MatrixLayout.cardFocusScale).toInt()
+        val imageWidth = HomePosterLayout.artworkWidth(preferredWidth.roundToPx().coerceIn(1, width),
+            aspect, safeHeight, captionTitle.height, captionHeight, minimumFrame)
+        val image = measurables[0].measure(Constraints.fixedWidth(imageWidth))
+        layout(width, image.height + captionHeight) {
+            image.placeRelative((width - image.width) / 2, 0)
+            captionTitle.placeRelative(0, image.height)
+            captionDetails.placeRelative(0, image.height + captionTitle.height)
+        }
+    }
 }
 
 @Composable
@@ -430,7 +514,9 @@ private fun MatrixPlaybackProgress(progress: Float, modifier: Modifier = Modifie
 /** Keep layout stable, but fit the decorated surface to the decoded image itself. */
 @Composable
 private fun MatrixArtwork(ratio: Float, focused: Boolean, modifier: Modifier = Modifier, sourceAspect: Float = ratio,
-                          palette: ArtworkPalette? = null, content: @Composable BoxScope.() -> Unit) {
+                          palette: ArtworkPalette? = null, artworkBounds: ((LayoutCoordinates) -> Unit)? = null,
+                          fill: Color = MaterialTheme.colorScheme.surfaceVariant,
+                          content: @Composable BoxScope.() -> Unit) {
     val shape = MatrixCardDefaults.artworkShape
     val outline = animateFloatAsState(if (focused) 1f else 0f, if (LocalMatrixCapabilities.current.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(), label = "artwork focus")
     val rotation = rememberMatrixFocusRotation(focused, LocalMatrixCapabilities.current.animations)
@@ -459,7 +545,9 @@ private fun MatrixArtwork(ratio: Float, focused: Boolean, modifier: Modifier = M
                 MatrixLayout.focusOutlineWidth.toPx(), MatrixLayout.focusHaloSpread.toPx(), glowPalette)
                 ?.let { reflection -> drawIntoCanvas { reflection.drawGlow(it.nativeCanvas, rotation.value, alpha) } }
         })
-        Box(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+        Box(Modifier.fillMaxSize()
+            .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
+            .clip(shape).background(fill),
             contentAlignment = Alignment.Center, content = content)
         Spacer(Modifier.matchParentSize().drawBehind {
             val alpha = outline.value.coerceIn(0f, 1f)
