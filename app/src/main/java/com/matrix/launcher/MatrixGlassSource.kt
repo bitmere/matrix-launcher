@@ -39,6 +39,7 @@ internal class MatrixGlassSource(val backdrop: MatrixBackdropState) {
     var key by mutableStateOf<GlassSourceKey?>(null)
     var analysis by mutableStateOf(WallpaperAnalysis.Empty)
     var decoded by mutableStateOf<Bitmap?>(null)
+    var homeWallpaper by mutableStateOf<HomeWallpaperMap?>(null)
     var blurred by mutableStateOf<BackdropFrame?>(null)
     val fraction = Animatable(1f)
     var allocationFailed by mutableStateOf(false)
@@ -47,33 +48,28 @@ internal class MatrixGlassSource(val backdrop: MatrixBackdropState) {
     private val frostPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     /** Caller clips its surface, then supplies the full window bounds in its local canvas.
      * No cross-window LayoutCoordinates and no independently stretched per-control crop. */
-    fun drawFrost(canvas: Canvas, windowInLocal: RectF, opacity: Float = 1f, localBounds: RectF? = null) {
+    fun drawFrost(canvas: Canvas, windowInLocal: RectF, transition: Boolean = true) {
         val frame = blurred ?: return
-        val alpha = (opacity * 255).roundToInt()
-        val previous = frame.previous
+        val previous = if (transition) frame.previous else null
         val progress = if (previous == null) 1f else fraction.value
-        if (previous == null || progress >= 1f) {
-            frostPaint.alpha = alpha
-            canvas.drawBitmap(frame.current, null, windowInLocal, frostPaint)
-            return
-        }
-        // Apply partial opacity once to the transition. The output layer covers only the tray.
-        val layer = if (alpha < 255) canvas.saveLayerAlpha(localBounds, alpha) else null
         frostPaint.alpha = 255
-        canvas.drawBitmap(previous, null, windowInLocal, frostPaint)
-        frostPaint.alpha = (progress * 255).toInt().coerceIn(0, 255)
+        if (previous != null && progress < 1f) {
+            canvas.drawBitmap(previous, null, windowInLocal, frostPaint)
+            frostPaint.alpha = (progress * 255).roundToInt().coerceIn(0, 255)
+        }
         canvas.drawBitmap(frame.current, null, windowInLocal, frostPaint)
-        if (layer != null) canvas.restoreToCount(layer)
     }
     fun clear() {
         decoded = null; blurred = null; key = null; analysis = WallpaperAnalysis.Empty
+        homeWallpaper = null
         backdrop.frame = null
     }
-    fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis) {
+    fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis, wallpaper: HomeWallpaperMap) {
         val previous = blurred?.current
         check(blur.allocationByteCount + (previous?.allocationByteCount ?: 0) <= GlassBudget.outputBytes)
         this.key = key; this.decoded = decoded; this.analysis = analysis
         blurred = BackdropFrame(previous, blur)
+        homeWallpaper = wallpaper
     }
 }
 internal val LocalMatrixGlassSource = staticCompositionLocalOf<MatrixGlassSource?> { null }
@@ -160,13 +156,16 @@ internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: S
                 drawable.setBounds(((dw - sw) * key.crop.x).roundToInt(), ((dh - sh) * key.crop.y).roundToInt(),
                     ((dw - sw) * key.crop.x + sw).roundToInt(), ((dh - sh) * key.crop.y + sh).roundToInt())
                 drawable.draw(canvas)
-                val blur = withContext(Dispatchers.Default) { wallpaperBlur(bitmap, display.first, display.second, key.sourceRadiusPx) }
-                Triple(bitmap, blur, analysis)
+                val (blur, samples) = withContext(Dispatchers.Default) {
+                    val blur = wallpaperBlur(bitmap, display.first, display.second, key.sourceRadiusPx)
+                    blur to homeWallpaperMap(bitmap, blur, key)
+                }
+                DecodedWallpaper(bitmap, blur, analysis, samples)
             } }
             coroutineContext.ensureActive()
             if (source.suspended) return@LaunchedEffect
             source.fraction.snapTo(if (source.blurred == null || reduced || !capabilities.transitions) 1f else 0f)
-            source.publish(key, result.first, result.second, result.third)
+            source.publish(key, result.bitmap, result.blur, result.analysis, result.samples)
             if (source.fraction.value < 1f) source.fraction.animateTo(1f, tween(320))
             source.blurred = source.blurred?.let { BackdropFrame(null, it.current) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -174,6 +173,30 @@ internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: S
         catch (_: Exception) { source.clear() }
     }
     return source
+}
+
+private data class DecodedWallpaper(
+    val bitmap: Bitmap, val blur: Bitmap, val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap,
+)
+
+private fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSourceKey): HomeWallpaperMap {
+    val (columns, rows) = GlassBudget.size(key.width, key.height).let { (w, h) ->
+        (w / 8).coerceAtLeast(1) to (h / 8).coerceAtLeast(1)
+    }
+    val sample = createBitmap(columns, rows)
+    val canvas = Canvas(sample)
+    val rect = RectF(0f, 0f, columns.toFloat(), rows.toFloat())
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    fun read(bitmap: Bitmap): IntArray {
+        canvas.drawColor(key.theme)
+        canvas.drawBitmap(bitmap, null, rect, paint)
+        return IntArray(columns * rows).also { sample.getPixels(it, 0, columns, 0, 0, columns, rows) }
+    }
+    return try {
+        HomeWallpaperMap(read(sharp), read(frost), columns, rows, key.displayWidth, key.displayHeight, key.dim)
+    } finally {
+        sample.recycle()
+    }
 }
 
 /** Separable, edge-clamped box blur, one worker per owner. No frame or focus-path work.

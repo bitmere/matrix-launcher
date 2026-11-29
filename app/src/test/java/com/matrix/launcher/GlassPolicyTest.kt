@@ -39,36 +39,85 @@ class GlassPolicyTest {
         assertEquals(1.0, rule.alpha, 0.0); assertEquals(0.0, rule.tintAlpha, 0.0)
         assertEquals(0.0, rule.highlightAlpha, 0.0)
     }
-    @Test fun toolbarContrastAccountsForFrostDimRimAndButtonFace() {
-        val dim = GlassDim()
-        assertEquals(.46f, dim.minimumThrough(0f), .001f)
-        assertEquals(.34f, dim.minimumThrough(.25f), .001f)
-        assertEquals(.22f, dim.minimumThrough(.75f), .001f)
-        for (path in HeaderTreatment.entries) {
-            val source = HomeGlassPolicy.toolbarMaximum(path != HeaderTreatment.SOLID, dim.middle, path)
-            for (foreground in listOf(-1, 0xffdddddd.toInt(), 0xff777777.toInt(), 0xff111111.toInt())) {
-                val scrim = HomeGlassPolicy.toolbarScrim(foreground, source)
-                for (sample in listOf(0xff000000.toInt(), source)) {
-                    val fill = GlassContrast.over(HomeGlassPolicy.tint, scrim.tintAlpha, GlassContrast.over(scrim.base, scrim.alpha, sample))
-                    for (background in listOf(fill, GlassContrast.over(-1, scrim.highlightAlpha, fill))) {
-                        val face = GlassContrast.over(foreground, matrixButtonFaceAlpha.toDouble(), background)
-                        val glyph = GlassContrast.over(foreground, HomeGlassPolicy.glyphAlpha.toDouble(), face)
-                        assertTrue(GlassContrast.ratio(foreground, background) >= GlassContrast.text)
-                        assertTrue(GlassContrast.ratio(glyph, face) >= GlassContrast.largeTextAndBoundary)
-                    }
+    @Test fun toolbarUsesTheRoundedCompositeInTheContrastSearch() {
+        val samples = intArrayOf(0xff000000.toInt(), 0xff777777.toInt())
+        val tone = HomeGlassPolicy.chrome(samples, -1, 0xff8ccaff.toInt(), 0xff1c1e24.toInt())
+        val contrast = samples.minOf { GlassContrast.ratio(tone.foreground, GlassContrast.over(tone.fill, tone.fillAlpha, it)) }
+        assertEquals(4.53, contrast, .005)
+    }
+
+    @Test fun toolbarToneKeepsLabelAndBothIconStatesReadable() {
+        val tint = 0xff8ccaff.toInt()
+        val fallback = 0xff1c1e24.toInt()
+        for (samples in listOf(intArrayOf(), intArrayOf(0xff121212.toInt()), intArrayOf(-1),
+            intArrayOf(0xff000000.toInt(), -1))) {
+            for (preferred in intArrayOf(-1, 0xffdddddd.toInt(), 0xff777777.toInt(), 0xff111111.toInt())) {
+                val tone = HomeGlassPolicy.chrome(samples, preferred, tint, fallback)
+                val evaluated = if (samples.isEmpty()) intArrayOf(fallback) else samples
+                for (sample in evaluated) {
+                    val panel = GlassContrast.over(tone.fill, tone.fillAlpha, sample)
+                    val face = GlassContrast.over(tone.foreground, matrixButtonFaceAlpha.toDouble(), panel)
+                    val glyph = GlassContrast.over(tone.foreground, HomeGlassPolicy.glyphAlpha.toDouble(), face)
+                    assertTrue(GlassContrast.ratio(tone.foreground, panel) >= GlassContrast.text)
+                    assertTrue(GlassContrast.ratio(glyph, face) >= GlassContrast.largeTextAndBoundary)
+                    assertTrue(GlassContrast.ratio(tone.focusedGlyph, tone.foreground) >= GlassContrast.largeTextAndBoundary)
                 }
             }
         }
     }
 
-    @Test fun clockAndCaptionFadesBackTextOnBrightWallpapers() {
-        for ((foreground, dim, minimum) in listOf(Triple(-1, .40f, .22), Triple(0xffd1d5df.toInt(), .22f, 0.0))) {
-            val brightest = HomeGlassPolicy.backdropMaximum(true, dim)
-            val scrim = HomeGlassPolicy.textScrim(foreground, brightest, minimum)
-            assertTrue(scrim.alpha >= minimum)
-            assertTrue(GlassContrast.ratio(foreground, GlassContrast.over(scrim.base, scrim.alpha, brightest)) >= GlassContrast.text)
-        }
+    @Test fun rimColorFollowsThePerimeterWithoutChangingTheInteriorContrastSolution() {
+        val black = HomeGlassPolicy.black
+        val white = HomeGlassPolicy.white
+        val samples = intArrayOf(0xff141414.toInt(), 0xff3c3c3c.toInt())
+        val tint = 0xff8ccaff.toInt()
+        val light = HomeGlassPolicy.chrome(samples, white, tint, black, rimSamples = intArrayOf(black))
+        val dark = HomeGlassPolicy.chrome(samples, white, tint, black, rimSamples = intArrayOf(white))
+        assertEquals(white, light.rim)
+        assertEquals(black, dark.rim)
+        assertEquals(light.copy(rim = black), dark)
     }
+
+    @Test fun homeTextUsesTheTargetForEachBandAndKeepsOneForeground() {
+        val white = HomeGlassPolicy.white
+        val black = HomeGlassPolicy.black
+        val gray = 0xff888888.toInt()
+        val large = HomeGlassPolicy.TextSample(gray, GlassContrast.largeTextAndBoundary, .9f)
+        val small = HomeGlassPolicy.TextSample(black, GlassContrast.text, .9f)
+        assertEquals(HomeGlassPolicy.TextTone(white), HomeGlassPolicy.text(listOf(large, small), white))
+        assertEquals(black, HomeGlassPolicy.text(listOf(large.copy(target = GlassContrast.text)), white).foreground)
+    }
+
+    @Test fun broadTextFeatherSolvesMixedSamplesAtTheirActualOpacity() {
+        val white = HomeGlassPolicy.white
+        val black = HomeGlassPolicy.black
+        val feather = HomeTextFeather(100f, 80f, 80f, 40f)
+        assertEquals(1f, feather.weight(100f, 80f), .001f)
+        assertEquals(.64f, feather.weight(140f, 100f), .001f)
+        assertEquals(0f, feather.weight(100f, 120f), .001f)
+        val samples = listOf(black, white).map { HomeGlassPolicy.TextSample(it, GlassContrast.text, feather.weight(140f, 100f)) }
+        val tone = HomeGlassPolicy.text(samples, white)
+        assertTrue(tone.opacity > 0.0)
+        assertTrue(samples.all {
+            GlassContrast.ratio(tone.foreground, GlassContrast.over(tone.backdrop, tone.opacity * it.weight, it.pixel)) >= it.target
+        })
+    }
+
+    @Test fun wallpaperMapSelectsTheAlignedCropAndUsesTheSameDimForSharpAndFrost() {
+        val black = HomeGlassPolicy.black
+        val white = HomeGlassPolicy.white
+        val dim = GlassDim()
+        val map = HomeWallpaperMap(intArrayOf(black, white, black, white), intArrayOf(white, black, white, black),
+            columns = 2, rows = 2, width = 200, height = 100, dim = dim)
+        val lowerRight = HomeCrop(100f, 50f, 200f, 100f)
+        val sharp = GlassContrast.over(black, dim.alphaAt(.75f), white)
+        assertArrayEquals(intArrayOf(sharp), map.sample(lowerRight, HeaderTreatment.SOLID))
+        assertArrayEquals(intArrayOf(black), map.sample(lowerRight, HeaderTreatment.FROST))
+        assertArrayEquals(intArrayOf(GlassContrast.over(black, HomeGlassPolicy.liveOpacity.toDouble(), sharp)),
+            map.sample(lowerRight, HeaderTreatment.LIVE))
+        assertArrayEquals(intArrayOf(), map.sample(HomeCrop(0f, 100f, 200f, 110f), HeaderTreatment.FROST))
+    }
+
     private val key = GlassSourceKey("wallpaper", 1, 854, 480, 1920, 1080, 2f, GlassCrop(), 18f, 0, GlassDim())
     @Test fun sameUriNewContentGenerationInvalidates() { assertNotEquals(key, key.copy(generation = 2)) }
     @Test fun everyRenderingInputInvalidates() {

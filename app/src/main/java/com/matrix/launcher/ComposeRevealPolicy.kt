@@ -17,3 +17,15 @@ internal object ComposeRevealPolicy {
         }
     }
 }
+
+/** A Home card gets the safe list height, then measures its actual text before sizing its artwork. */
+internal object HomePosterLayout {
+    fun artworkWidth(
+        preferredWidth: Int, aspect: Float, safeHeight: Int, titleHeight: Int, captionHeight: Int, minimumFrame: Int,
+    ): Int {
+        val fullCaptionBudget = safeHeight - captionHeight
+        val budget = if (fullCaptionBudget >= minimumFrame) fullCaptionBudget else safeHeight - titleHeight
+        // Leave an image and its outline even if the complete card has to start-align on a very short screen.
+        return (budget.coerceAtLeast(minimumFrame) * aspect).toInt().coerceIn(1, preferredWidth)
+    }
+}

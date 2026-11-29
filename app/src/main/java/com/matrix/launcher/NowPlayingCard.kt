@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -38,9 +39,9 @@ import coil.request.ImageRequest
 /** A single, pinned Home row. Only its background is frosted; content stays sharp. */
 @Composable
 internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus: FocusRequester,
-                            modifier: Modifier = Modifier, onFocus: () -> Unit) {
+                            path: HeaderTreatment, modifier: Modifier = Modifier, scrolling: () -> Boolean,
+                            onFocus: () -> Unit) {
     val session = item.session
-    val shape = RoundedCornerShape(MatrixLayout.panelCorner)
     val ambient = LocalMatrixGlassSource.current?.analysis?.tint ?: MaterialTheme.colorScheme.onSurface.toArgb()
     val palette = remember(ambient) { ArtworkPalette.app(ambient) }
     var focused by remember { mutableStateOf(false) }
@@ -67,43 +68,48 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
             borderHolder.resolve(size.width, size.height, 0f, radius.toPx(), .75.dp.toPx(), spread.toPx(), palette)
                 ?.let { border -> drawIntoCanvas { border.drawGlow(it.nativeCanvas, rotation.value) } }
         })
-        Box(Modifier.matchParentSize().clip(shape).matrixGlassSurface(MatrixGlass.Role.NowPlaying))
-        Row(Modifier.fillMaxWidth()
-            .padding(MatrixLayout.gap), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap)) {
-            Row(Modifier.weight(1f).heightIn(min = MatrixControlStyle.minHeight)
-                .focusRequester(cardFocus)
-                .onFocusChanged { if (it.isFocused) focusedCommand = null }
-                .semantics { stateDescription = stateLabel }
-                .then(cardAction), verticalAlignment = Alignment.CenterVertically,
+        HomeChrome(path, role = MatrixGlass.Role.NowPlaying, scrolling = scrolling) { chrome ->
+            val foreground = Color(chrome.foreground)
+            Row(Modifier.fillMaxWidth()
+                .padding(MatrixLayout.gap), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap)) {
-                val context = LocalContext.current
-                val artworkRequest = remember(context, item.artwork) {
-                    item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).build() }
+                Row(Modifier.weight(1f).heightIn(min = MatrixControlStyle.minHeight)
+                    .focusRequester(cardFocus)
+                    .onFocusChanged { if (it.isFocused) focusedCommand = null }
+                    .semantics { stateDescription = stateLabel }
+                    .then(cardAction), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap)) {
+                    val context = LocalContext.current
+                    val artworkRequest = remember(context, item.artwork) {
+                        item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).build() }
+                    }
+                    Box(Modifier.size(76.dp).clip(RoundedCornerShape(MatrixLayout.cardCorner))
+                        .background(foreground.copy(alpha = matrixButtonFaceAlpha)), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_now_playing), null, Modifier.size(MatrixControlStyle.iconSize), tint = foreground)
+                        if (artworkRequest != null) AsyncImage(
+                            model = artworkRequest,
+                            contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(session.title, color = foreground, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(session.source, color = foreground, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stateLabel, color = foreground, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
-                Box(Modifier.size(76.dp).clip(RoundedCornerShape(MatrixLayout.cardCorner))
-                    .background(MatrixControlStyle.fill(MaterialTheme.colorScheme)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_now_playing), null, Modifier.size(MatrixControlStyle.iconSize))
-                    if (artworkRequest != null) AsyncImage(
-                        model = artworkRequest,
-                        contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                if (NowPlayingCommand.Previous in session.commands) MatrixIconButton(R.drawable.ic_now_previous,
+                    stringResource(R.string.now_playing_previous), { command(NowPlayingCommand.Previous) },
+                    Modifier.onFocusChanged { if (it.isFocused) focusedCommand = NowPlayingCommand.Previous },
+                    contentAlpha = HomeGlassPolicy.glyphAlpha, chrome = chrome)
+                session.toggle?.let { toggle ->
+                    MatrixIconButton(if (playing) R.drawable.ic_now_pause else R.drawable.ic_now_play, toggleLabel,
+                        { command(toggle) }, Modifier.onFocusChanged { if (it.isFocused) focusedCommand = toggle },
+                        contentAlpha = HomeGlassPolicy.glyphAlpha, chrome = chrome)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(session.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(session.source, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stateLabel, style = MaterialTheme.typography.labelMedium)
-                }
+                if (NowPlayingCommand.Next in session.commands) MatrixIconButton(R.drawable.ic_now_next,
+                    stringResource(R.string.now_playing_next), { command(NowPlayingCommand.Next) },
+                    Modifier.onFocusChanged { if (it.isFocused) focusedCommand = NowPlayingCommand.Next },
+                    contentAlpha = HomeGlassPolicy.glyphAlpha, chrome = chrome)
             }
-            if (NowPlayingCommand.Previous in session.commands) MatrixIconButton(R.drawable.ic_now_previous,
-                stringResource(R.string.now_playing_previous), { command(NowPlayingCommand.Previous) },
-                Modifier.onFocusChanged { if (it.isFocused) focusedCommand = NowPlayingCommand.Previous })
-            session.toggle?.let { toggle ->
-                MatrixIconButton(if (playing) R.drawable.ic_now_pause else R.drawable.ic_now_play, toggleLabel,
-                    { command(toggle) }, Modifier.onFocusChanged { if (it.isFocused) focusedCommand = toggle })
-            }
-            if (NowPlayingCommand.Next in session.commands) MatrixIconButton(R.drawable.ic_now_next,
-                stringResource(R.string.now_playing_next), { command(NowPlayingCommand.Next) },
-                Modifier.onFocusChanged { if (it.isFocused) focusedCommand = NowPlayingCommand.Next })
         }
         Spacer(Modifier.matchParentSize().drawBehind {
             if (!focused) return@drawBehind

@@ -1,8 +1,12 @@
 package com.matrix.launcher
 
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.LayoutCoordinates
+import kotlin.math.roundToInt
 
 /** ADB-only logical diagnostics: no titles, account identifiers, media links or credentials. */
 internal class MatrixUiInspection {
@@ -15,6 +19,11 @@ internal class MatrixUiInspection {
     var homeRow = -1
     var homeCard = -1
     var homeColumn: LazyListState? = null
+    var homeViewportBounds: LayoutCoordinates? = null
+    var firstFavoriteBounds: LayoutCoordinates? = null
+    var firstChannelHeading: LayoutCoordinates? = null
+    var firstChannelCard: MatrixHomeCardBounds? = null
+    var focusedChannelCard: MatrixHomeCardBounds? = null
     var deferredRepeats = 0
     var navigationDowns = 0
     var navigationRepeats = 0
@@ -50,6 +59,12 @@ internal class MatrixUiInspection {
         fun summary() = "key=$key repeat=$repeat source=$source target=$target result=$result"
     }
 
+    fun homeLayoutSummary() = "viewport=${homeViewportBounds.homeBoundsSummary()} " +
+        "firstFavoriteArt=${firstFavoriteBounds.homeBoundsSummary()} " +
+        "firstChannelHeading=${firstChannelHeading.homeBoundsSummary()} " +
+        "firstChannel=${firstChannelCard?.summary() ?: "pending"} " +
+        "focusedChannel=${focusedChannelCard?.takeIf { homeRow > 0 }?.summary() ?: "pending"}"
+
     fun verticalSummary(): String {
         val state = homeColumn ?: return "pending"
         val info = state.layoutInfo
@@ -57,6 +72,24 @@ internal class MatrixUiInspection {
     }
 }
 internal val LocalMatrixUiInspection = staticCompositionLocalOf<MatrixUiInspection?> { null }
+
+internal class MatrixHomeCardBounds {
+    var card: LayoutCoordinates? = null
+    var artwork: LayoutCoordinates? = null
+    var title: LayoutCoordinates? = null
+
+    fun summary() = "card:${card.homeBoundsSummary()}/art:${artwork.homeBoundsSummary()}/title:${title.homeBoundsSummary()}"
+}
+
+private fun LayoutCoordinates?.homeBoundsSummary(): String {
+    if (this == null || !isAttached) return "pending"
+    return runCatching {
+        val start = localToRoot(Offset.Zero)
+        val end = localToRoot(Offset(size.width.toFloat(), size.height.toFloat()))
+        if (!start.isSpecified || !end.isSpecified) "pending"
+        else "${start.x.roundToInt()},${start.y.roundToInt()},${end.x.roundToInt()},${end.y.roundToInt()}"
+    }.getOrDefault("pending")
+}
 
 /** Read layout only when requested by ADB; no per-frame Compose state or media identifiers. */
 internal class MatrixRowGeometry(private val state: LazyListState, private val columns: Int, private val width: Int) {

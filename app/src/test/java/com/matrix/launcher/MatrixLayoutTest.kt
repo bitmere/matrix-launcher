@@ -123,4 +123,11 @@ class MatrixLayoutTest {
         assertEquals((fit.cardWidth + 32).toFloat(), ComposeRevealPolicy.distance(sixth,
             fit.cardWidth.toFloat(), fit.viewport.toFloat(), 16f), .001f)
     }
+    @Test fun homeDockAndChannelSlotsShareThePaintedArtworkRail() {
+        assertEquals(62.dp, MatrixLayout.homeArtworkEdge)
+        assertEquals(52.dp, MatrixLayout.dockTrayInset + MatrixLayout.dockInset)
+        assertEquals(MatrixLayout.homeArtworkEdge,
+            MatrixLayout.dockTrayInset + MatrixLayout.dockInset + MatrixLayout.artworkInset)
+        assertEquals(MatrixLayout.homeArtworkEdge, MatrixLayout.channelInset + MatrixLayout.artworkInset)
+    }
 }

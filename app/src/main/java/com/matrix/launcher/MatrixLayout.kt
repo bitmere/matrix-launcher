@@ -25,8 +25,10 @@ internal object MatrixLayout {
     val focusHaloSpread = 8.dp
     // TV Material clips card content: keep the entire outline inside its image slot.
     val artworkInset = focusOutlineOffset + focusOutlineWidth / 2 + focusHaloSpread
-    val channelInset = 52.dp
+    val homeArtworkEdge = 62.dp
+    val channelInset = homeArtworkEdge - artworkInset
     val dockInset = 12.dp
+    val dockTrayInset = channelInset - dockInset
     /** Gap token; default 16dp. */
     val gap: Dp get() = theme.gapDp.dp
     /** Radius token; default 24dp. */

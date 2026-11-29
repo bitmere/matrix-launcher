@@ -51,6 +51,12 @@ class MatrixGlassRenderingTest {
         }
     }
 
+    @Test fun nowPlayingAndFavoritesUseCachedFrostOnQualifiedFullDevices() {
+        assertEquals(HeaderTreatment.FROST, homeFrostTreatment(MatrixMaterialQuality.FULL, wallpaperReady = true))
+        assertEquals(HeaderTreatment.SOLID, homeFrostTreatment(MatrixMaterialQuality.FULL, wallpaperReady = false))
+        assertEquals(HeaderTreatment.SOLID, homeFrostTreatment(MatrixMaterialQuality.CHEAP, wallpaperReady = true))
+    }
+
     private fun assertPixels(
         tier: MatrixMaterialQuality, populated: Boolean, frostReady: Boolean,
         expectFrost: Boolean = false, expectLive: Boolean = false, sdkInt: Int = 32
@@ -80,12 +86,12 @@ class MatrixGlassRenderingTest {
         } as Canvas
 
         try {
-            val live = headerTreatment(tier, active = true, sdkInt = sdkInt, wallpaperReady = frostReady) == HeaderTreatment.LIVE
+            val path = headerTreatment(tier, active = true, sdkInt = sdkInt, wallpaperReady = frostReady)
+            val live = path == HeaderTreatment.LIVE
             assertEquals(expectLive, live)
             CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, canvas, Size(width.toFloat(), height.toFloat())) {
-                drawGlassBackground(tier, frost = !live, frostReady = frostReady, drawSolid = {
-                    paint(solid, 0, 0, width, height)
-                }) {
+                if (path == HeaderTreatment.SOLID) paint(solid, 0, 0, width, height)
+                drawHomeFrost(path, frostReady) {
                     // Match the oversized window-relative destination used by the production bitmap draw.
                     val split = windowWidth / 2
                     paint(wallpaperLeft, -left, -top, split, windowHeight)

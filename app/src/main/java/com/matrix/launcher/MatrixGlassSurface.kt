@@ -1,18 +1,17 @@
 package com.matrix.launcher
 
-import android.graphics.ComposeShader
 import android.graphics.LinearGradient
-import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -20,13 +19,14 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
@@ -36,6 +36,9 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 private val toolbarBlur = HazeBlurStyle {
     blurRadius(14.dp)
@@ -44,104 +47,110 @@ private val toolbarBlur = HazeBlurStyle {
     colorEffects(emptyList())
 }
 
+internal fun LayoutCoordinates.homeCrop(backdrop: MatrixBackdropState?): HomeCrop {
+    val origin = backdrop?.coordinates?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+    val offset = positionInWindow() - origin
+    return HomeCrop(offset.x, offset.y, offset.x + size.width, offset.y + size.height)
+}
+
 @Composable
-internal fun Modifier.homeToolbarGlass(path: HeaderTreatment, haze: HazeState, wallpaperReady: Boolean): Modifier {
+internal fun HomeChrome(
+    path: HeaderTreatment,
+    role: MatrixGlass.Role = MatrixGlass.Role.Toolbar,
+    haze: HazeState? = null,
+    scrolling: () -> Boolean = { false },
+    content: @Composable BoxScope.(HomeGlassPolicy.ChromeTone) -> Unit,
+) {
     val source = LocalMatrixGlassSource.current
-    val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
-    val view = LocalView.current
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var windowSize by remember { mutableStateOf(IntSize.Zero) }
-    val window = remember { RectF() }
-    val local = remember { RectF() }
-    val dim = GlassDim()
-    val shape = MatrixGlass.toolbarShape
-    return dropShadow(shape, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = .12f), offset = DpOffset(0.dp, 2.dp)))
-        .clip(shape)
-        .onGloballyPositioned {
-            offset = it.positionInWindow()
-            windowSize = IntSize(view.rootView.width, view.rootView.height)
+    val backdrop = LocalMatrixBackdrop.current
+    val map = if (path == HeaderTreatment.SOLID) null else source?.homeWallpaper
+    val colors = MaterialTheme.colorScheme
+    val preferred = colors.onSurface.toArgb()
+    val fallback = colors.surface.toArgb()
+    val tint = HomeGlassPolicy.neutralTint(colors.primary.toArgb())
+    val crop = remember { mutableStateOf<HomeCrop?>(null) }
+    val fallbackTone = remember(preferred, tint, fallback) {
+        HomeGlassPolicy.chrome(intArrayOf(), preferred, tint, fallback)
+    }
+    val tone = remember(map, path, preferred, fallback, tint) { mutableStateOf(fallbackTone) }
+    val scrollingNow by rememberUpdatedState(scrolling)
+    LaunchedEffect(map, path, tone) {
+        if (map == null) return@LaunchedEffect
+        snapshotFlow { crop.value.takeUnless { scrollingNow() } }.collectLatest { bounds ->
+            if (bounds != null) tone.value = withContext(Dispatchers.Default) {
+                val rim = HomeCrop(bounds.left, bounds.top, bounds.left + bounds.width * .35f,
+                    bounds.top + bounds.height * .25f)
+                HomeGlassPolicy.chrome(map.sample(bounds, path), preferred, tint, fallback, map.sample(rim, path))
+            }
         }
-        .then(if (path == HeaderTreatment.LIVE) Modifier.hazeBlur(input = HazeInput.Sources(haze), style = toolbarBlur) else Modifier)
+    }
+    val current = tone.value
+    val toolbar = role == MatrixGlass.Role.Toolbar
+    val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
+    Box(Modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
+        .homeGlass(path, crop, corner, Color(current.fill).copy(alpha = current.fillAlpha.toFloat()),
+            Color(current.rim).copy(alpha = HomeGlassPolicy.rimAlpha), haze, shadow = toolbar)) {
+        content(current)
+    }
+}
+
+@Composable
+internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val backdrop = LocalMatrixBackdrop.current
+    val colors = MaterialTheme.colorScheme
+    val crop = remember { mutableStateOf<HomeCrop?>(null) }
+    Box(modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
+        .homeGlass(path, crop, MatrixGlass.toolbarCorner,
+            Color(HomeGlassPolicy.neutralTint(colors.primary.toArgb())).copy(alpha = .06f),
+            colors.onSurface.copy(alpha = .11f)), content = content)
+}
+
+@Composable
+private fun Modifier.homeGlass(
+    path: HeaderTreatment,
+    crop: State<HomeCrop?>,
+    corner: Dp,
+    fill: Color,
+    rim: Color,
+    haze: HazeState? = null,
+    shadow: Boolean = false,
+): Modifier {
+    val source = LocalMatrixGlassSource.current
+    val shape = remember(corner) { RoundedCornerShape(corner) }
+    val shadowModifier = if (shadow) Modifier.dropShadow(shape, Shadow(radius = 6.dp,
+        color = Color.Black.copy(alpha = .12f), offset = DpOffset(0.dp, 2.dp))) else Modifier
+    return then(shadowModifier).clip(shape)
+        .then(if (path == HeaderTreatment.LIVE && haze != null)
+            Modifier.hazeBlur(input = HazeInput.Sources(haze), style = toolbarBlur) else Modifier)
         .drawWithCache {
-            val dimMinimum = dim.minimumThrough((offset.y + size.height) / windowSize.height.coerceAtLeast(1))
-            val scrim = HomeGlassPolicy.toolbarScrim(foreground, HomeGlassPolicy.toolbarMaximum(wallpaperReady, dimMinimum, path))
-            val fill = MatrixGlass.toolbarFill(scrim)
-            val edge = Brush.verticalGradient(0f to Color.White.copy(alpha = scrim.highlightAlpha.toFloat()),
-                .6f to Color.Transparent, endY = size.height)
-            window.set(-offset.x, -offset.y, windowSize.width - offset.x, windowSize.height - offset.y)
-            local.set(0f, 0f, size.width, size.height)
+            val display = if (path == HeaderTreatment.FROST) source?.size ?: IntSize.Zero else IntSize.Zero
+            val window = RectF()
+            val dim = if (display.height > 0) {
+                val stops = (source?.key?.dim ?: GlassDim()).stops
+                ShaderBrush(LinearGradient(0f, 0f, 0f, display.height.toFloat(), stops, null, Shader.TileMode.CLAMP))
+            } else null
+            val edge = Brush.linearGradient(0f to rim, .60f to rim.copy(alpha = 0f),
+                end = Offset(size.width * .38f, size.height))
             onDrawWithContent {
-                if (path == HeaderTreatment.FROST) drawLocalFrost {
-                    drawIntoCanvas { source?.drawFrost(it.nativeCanvas, window, HomeGlassPolicy.frostOpacity, local) }
+                if (dim != null && source != null) {
+                    val bounds = crop.value
+                    if (bounds != null) drawHomeFrost(path, source.blurred != null) {
+                        window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
+                        drawIntoCanvas { source.drawFrost(it.nativeCanvas, window, transition = false) }
+                        translate(-bounds.left, -bounds.top) {
+                            drawRect(dim, topLeft = Offset(bounds.left, bounds.top), size = size)
+                        }
+                    }
                 }
                 drawRect(fill)
                 drawContent()
-                if (scrim.highlightAlpha > 0.0) {
-                    val stroke = MatrixGlass.edgeWidth.toPx()
-                    // Center the stroke on the clipped perimeter so its visible half is inside the glass.
-                    drawRoundRect(edge, cornerRadius = CornerRadius(MatrixGlass.toolbarCorner.toPx()), style = Stroke(stroke * 2))
-                }
+                val stroke = MatrixGlass.edgeWidth.toPx()
+                // The clip retains the inside half of the perimeter stroke.
+                drawRoundRect(edge, cornerRadius = CornerRadius(corner.toPx()), style = Stroke(stroke * 2))
             }
         }
 }
 
-@Composable
-internal fun homeTextFill(foreground: Color, wallpaper: Boolean, dim: Float = GlassDim().middle, minimum: Double = 0.0): Color =
-    remember(foreground, wallpaper, dim, minimum) {
-        val scrim = HomeGlassPolicy.textScrim(foreground.toArgb(), HomeGlassPolicy.backdropMaximum(wallpaper, dim), minimum)
-        Color(scrim.base).copy(alpha = scrim.alpha.toFloat())
-    }
-
-internal fun Modifier.homeTextFade(color: Color, fade: Dp = 24.dp): Modifier {
-    if (color.alpha == 0f) return this
-    return drawWithCache {
-        val side = fade.toPx()
-        val vertical = (fade / 3).toPx()
-        val stops = intArrayOf(0, color.toArgb(), color.toArgb(), 0)
-        fun positions(length: Float, edge: Float) = floatArrayOf(0f, edge / (length + edge * 2), 1f - edge / (length + edge * 2), 1f)
-        val horizontal = LinearGradient(-side, 0f, size.width + side, 0f, stops,
-            positions(size.width, side), Shader.TileMode.CLAMP)
-        val mask = LinearGradient(0f, -vertical, 0f, size.height + vertical, intArrayOf(0, -1, -1, 0),
-            positions(size.height, vertical), Shader.TileMode.CLAMP)
-        val brush = ShaderBrush(ComposeShader(horizontal, mask, PorterDuff.Mode.DST_IN))
-        onDrawBehind {
-            drawRect(brush, topLeft = Offset(-side, -vertical), size = Size(size.width + side * 2, size.height + vertical * 2))
-        }
-    }
+internal inline fun DrawScope.drawHomeFrost(path: HeaderTreatment, frostReady: Boolean, draw: () -> Unit) {
+    if (path == HeaderTreatment.FROST && frostReady) clipRect { draw() }
 }
-
-/** Window-relative sampling works separately in Home and Dialog; never compare their coordinates. */
-@Composable
-internal fun Modifier.matrixGlassSurface(role: MatrixGlass.Role, frost: Boolean = true): Modifier {
-    val source = LocalMatrixGlassSource.current
-    val capabilities = LocalMatrixCapabilities.current
-    val colors = MaterialTheme.colorScheme
-    val analysis = source?.analysis ?: WallpaperAnalysis.Empty
-    val material = remember(role, analysis, colors.onSurface) { MatrixGlass.material(role, analysis, colors.onSurface) }
-    val view = LocalView.current
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    val bounds = remember { RectF() }
-    return onGloballyPositioned { offset = it.positionInWindow() }.drawBehind {
-        drawGlassBackground(capabilities.material, frost, source?.blurred != null, {
-            drawRect(Color(material.scrim.base))
-        }) {
-            bounds.set(-offset.x, -offset.y, view.rootView.width - offset.x, view.rootView.height - offset.y)
-            drawIntoCanvas { source?.drawFrost(it.nativeCanvas, bounds) }
-        }
-        drawRect(material.fill)
-        // A partial top edge, not an outer poster border.
-        drawLine(material.edgeLight, Offset.Zero, Offset(size.width, 0f), MatrixGlass.edgeWidth.toPx())
-    }
-}
-
-internal inline fun DrawScope.drawGlassBackground(
-    quality: MatrixMaterialQuality, frost: Boolean, frostReady: Boolean,
-    drawSolid: () -> Unit, drawFrost: () -> Unit
-) {
-    when {
-        quality == MatrixMaterialQuality.CHEAP || !frostReady -> drawSolid()
-        frost -> drawLocalFrost(drawFrost)
-    }
-}
-
-internal inline fun DrawScope.drawLocalFrost(draw: () -> Unit) = clipRect { draw() }

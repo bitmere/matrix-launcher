@@ -3,7 +3,6 @@
 package com.matrix.launcher
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -13,16 +12,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -32,11 +28,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.key.Key
@@ -54,6 +49,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 
 /** Read by Back's event handler; horizontal movement need not recompose the Home tree. */
@@ -107,13 +103,11 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     val frostReady = wallpaper != null && glassSource?.blurred != null
     val path = headerTreatment(tier, active, android.os.Build.VERSION.SDK_INT, frostReady)
     val liveBlur = path == HeaderTreatment.LIVE
+    val rowGlass = homeFrostTreatment(tier, frostReady)
     val hazeState = rememberHazeState()
     val wallpaperReady = glassSource?.decoded != null
     val readyGeneration = glassSource?.key?.generation
     SideEffect { inspection?.updateHomeMaterial(tier, path, wallpaperReady, frostReady, readyGeneration) }
-    val colors = MaterialTheme.colorScheme
-    val labelFill = homeTextFill(colors.onBackground, wallpaperReady)
-    val captionFill = homeTextFill(colors.onSurfaceVariant, wallpaperReady)
 
     val revealInset = with(LocalDensity.current) { MatrixLayout.focusInset.toPx() }
     val initialInset = with(LocalDensity.current) { 12.dp.roundToPx() }
@@ -123,7 +117,14 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     } }
     DisposableEffect(inspection, list) {
         inspection?.homeColumn = list
-        onDispose { inspection?.homeColumn = null }
+        onDispose {
+            inspection?.homeColumn = null
+            inspection?.homeViewportBounds = null
+            inspection?.firstFavoriteBounds = null
+            inspection?.firstChannelHeading = null
+            inspection?.firstChannelCard = null
+            inspection?.focusedChannelCard = null
+        }
     }
 
     val favorites = remember(snapshot.favorites, snapshot.apps) {
@@ -139,6 +140,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     val favoritesIndex = if (nowPlaying == null) 0 else 1
     var favoritesHeight by remember { mutableIntStateOf(0) }
     var nowPlayingHeight by remember { mutableIntStateOf(0) }
+    var favoritesTextHeight by remember { mutableIntStateOf(0) }
+    var dockHeight by remember { mutableIntStateOf(0) }
+    var firstHeadingHeight by remember { mutableIntStateOf(0) }
 
     // Keep the top grouping visible when it fits. On short viewports the focused tile owns reveal.
     LaunchedEffect(list, active, favoritesIndex, initialInset) {
@@ -255,7 +259,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
             }
             false
         }) {
-            HomeHeader(clock, locale, timeFormat, dateFormat, path, hazeState, wallpaperReady, dockEntry, inputsEntry,
+            HomeHeader(clock, locale, timeFormat, dateFormat, path, hazeState, wallpaper == null, dockEntry, inputsEntry,
                 initialFocus, favorites.isEmpty(), searchEnabled, network, loading,
                 search, inputs, wifi, refresh, apps, settings,
                 onToolbarFocus = { toolbarFocused = it },
@@ -269,14 +273,27 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                 })
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp).clipToBounds()) {
                 val availableWidth = maxWidth
-                val dockWidth = MatrixLayout.cardWidth(maxWidth, columns, 46.dp + MatrixLayout.dockInset)
+                val viewportHeight = maxHeight
+                val dockWidth = MatrixLayout.cardWidth(maxWidth, columns, MatrixLayout.channelInset)
                 val mediaWidth = MatrixLayout.cardWidth(maxWidth, mediaColumns, MatrixLayout.channelInset)
+                val typography = MaterialTheme.typography
+                val compactPreview = contentRows.isNotEmpty() && with(LocalDensity.current) {
+                    val labels = if (favoritesTextHeight > 0) favoritesTextHeight
+                        else typography.labelMedium.lineHeight.roundToPx() + typography.headlineLarge.lineHeight.roundToPx() + 6.dp.roundToPx()
+                    val dock = if (dockHeight > 0) dockHeight else (dockWidth * (9f / 16f) + MatrixLayout.dockInset * 2).roundToPx()
+                    val heading = if (firstHeadingHeight > 0) firstHeadingHeight else typography.titleLarge.lineHeight.roundToPx()
+                    val playback = if (nowPlaying == null) 0 else nowPlayingHeight
+                    viewportHeight.roundToPx() < initialInset + playback + labels + dock + heading +
+                        (20.dp + 30.dp + 12.dp + 72.dp).roundToPx()
+                }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides verticalReveal) {
-                    LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
+                    LazyColumn(state = list, modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                        inspection?.homeViewportBounds = it
+                    },
                         contentPadding = PaddingValues(top = 12.dp, bottom = 34.dp)) {
                         if (nowPlaying != null) item(key = MatrixPrefs.NOW_PLAYING_ROW, contentType = "now-playing") {
-                            NowPlayingCard(nowPlaying, focusedRow == MatrixPrefs.NOW_PLAYING_ROW, nowPlayingEntry,
-                                Modifier.onSizeChanged { nowPlayingHeight = it.height }) {
+                            NowPlayingCard(nowPlaying, focusedRow == MatrixPrefs.NOW_PLAYING_ROW, nowPlayingEntry, rowGlass,
+                                Modifier.onSizeChanged { nowPlayingHeight = it.height }, scrolling = { list.isScrollInProgress }) {
                                 focusedRow = MatrixPrefs.NOW_PLAYING_ROW
                                 focusedCard.index = 0
                                 inspection?.homeRow = -2
@@ -285,59 +302,75 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                         }
                         item(key = favoritesKey, contentType = favoritesKey) {
                             Column(Modifier.onSizeChanged { favoritesHeight = it.height }) {
-                                Column(Modifier.padding(horizontal = 55.dp).homeTextFade(labelFill)) {
-                                    Text("FAVORITES · HOLD OK TO EDIT", style = MaterialTheme.typography.labelMedium)
-                                    Text(if (focusedRow == favoritesKey) title else "Your favorites",
-                                        style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
-                                }
-                                Box(Modifier.padding(horizontal = 46.dp).clip(RoundedCornerShape(28.dp))
-                                    .background(MatrixGlass.favoritesWash)) {
-                                MatrixFocusRow(dockState, MatrixLayout.dockInset, dockWidth, "favorites", availableWidth = availableWidth - 46.dp * 2,
-                                    columns = columns, verticalInset = MatrixLayout.dockInset,
-                                    fallback = dockEntry, restoreChild = false,
-                                    isLastRow = contentRows.isEmpty()) { slotWidth ->
-                                    itemsIndexed(favorites, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app ->
-                                        val isTarget = index == dockTargetIndex
-                                        MatrixAppCard(app, repository, slotWidth,
-                                            { name, color ->
-                                                focusedRow = favoritesKey
-                                                focusedCard.index = index
-                                                focusedFavId = app.id
-                                                inspection?.homeRow = 0
-                                                inspection?.homeCard = index
-                                                focusArtwork("")
-                                                title = name
-                                                MatrixAppearance.focusApp(color)
-                                            },
-                                            modifier = (if (index == 0) Modifier.focusRequester(initialFocus) else Modifier)
-                                                .then(if (isTarget) Modifier.focusRequester(dockEntry) else Modifier),
-                                            onLongClick = { appHold(app) }, showTitle = false) { appClick(app) } }
-                                    item(key = editFavoritesKey, contentType = "action") {
-                                        val isTarget = favorites.size == dockTargetIndex
-                                        MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
-                                            modifier = if (isTarget) Modifier.focusRequester(dockEntry) else Modifier) {
-                                            focusedRow = favoritesKey
-                                            focusedCard.index = favorites.size
-                                            focusedFavId = editFavoritesKey
-                                            inspection?.homeRow = 0
-                                            inspection?.homeCard = favorites.size
-                                            title = "Edit favorites"
-                                            focusArtwork("")
-                                        }
+                                val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
+                                    listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary),
+                                    scrolling = { list.isScrollInProgress }, artworkBackdrop = wallpaper == null)
+                                Column(Modifier.onSizeChanged { favoritesTextHeight = it.height }
+                                    .padding(horizontal = MatrixLayout.homeArtworkEdge).then(text.background())) {
+                                    Text("FAVORITES · HOLD OK TO EDIT", text.band(0), color = text.color,
+                                        style = text.style(MaterialTheme.typography.labelMedium))
+                                    Box(Modifier.padding(top = 6.dp)) {
+                                        Text(if (focusedRow == favoritesKey) title else "Your favorites",
+                                            Modifier.fillMaxWidth().then(text.band(1)),
+                                            style = text.style(MaterialTheme.typography.headlineLarge), color = text.color,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
+                                Spacer(Modifier.height(if (compactPreview) 8.dp else 20.dp))
+                                HomeDockGlass(rowGlass,
+                                    Modifier.padding(horizontal = MatrixLayout.dockTrayInset).onSizeChanged { dockHeight = it.height }) {
+                                    MatrixFocusRow(dockState, MatrixLayout.dockInset, dockWidth, "favorites",
+                                        availableWidth = availableWidth - MatrixLayout.dockTrayInset * 2,
+                                        columns = columns, verticalInset = MatrixLayout.dockInset,
+                                        fallback = dockEntry, restoreChild = false,
+                                        isLastRow = contentRows.isEmpty()) { slotWidth ->
+                                        itemsIndexed(favorites, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app ->
+                                            val isTarget = index == dockTargetIndex
+                                            MatrixAppCard(app, repository, slotWidth,
+                                                { name, color ->
+                                                    focusedRow = favoritesKey
+                                                    focusedCard.index = index
+                                                    focusedFavId = app.id
+                                                    inspection?.homeRow = 0
+                                                    inspection?.homeCard = index
+                                                    focusArtwork("")
+                                                    title = name
+                                                    MatrixAppearance.focusApp(color)
+                                                },
+                                                modifier = (if (index == 0) Modifier.focusRequester(initialFocus) else Modifier)
+                                                    .then(if (isTarget) Modifier.focusRequester(dockEntry) else Modifier),
+                                                onLongClick = { appHold(app) }, showTitle = false,
+                                                artworkBounds = if (inspection != null && index == 0) {
+                                                    { inspection.firstFavoriteBounds = it }
+                                                } else null) { appClick(app) }
+                                        }
+                                        item(key = editFavoritesKey, contentType = "action") {
+                                            val isTarget = favorites.size == dockTargetIndex
+                                            MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
+                                                modifier = if (isTarget) Modifier.focusRequester(dockEntry) else Modifier) {
+                                                focusedRow = favoritesKey
+                                                focusedCard.index = favorites.size
+                                                focusedFavId = editFavoritesKey
+                                                inspection?.homeRow = 0
+                                                inspection?.homeCard = favorites.size
+                                                title = "Edit favorites"
+                                                focusArtwork("")
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                         if (contentRows.isEmpty()) item(key = "status", contentType = "status") { Text(snapshot.status, Modifier.padding(48.dp), style = MaterialTheme.typography.bodyMedium) }
                         itemsIndexed(contentRows, key = { _, row -> row.id }, contentType = { _, _ -> "channel" }) { rowIndex, row ->
-                            MatrixChannelRow(row, mediaWidth, availableWidth, mediaColumns, "channel-${rowIndex + 1}", backRow, backToken,
-                                labelFill, captionFill,
+                            MatrixChannelRow(row, mediaWidth, availableWidth, viewportHeight, mediaColumns,
+                                "channel-${rowIndex + 1}", backRow, backToken,
+                                scrolling = { list.isScrollInProgress }, artworkBackdrop = wallpaper == null,
+                                firstHeading = if (rowIndex == 0) { height -> firstHeadingHeight = height } else null,
+                                compactPreview = rowIndex == 0 && compactPreview,
                                 isLastRow = rowIndex == contentRows.lastIndex,
                                 onFocus = { index, card -> focusedRow = row.id; focusedCard.index = index; inspection?.homeRow = rowIndex + 1; inspection?.homeCard = index; focusArtwork(card.image) },
                                 click = mediaClick, hold = { mediaHold(row, it) }, backHandled = { backRow = "" })
-
                         }
                     }
                 }
@@ -352,10 +385,22 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     }
 }
 
+private class HomeCaptionBounds {
+    var top by mutableIntStateOf(Int.MAX_VALUE)
+        private set
+    var bottom by mutableIntStateOf(0)
+        private set
+
+    fun include(start: Int, end: Int) {
+        top = minOf(top, start)
+        bottom = maxOf(bottom, end)
+    }
+}
+
 @Composable
-private fun MatrixChannelRow(row: MediaRow, width: androidx.compose.ui.unit.Dp, availableWidth: androidx.compose.ui.unit.Dp, columns: Int, rowKey: String, backRow: String, backToken: Int,
-                             labelFill: Color, captionFill: Color,
-                             isLastRow: Boolean = false,
+private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewportHeight: Dp, columns: Int,
+                             rowKey: String, backRow: String, backToken: Int, scrolling: () -> Boolean, artworkBackdrop: Boolean,
+                             firstHeading: ((Int) -> Unit)?, compactPreview: Boolean, isLastRow: Boolean,
                              onFocus: (Int, MediaCard) -> Unit, click: (MediaCard) -> Unit, hold: (MediaCard) -> Unit, backHandled: () -> Unit) {
     val portraitOnly = remember(row.cards) { row.cards.isNotEmpty() && row.cards.all { it.portrait } }
     val preferred = MatrixLayout.mediaWidth(width, portraitOnly, availableWidth, columns)
@@ -366,18 +411,60 @@ private fun MatrixChannelRow(row: MediaRow, width: androidx.compose.ui.unit.Dp, 
     var focusedId by rememberSaveable(row.id) { mutableStateOf<String?>(null) }
     val ids = remember(row.cards) { row.cards.map { it.id } }
     val retainedId = ids.getOrNull(matrixRestoreIndex(ids, focusedId))
+    val inspection = LocalMatrixUiInspection.current
+    val backdrop = LocalMatrixBackdrop.current
+    val density = LocalDensity.current
+    val captions = rememberHomeTextSection(MaterialTheme.colorScheme.onSurfaceVariant,
+        scrolling = { scrolling() || state.isScrollInProgress }, artworkBackdrop = artworkBackdrop)
+    val captionBounds = remember(row.cards, preferred, viewportHeight, density) { HomeCaptionBounds() }
+    val inset = with(density) { MatrixLayout.focusInset.roundToPx() }
+    val rail = with(density) { MatrixLayout.channelInset.toPx() }
+    var mediaBounds by remember { mutableStateOf<HomeCrop?>(null) }
+    LaunchedEffect(captions, captionBounds, inset, rail) {
+        snapshotFlow {
+            val bounds = mediaBounds
+            if (bounds == null || captionBounds.bottom == 0) null else {
+                HomeCrop(bounds.left + rail, bounds.top + inset + captionBounds.top,
+                    bounds.right - rail, bounds.top + inset + captionBounds.bottom)
+            }
+        }.collect { captions.bands[0] = it }
+    }
     Column {
-        Text(row.title, Modifier.padding(start = 55.dp, end = 55.dp, top = 30.dp, bottom = 12.dp)
-            .homeTextFade(labelFill), style = MaterialTheme.typography.titleLarge)
-        MatrixFocusRow(state, MatrixLayout.channelInset, preferred, rowKey, availableWidth, columns = if (portraitOnly) null else columns,
-            fallback = if (ids.isNotEmpty()) retained else FocusRequester.Default,
-            isLastRow = isLastRow) { slotWidth ->
-            itemsIndexed(row.cards, key = { _, card -> card.id }, contentType = { _, _ -> "media" }) { index, card ->
-                val isRetained = card.id == retainedId
-                MatrixMediaCard(card, slotWidth, { focusedId = card.id; onFocus(index, card) },
-                    modifier = (if (index == 0) Modifier.focusRequester(first) else Modifier).then(if (isRetained) Modifier.focusRequester(retained) else Modifier),
-                    artworkWidth = if (portraitOnly) slotWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, availableWidth, columns),
-                    onLongClick = { hold(card) }, captionModifier = Modifier.homeTextFade(captionFill, 8.dp)) { click(card) } }
+        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground, scrolling = scrolling,
+            artworkBackdrop = artworkBackdrop)
+        Box(Modifier.padding(horizontal = MatrixLayout.homeArtworkEdge)
+            .padding(top = if (compactPreview) 16.dp else 30.dp, bottom = if (compactPreview) 8.dp else 12.dp)) {
+            val observe = if (firstHeading != null) Modifier.onGloballyPositioned {
+                inspection?.firstChannelHeading = it
+                firstHeading(it.size.height)
+            } else Modifier
+            Text(row.title, text.band(0).then(text.background()).then(observe),
+                style = text.style(MaterialTheme.typography.titleLarge), color = text.color)
+        }
+        Box(Modifier.onGloballyPositioned { mediaBounds = it.homeCrop(backdrop) }.then(captions.background(limitToRow = true))) {
+            MatrixFocusRow(state, MatrixLayout.channelInset, preferred, rowKey, availableWidth, columns = if (portraitOnly) null else columns,
+                fallback = if (ids.isNotEmpty()) retained else FocusRequester.Default,
+                isLastRow = isLastRow) { slotWidth ->
+                itemsIndexed(row.cards, key = { _, card -> card.id }, contentType = { _, _ -> "media" }) { index, card ->
+                    val isRetained = card.id == retainedId
+                    val bounds = remember(inspection, card.id) { inspection?.let { MatrixHomeCardBounds() } }
+                    if (firstHeading != null && index == 0 && inspection != null) {
+                        DisposableEffect(bounds) {
+                            inspection.firstChannelCard = bounds
+                            onDispose { if (inspection.firstChannelCard === bounds) inspection.firstChannelCard = null }
+                        }
+                    }
+                    MatrixMediaCard(card, slotWidth, {
+                        focusedId = card.id
+                        inspection?.focusedChannelCard = bounds
+                        onFocus(index, card)
+                    }, modifier = (if (index == 0) Modifier.focusRequester(first) else Modifier)
+                        .then(if (isRetained) Modifier.focusRequester(retained) else Modifier),
+                        artworkWidth = if (portraitOnly) slotWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, availableWidth, columns),
+                        onLongClick = { hold(card) },
+                        home = HomeMediaCardLayout(viewportHeight, captions, captionBounds::include, bounds)) { click(card) }
+                }
+            }
         }
     }
     LaunchedEffect(backToken) { if (backToken > 0 && backRow == row.id && row.cards.isNotEmpty()) {
@@ -390,49 +477,51 @@ private fun MatrixChannelRow(row: MediaRow, width: androidx.compose.ui.unit.Dp, 
 
 @Composable
 private fun HomeHeader(clock: LocalDateTime, locale: Locale, timeFormat: DateTimeFormatter, dateFormat: DateTimeFormatter,
-                       path: HeaderTreatment, haze: HazeState, wallpaperReady: Boolean, dockEntry: FocusRequester,
+                       path: HeaderTreatment, haze: HazeState, artworkBackdrop: Boolean, dockEntry: FocusRequester,
                        inputsEntry: FocusRequester, initialFocus: FocusRequester, emptyDock: Boolean, searchEnabled: Boolean,
                        network: NetworkState, loading: Boolean, search: () -> Unit, inputs: () -> Unit, wifi: () -> Unit,
                        refresh: () -> Unit, apps: () -> Unit, settings: () -> Unit, onToolbarFocus: (Boolean) -> Unit,
                        onToolFocus: (FocusRequester, String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 34.dp, start = 48.dp, end = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val view = LocalView.current
-        val dim = remember { GlassDim() }
-        var clockDim by remember { mutableFloatStateOf(dim.middle) }
-        val clockFill = homeTextFill(MaterialTheme.colorScheme.onBackground, wallpaperReady, clockDim, minimum = .22)
+        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
+            listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary, GlassContrast.text),
+            artworkBackdrop = artworkBackdrop)
         Box(Modifier.weight(1f)) {
-            Column(Modifier.onGloballyPositioned {
-                clockDim = dim.minimumThrough((it.positionInWindow().y + it.size.height) / view.rootView.height.coerceAtLeast(1))
-            }.homeTextFade(clockFill)) {
-                Text("WELCOME HOME", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(clock.format(timeFormat), style = MaterialTheme.typography.displayMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(clock.format(dateFormat).uppercase(locale), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(text.background()) {
+                Text("WELCOME HOME", text.band(0), color = text.color, style = text.style(MaterialTheme.typography.labelLarge),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(clock.format(timeFormat), text.band(1), color = text.color, style = text.style(MaterialTheme.typography.displayMedium),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(clock.format(dateFormat).uppercase(locale), text.band(2), color = text.color, style = text.style(MaterialTheme.typography.bodyMedium),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(Modifier.homeToolbarGlass(path, haze, wallpaperReady).padding(8.dp)
-            .onFocusChanged { onToolbarFocus(it.hasFocus) }
-            .focusProperties {
-                onExit = {
-                    if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right ||
-                        requestedFocusDirection == FocusDirection.Up) cancelFocusChange()
-                }
-            }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (searchEnabled) Tool(R.drawable.ic_search, "Search", search, dockEntry, onToolFocus)
-            Tool(R.drawable.ic_input, "Inputs", inputs, dockEntry, onToolFocus, requester = inputsEntry,
-                modifier = if (emptyDock) Modifier.focusRequester(initialFocus) else Modifier)
-            Tool(if (network.ethernet) R.drawable.ic_ethernet else R.drawable.ic_wifi,
-                if (network.connected) "Connected" else "Offline", wifi, dockEntry, onToolFocus, connected = network.connected)
-            Tool(R.drawable.ic_home_refresh, if (loading) "Loading" else "Refresh", { if (!loading) refresh() }, dockEntry, onToolFocus)
-            Tool(R.drawable.ic_apps, "All apps", apps, dockEntry, onToolFocus)
-            Tool(R.drawable.ic_settings, "Settings", settings, dockEntry, onToolFocus)
+        HomeChrome(path, haze = haze) { chrome ->
+            Row(Modifier.padding(8.dp)
+                .onFocusChanged { onToolbarFocus(it.hasFocus) }
+                .focusProperties {
+                    onExit = {
+                        if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right ||
+                            requestedFocusDirection == FocusDirection.Up) cancelFocusChange()
+                    }
+                }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (searchEnabled) Tool(R.drawable.ic_search, "Search", search, dockEntry, chrome, onToolFocus)
+                Tool(R.drawable.ic_input, "Inputs", inputs, dockEntry, chrome, onToolFocus, requester = inputsEntry,
+                    modifier = if (emptyDock) Modifier.focusRequester(initialFocus) else Modifier)
+                Tool(if (network.ethernet) R.drawable.ic_ethernet else R.drawable.ic_wifi,
+                    if (network.connected) "Connected" else "Offline", wifi, dockEntry, chrome, onToolFocus, connected = network.connected)
+                Tool(R.drawable.ic_home_refresh, if (loading) "Loading" else "Refresh", { if (!loading) refresh() }, dockEntry, chrome, onToolFocus)
+                Tool(R.drawable.ic_apps, "All apps", apps, dockEntry, chrome, onToolFocus)
+                Tool(R.drawable.ic_settings, "Settings", settings, dockEntry, chrome, onToolFocus)
+            }
         }
     }
 }
 
 @Composable
 private fun Tool(icon: Int, label: String, click: () -> Unit, dockEntry: FocusRequester,
-                 onFocus: (FocusRequester, String) -> Unit, modifier: Modifier = Modifier,
+                 chrome: HomeGlassPolicy.ChromeTone, onFocus: (FocusRequester, String) -> Unit, modifier: Modifier = Modifier,
                  requester: FocusRequester = remember { FocusRequester() }, connected: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     val labelStyle = MaterialTheme.typography.labelMedium
@@ -442,9 +531,9 @@ private fun Tool(icon: Int, label: String, click: () -> Unit, dockEntry: FocusRe
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus(requester, label)
-            }, contentAlpha = if (connected || focused) 1f else HomeGlassPolicy.glyphAlpha)
+            }, contentAlpha = if (connected || focused) 1f else HomeGlassPolicy.glyphAlpha, chrome = chrome)
         Box(Modifier.fillMaxWidth().height(labelHeight).padding(top = 5.dp), contentAlignment = Alignment.TopCenter) {
-            if (focused) Text(label, style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            if (focused) Text(label, color = Color(chrome.foreground), style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }

@@ -312,6 +312,7 @@ class ComposeHomeActivity : ComponentActivity() {
         writer.println("${prefix}loading=$loading apps=${snapshot.apps.size} rows=${snapshot.rows.size} homeConnected=${HomeKeyService.isConnected()}")
         writer.println("${prefix}recovery=${HomeRecovery.enabled(this)} lifecycle=${lifecycle.currentState}")
         writer.println("${prefix}HomeViewport ${inspection.verticalSummary()}")
+        writer.println("${prefix}HomeLayout ${inspection.homeLayoutSummary()}")
         writer.println("${prefix}HomeMaterial tier=${inspection.homeMaterial} header=${inspection.headerPath} changes=${inspection.materialChanges} gpuQualified=${inspection.gpuQualified ?: "unmeasured"} wallpaperReady=${inspection.wallpaperReady} frostReady=${inspection.frostReady} generation=$wallpaperGeneration readyGeneration=${inspection.readyGeneration ?: "none"}")
         writer.println("${prefix}HomeVerticalMove ${inspection.verticalMove?.summary() ?: "waiting"}")
         writer.println("${prefix}SearchUi available=${repository.search.providers().joinToString(",") { it.name }.ifEmpty { "none" }} selected=${inspection.searchProvider} results=${inspection.searchResults} busy=${inspection.searchBusy}")

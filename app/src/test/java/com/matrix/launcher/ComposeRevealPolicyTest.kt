@@ -3,6 +3,7 @@ package com.matrix.launcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class ComposeRevealPolicyTest {
     @Test fun repeatBackpressureOnlyAppliesToHeldKeysDuringScroll() {
@@ -32,4 +33,30 @@ class ComposeRevealPolicyTest {
         assertTrue(398f - movement + 100f <= 500f - fade - MatrixLayout.focusInset.value)
     }
 
+    @Test fun homeKeepsThePreferredArtworkSizeWhenTheCompleteCaptionFits() {
+        assertEquals(160, HomePosterLayout.artworkWidth(160, 2f / 3f,
+            safeHeight = 380, titleHeight = 60, captionHeight = 118, minimumFrame = 32))
+    }
+
+    @Test fun compactHomeFitsArtworkAndTheCompleteCaptionInsideBothRevealInsets() {
+        val aspect = 2f / 3f
+        val viewport = 300
+        val inset = 8
+        val caption = 118
+        val width = HomePosterLayout.artworkWidth(160, aspect, viewport - 2 * inset, 60, caption, 32)
+        val extent = (width / aspect).roundToInt() + caption
+        assertTrue(width < 160)
+        assertTrue(extent <= viewport - 2 * inset)
+        val offset = 180f
+        val move = ComposeRevealPolicy.distance(offset, extent.toFloat(), viewport.toFloat(), inset.toFloat())
+        assertTrue(offset - move >= inset)
+        assertTrue(offset - move + extent <= viewport - inset)
+    }
+
+    @Test fun veryShortHomePrioritizesBothTitleLinesAndKeepsTheFullCaptionMeasured() {
+        val aspect = 2f / 3f
+        val width = HomePosterLayout.artworkWidth(160, aspect, 135, 60, 118, 32)
+        assertTrue((width / aspect).roundToInt() + 60 <= 135)
+        assertTrue((width / aspect).roundToInt() + 118 > 135)
+    }
 }

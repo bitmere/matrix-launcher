@@ -148,8 +148,7 @@ internal class MatrixBackdropState(val base: Int) {
         if (dimHeight != size.height || dimValue != dim) {
             dimHeight = size.height; dimValue = dim
             dimPaint.shader = LinearGradient(0f, 0f, 0f, size.height.toFloat(),
-                intArrayOf((dim.top * 255).toInt() shl 24, (dim.middle * 255).toInt() shl 24,
-                    (dim.bottom * 255).toInt() shl 24), null, Shader.TileMode.CLAMP)
+                dim.stops, null, Shader.TileMode.CLAMP)
         }
         canvas.drawRect(rect, dimPaint)
     }
@@ -176,7 +175,7 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
     val analysis = source?.analysis ?: WallpaperAnalysis.Empty
     val foreground = MaterialTheme.colorScheme.onSurface
     state.panelMaterial = remember(panel, analysis, foreground) {
-        if (panel) MatrixGlass.material(MatrixGlass.Role.Panel, analysis, foreground) else null
+        if (panel) MatrixGlass.panelMaterial(analysis, foreground) else null
     }
     val view = LocalView.current
     val transitions = LocalMatrixCapabilities.current.transitions
