@@ -34,10 +34,14 @@ class MatrixGlassRenderingTest {
     }
 
     @Test fun jvmRasterFullToStaticFallbackClipsTheNewFrostDraw() {
-        val full = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = 31, measuredGpu = true)
-        val fallback = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = 31, measuredGpu = false)
+        val full = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = 32, measuredGpu = true)
+        val fallback = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = 32, measuredGpu = false)
         assertPixels(full.material, populated = true, frostReady = true, expectLive = true)
         assertPixels(fallback.material, populated = true, frostReady = true, expectFrost = true)
+    }
+
+    @Test fun jvmRasterQualifiedApi31StillUsesClippedFrost() {
+        assertPixels(MatrixMaterialQuality.FULL, populated = true, frostReady = true, expectFrost = true, sdkInt = 31)
     }
 
     @Test fun jvmRasterCheapAndMissingWallpaperFillOnlyTheSurface() {
@@ -49,7 +53,7 @@ class MatrixGlassRenderingTest {
 
     private fun assertPixels(
         tier: MatrixMaterialQuality, populated: Boolean, frostReady: Boolean,
-        expectFrost: Boolean = false, expectLive: Boolean = false
+        expectFrost: Boolean = false, expectLive: Boolean = false, sdkInt: Int = 32
     ) {
         val image = BufferedImage(windowWidth, windowHeight, BufferedImage.TYPE_INT_ARGB)
         var graphics = image.createGraphics()
@@ -76,7 +80,7 @@ class MatrixGlassRenderingTest {
         } as Canvas
 
         try {
-            val live = headerLiveBlurEnabled(tier, active = true, sdkInt = 31, wallpaperReady = frostReady)
+            val live = headerTreatment(tier, active = true, sdkInt = sdkInt, wallpaperReady = frostReady) == HeaderTreatment.LIVE
             assertEquals(expectLive, live)
             CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, canvas, Size(width.toFloat(), height.toFloat())) {
                 drawGlassBackground(tier, frost = !live, frostReady = frostReady, drawSolid = {

@@ -247,7 +247,8 @@ internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: Co
  */
 @Composable
 internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Unit,
-                             modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width, onClick: () -> Unit) {
+                             modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width,
+                             captionModifier: Modifier = Modifier, onClick: () -> Unit) {
     val progress = if (card.duration > 0 && card.position > 0)
         (card.position.toDouble() / card.duration).coerceIn(0.0, 1.0).toFloat() else null
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -345,7 +346,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             }
             }
         },
-        title = { Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        title = { Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).then(captionModifier)) {
             Text(card.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
                 color = cardTitleColor(focused, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant),
                 fontWeight = cardTitleWeight(focused),

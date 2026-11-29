@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.DisposableEffect
@@ -69,35 +70,41 @@ internal object MatrixControlStyle {
     val toolbarSlotWidth = 60.dp
     val fieldHeight = 56.dp
     // Clear material over the existing dimmed backdrop: light defines the edge, not a dark fill.
-    fun fill(colors: ColorScheme) = colors.onSurface.copy(alpha = .12f)
+    fun fill(colors: ColorScheme) = colors.onSurface.copy(alpha = matrixButtonFaceAlpha)
     fun stroke(colors: ColorScheme) = BorderStroke(.75.dp, Brush.linearGradient(listOf(
         colors.onSurface.copy(alpha = .60f), colors.onSurface.copy(alpha = .12f),
         colors.onSurface.copy(alpha = .36f))))
-    @Composable
-    fun glass(colors: ColorScheme): Brush {
-        val analysis = LocalMatrixGlassSource.current?.analysis ?: WallpaperAnalysis.Empty
-        return remember(analysis, colors.onSurface) {
-            MatrixGlass.material(MatrixGlass.Role.Header, analysis, colors.onSurface).fill
-        }
-    }
 }
 
 /** Wallpaper-aware material recipes. Surface adoption remains a separate step from tokens.
  * Fill includes the strongest edge highlight when solving contrast; draw edge light only at the rim.
  * Geometry continues to come from MatrixLayout.panelCorner/cardCorner. */
 internal object MatrixGlass {
-    enum class Role { Header, NowPlaying, Panel }
-    val blurRadius = 18.dp // Never exceed 24dp; raising this requires device measurement.
+    enum class Role { NowPlaying, Panel }
+    val blurRadius = 18.dp // Never exceed 24dp; raising this requires device measurement. Used by dialog blur-behind.
     val edgeWidth = .75.dp
+    val toolbarCorner = 28.dp
+    val toolbarShape = RoundedCornerShape(toolbarCorner)
+    private val homeTint = Color(HomeGlassPolicy.tint)
+    val favoritesWash = Brush.verticalGradient(listOf(.10f, .035f, .055f).map { wash ->
+        homeTint.copy(alpha = HomeGlassPolicy.tintAlpha.toFloat())
+            .compositeOver(Color.White.copy(alpha = wash))
+    })
+
+    fun toolbarFill(scrim: GlassScrim): Color {
+        val alpha = scrim.tintAlpha + scrim.alpha * (1 - scrim.tintAlpha)
+        return Color(GlassContrast.over(HomeGlassPolicy.tint, scrim.tintAlpha / alpha, scrim.base))
+            .copy(alpha = alpha.toFloat())
+    }
+
     data class Material(val fill: Brush, val tint: Color, val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
     fun material(role: Role, analysis: WallpaperAnalysis, foreground: Color): Material {
         val light = analysis.luminance.toFloat().coerceIn(0f, 1f)
         val minimum = when (role) {
-            Role.Header -> .60 + .15 * light
             Role.NowPlaying -> .72
             Role.Panel -> .85 + .10 * light
         }
-        val tintAlpha = when (role) { Role.Header -> .06; Role.NowPlaying -> .08; Role.Panel -> .04 }
+        val tintAlpha = when (role) { Role.NowPlaying -> .08; Role.Panel -> .04 }
         val scrim = GlassContrast.scrim(foreground.toArgb(), analysis.tint, tintAlpha, .15, minimum)
         val tint = Color(analysis.tint).copy(alpha = scrim.tintAlpha.toFloat())
         // Collapse base + tint into one translucent fill with equivalent source-over composition.

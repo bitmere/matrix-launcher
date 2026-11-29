@@ -1,14 +1,11 @@
 package com.matrix.launcher
 
 internal enum class HeaderTreatment { LIVE, FROST, SOLID }
-internal fun headerTreatment(tier: MatrixMaterialQuality) = when (tier) {
-    MatrixMaterialQuality.FULL -> HeaderTreatment.LIVE
-    MatrixMaterialQuality.STATIC -> HeaderTreatment.FROST
-    MatrixMaterialQuality.CHEAP -> HeaderTreatment.SOLID
+internal fun headerTreatment(tier: MatrixMaterialQuality, active: Boolean, sdkInt: Int, wallpaperReady: Boolean) = when {
+    tier == MatrixMaterialQuality.CHEAP || !wallpaperReady -> HeaderTreatment.SOLID
+    tier == MatrixMaterialQuality.FULL && active && sdkInt >= 32 -> HeaderTreatment.LIVE
+    else -> HeaderTreatment.FROST
 }
-
-internal fun headerLiveBlurEnabled(tier: MatrixMaterialQuality, active: Boolean, sdkInt: Int, wallpaperReady: Boolean) =
-    active && sdkInt >= 31 && wallpaperReady && headerTreatment(tier) == HeaderTreatment.LIVE
 
 internal fun dialogBlurEnabled(tier: MatrixMaterialQuality, supported: Boolean) =
     tier == MatrixMaterialQuality.FULL && supported

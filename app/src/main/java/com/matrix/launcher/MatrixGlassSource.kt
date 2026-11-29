@@ -47,12 +47,23 @@ internal class MatrixGlassSource(val backdrop: MatrixBackdropState) {
     private val frostPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     /** Caller clips its surface, then supplies the full window bounds in its local canvas.
      * No cross-window LayoutCoordinates and no independently stretched per-control crop. */
-    fun drawFrost(canvas: Canvas, windowInLocal: RectF) {
+    fun drawFrost(canvas: Canvas, windowInLocal: RectF, opacity: Float = 1f, localBounds: RectF? = null) {
         val frame = blurred ?: return
+        val alpha = (opacity * 255).roundToInt()
+        val previous = frame.previous
+        val progress = if (previous == null) 1f else fraction.value
+        if (previous == null || progress >= 1f) {
+            frostPaint.alpha = alpha
+            canvas.drawBitmap(frame.current, null, windowInLocal, frostPaint)
+            return
+        }
+        // Apply partial opacity once to the transition. The output layer covers only the tray.
+        val layer = if (alpha < 255) canvas.saveLayerAlpha(localBounds, alpha) else null
         frostPaint.alpha = 255
-        frame.previous?.let { canvas.drawBitmap(it, null, windowInLocal, frostPaint) }
-        frostPaint.alpha = if (frame.previous == null) 255 else (fraction.value * 255).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(previous, null, windowInLocal, frostPaint)
+        frostPaint.alpha = (progress * 255).toInt().coerceIn(0, 255)
         canvas.drawBitmap(frame.current, null, windowInLocal, frostPaint)
+        if (layer != null) canvas.restoreToCount(layer)
     }
     fun clear() {
         decoded = null; blurred = null; key = null; analysis = WallpaperAnalysis.Empty

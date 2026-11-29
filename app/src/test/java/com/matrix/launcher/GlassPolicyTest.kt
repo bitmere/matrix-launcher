@@ -39,6 +39,36 @@ class GlassPolicyTest {
         assertEquals(1.0, rule.alpha, 0.0); assertEquals(0.0, rule.tintAlpha, 0.0)
         assertEquals(0.0, rule.highlightAlpha, 0.0)
     }
+    @Test fun toolbarContrastAccountsForFrostDimRimAndButtonFace() {
+        val dim = GlassDim()
+        assertEquals(.46f, dim.minimumThrough(0f), .001f)
+        assertEquals(.34f, dim.minimumThrough(.25f), .001f)
+        assertEquals(.22f, dim.minimumThrough(.75f), .001f)
+        for (path in HeaderTreatment.entries) {
+            val source = HomeGlassPolicy.toolbarMaximum(path != HeaderTreatment.SOLID, dim.middle, path)
+            for (foreground in listOf(-1, 0xffdddddd.toInt(), 0xff777777.toInt(), 0xff111111.toInt())) {
+                val scrim = HomeGlassPolicy.toolbarScrim(foreground, source)
+                for (sample in listOf(0xff000000.toInt(), source)) {
+                    val fill = GlassContrast.over(HomeGlassPolicy.tint, scrim.tintAlpha, GlassContrast.over(scrim.base, scrim.alpha, sample))
+                    for (background in listOf(fill, GlassContrast.over(-1, scrim.highlightAlpha, fill))) {
+                        val face = GlassContrast.over(foreground, matrixButtonFaceAlpha.toDouble(), background)
+                        val glyph = GlassContrast.over(foreground, HomeGlassPolicy.glyphAlpha.toDouble(), face)
+                        assertTrue(GlassContrast.ratio(foreground, background) >= GlassContrast.text)
+                        assertTrue(GlassContrast.ratio(glyph, face) >= GlassContrast.largeTextAndBoundary)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun clockAndCaptionFadesBackTextOnBrightWallpapers() {
+        for ((foreground, dim, minimum) in listOf(Triple(-1, .40f, .22), Triple(0xffd1d5df.toInt(), .22f, 0.0))) {
+            val brightest = HomeGlassPolicy.backdropMaximum(true, dim)
+            val scrim = HomeGlassPolicy.textScrim(foreground, brightest, minimum)
+            assertTrue(scrim.alpha >= minimum)
+            assertTrue(GlassContrast.ratio(foreground, GlassContrast.over(scrim.base, scrim.alpha, brightest)) >= GlassContrast.text)
+        }
+    }
     private val key = GlassSourceKey("wallpaper", 1, 854, 480, 1920, 1080, 2f, GlassCrop(), 18f, 0, GlassDim())
     @Test fun sameUriNewContentGenerationInvalidates() { assertNotEquals(key, key.copy(generation = 2)) }
     @Test fun everyRenderingInputInvalidates() {

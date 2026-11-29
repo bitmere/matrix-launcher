@@ -37,14 +37,14 @@ import coil.request.ImageRequest
 
 /** A single, pinned Home row. Only its background is frosted; content stays sharp. */
 @Composable
-internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, onFocus: () -> Unit) {
+internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus: FocusRequester,
+                            modifier: Modifier = Modifier, onFocus: () -> Unit) {
     val session = item.session
     val shape = RoundedCornerShape(MatrixLayout.panelCorner)
     val ambient = LocalMatrixGlassSource.current?.analysis?.tint ?: MaterialTheme.colorScheme.onSurface.toArgb()
     val palette = remember(ambient) { ArtworkPalette.app(ambient) }
     var focused by remember { mutableStateOf(false) }
     var focusedCommand by remember { mutableStateOf<NowPlayingCommand?>(null) }
-    val cardFocus = remember { FocusRequester() }
     val rotation = rememberMatrixFocusRotation(focused, LocalMatrixCapabilities.current.animations)
     val borderHolder = remember { MatrixGlassBorderHolder() }
     val radius = MatrixLayout.panelCorner
@@ -57,7 +57,7 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, onFocus: (
         onClickLabel = toggleLabel) { session.toggle?.let { NowPlayingMedia.command(session.id, it) } }
         else Modifier.focusable()
     fun command(value: NowPlayingCommand) = NowPlayingMedia.command(session.id, value)
-    Box(Modifier.fillMaxWidth().padding(horizontal = MatrixLayout.channelInset, vertical = MatrixLayout.gap)
+    Box(modifier.fillMaxWidth().padding(horizontal = MatrixLayout.channelInset, vertical = MatrixLayout.gap)
         .onFocusChanged { focused = it.hasFocus; if (it.hasFocus) onFocus() }
         .focusProperties { onExit = {
             if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
