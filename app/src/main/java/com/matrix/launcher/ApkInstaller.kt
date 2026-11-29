@@ -55,8 +55,10 @@ internal object ApkInstaller {
         }
         return try {
             installViaSession(context, apkFile, versionCode, operation)
-        } catch (e: Exception) {
-            installViaSystemInstaller(context, apkFile)
+        } catch (_: Exception) {
+            if (PendingUpdateSession.savedId(context) >= 0)
+                InstallOutcome.Error("Couldn’t settle the previous install. Try again.")
+            else installViaSystemInstaller(context, apkFile)
         }
     }
 
@@ -98,7 +100,10 @@ internal object ApkInstaller {
             override fun create(): Int {
                 return installer.createSession(params)
             }
-            override fun open(id: Int) { session = installer.openSession(id) }
+            override fun open(id: Int) {
+                PendingUpdateSession.save(context, id, versionCode, apkFile)
+                session = installer.openSession(id)
+            }
             override fun writeAndSync() {
                 val opened = checkNotNull(session)
                 opened.openWrite("base.apk", 0, apkFile.length()).use { output ->
@@ -107,7 +112,6 @@ internal object ApkInstaller {
                 }
             }
             override fun commit(id: Int) {
-                PendingUpdateSession.save(context, id, versionCode, apkFile)
                 val statusIntent = Intent(context, UpdateInstallResultReceiver::class.java).apply {
                     action = ACTION_INSTALL_STATUS
                     data = "matrix-update://session/$id".toUri()
@@ -119,10 +123,7 @@ internal object ApkInstaller {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
                 checkNotNull(session).commit(status.intentSender)
             }
-            override fun abandon(id: Int) {
-                PendingUpdateSession.clear(context, id)
-                installer.abandonSession(id)
-            }
+            override fun abandon(id: Int) = PendingUpdateSession.abandon(context, id)
             override fun close() { session?.close() }
         })
         return InstallOutcome.SessionStarted(id)
