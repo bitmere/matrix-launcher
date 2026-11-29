@@ -81,7 +81,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     var headerHeight by remember { mutableIntStateOf(0) }
     val headerBottom = with(density) { 34.dp.toPx() } + headerHeight
     val currentHeaderBottom by rememberUpdatedState(headerBottom)
-    val liveBlur = active && headerTreatment(LocalMatrixCapabilities.current.material) == HeaderTreatment.LIVE && android.os.Build.VERSION.SDK_INT >= 31
+    val liveBlur = headerLiveBlurEnabled(LocalMatrixCapabilities.current.material, active, android.os.Build.VERSION.SDK_INT,
+        wallpaper != null && LocalMatrixGlassSource.current?.blurred != null)
     val hazeState = rememberHazeState()
     val headerBlur = remember { HazeBlurStyle {
         blurRadius(MatrixGlass.blurRadius)

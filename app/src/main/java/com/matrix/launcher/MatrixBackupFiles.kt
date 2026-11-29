@@ -4,11 +4,18 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.UUID
 
 /** App-owned storage only. Call on IO; constructor does no filesystem work. */
 internal class MatrixBackupFiles(private val external: File?, private val internal: File) {
     companion object { const val MAX_FILES = 32 }
+
+    data class Listing(val files: List<File>, val storageUnavailable: Boolean)
+
+    private data class Entry(val file: File, val modified: FileTime)
 
     private fun roots(): List<File> =
         listOfNotNull(external?.let { File(it, "backups") }, File(internal, "backups")).distinct()
@@ -16,13 +23,14 @@ internal class MatrixBackupFiles(private val external: File?, private val intern
     fun save(json: String, write: (File, ByteArray) -> Unit = { file, bytes ->
         file.outputStream().use { it.write(bytes); it.fd.sync() }
     }): File {
-        val bytes = json.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MatrixBackup.MAX_BYTES) { "Backup exceeds size limit" }
+        val bytes = backupBytes(json)
         MatrixBackup.decode(json).getOrThrow()
-        val directory = roots().firstOrNull { it.isDirectory || it.mkdirs() }
+        val directory = roots().firstOrNull {
+            (Files.isDirectory(it.toPath(), LinkOption.NOFOLLOW_LINKS) || it.mkdirs()) &&
+                Files.isDirectory(it.toPath(), LinkOption.NOFOLLOW_LINKS)
+        }
             ?: throw IOException("Cannot create backup directory")
-        val target = File(directory, MatrixBackup.defaultFileName().removeSuffix(".json") +
-            "-" + UUID.randomUUID() + ".json")
+        val target = File(directory, uniqueBackupName())
         val staged = File.createTempFile("matrix-backup-", ".tmp", directory)
         try {
             write(staged, bytes)
@@ -32,27 +40,79 @@ internal class MatrixBackupFiles(private val external: File?, private val intern
     }
 
     /** Bound retained entries while iterating; never allocate the entire directory listing. */
-    fun list(): List<File> {
-        val order = compareByDescending<File> { it.name }.thenBy { it.absolutePath }
+    fun list(): Listing {
+        val order = compareByDescending<Entry> { it.modified }.thenBy { it.file.absolutePath }
         val files = java.util.TreeSet(order)
+        var storageUnavailable = false
         for (root in roots()) {
-            if (!root.exists()) continue
-            Files.newDirectoryStream(root.toPath(), "*.json").use { entries ->
-                for (path in entries) {
-                    if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue
-                    files.add(path.toFile().absoluteFile)
-                    if (files.size > MAX_FILES) files.pollLast()
+            val path = root.toPath()
+            try {
+                if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) continue
+                if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw IOException("Backup directory is unavailable")
+                Files.newDirectoryStream(path, "*.json").use { entries ->
+                    for (entry in entries) {
+                        val attrs = try {
+                            Files.readAttributes(entry, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                        } catch (_: NoSuchFileException) { continue }
+                        if (!attrs.isRegularFile) continue
+                        files.add(Entry(entry.toFile().absoluteFile, attrs.lastModifiedTime()))
+                        if (files.size > MAX_FILES) files.pollLast()
+                    }
                 }
+            } catch (_: IOException) {
+                storageUnavailable = true
+            } catch (_: SecurityException) {
+                storageUnavailable = true
+            } catch (_: java.nio.file.DirectoryIteratorException) {
+                storageUnavailable = true
             }
         }
-        return files.toList()
+        return Listing(files.map { it.file }, storageUnavailable)
     }
 
     fun read(file: File): MatrixBackupData {
-        require(file.extension == "json" && roots().any { file.canonicalFile.parentFile == it.canonicalFile }) {
+        val path = file.absoluteFile.toPath()
+        require(file.extension == "json" && roots().any {
+            val root = it.absoluteFile.toPath()
+            path.parent == root && Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)
+        }) {
             "Not a local backup"
         }
-        require(Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Backup is unavailable" }
-        return file.inputStream().use { MatrixBackup.decode(BoundedInput.readText(it, MatrixBackup.MAX_BYTES)).getOrThrow() }
+        require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) { "Backup is unavailable" }
+        return Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use {
+            MatrixBackup.decode(BoundedInput.readText(it, MatrixBackup.MAX_BYTES)).getOrThrow()
+        }
+    }
+
+    fun copyLatestTo(publish: (String, ByteArray) -> String): String? {
+        val listing = list()
+        val file = listing.files.firstOrNull() ?: return if (listing.storageUnavailable) {
+            throw IOException("Backup storage is unavailable")
+        } else null
+        val data = read(file)
+        // Filter secrets again before moving a user-editable local file into shared storage.
+        return publish(uniqueBackupName(), backupBytes(MatrixBackup.encode(data.prefs, data.themeJson)))
+    }
+}
+
+internal class BackupSizeException : IOException("Backup exceeds size limit")
+
+internal fun backupBytes(json: String): ByteArray = json.toByteArray(Charsets.UTF_8).also {
+    if (it.size > MatrixBackup.MAX_BYTES) throw BackupSizeException()
+}
+
+private fun uniqueBackupName(): String = MatrixBackup.defaultFileName().removeSuffix(".json") +
+    "-" + UUID.randomUUID() + ".json"
+
+/** Publish only after the complete copy has been written. Preserve the original failure if cleanup fails. */
+internal inline fun <T> publishPendingBackup(
+    entry: T, write: (T) -> Unit, publish: (T) -> Unit, remove: (T) -> Unit
+) {
+    try {
+        write(entry)
+        publish(entry)
+    } catch (failure: Exception) {
+        runCatching { remove(entry) }
+        throw failure
     }
 }

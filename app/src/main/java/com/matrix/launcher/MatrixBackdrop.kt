@@ -2,6 +2,7 @@ package com.matrix.launcher
 
 import android.graphics.Bitmap
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -121,11 +122,13 @@ internal class MatrixBackdropState(val base: Int) {
     private fun drawPanel(canvas: Canvas) {
         val material = panelMaterial ?: return
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
-        if (panelSolid || glassSource?.blurred == null) canvas.drawColor(material.scrim.base)
-        else {
-            windowInPanel.set(-panelOffset.x, -panelOffset.y,
-                panelWindowSize.width - panelOffset.x, panelWindowSize.height - panelOffset.y)
-            glassSource?.drawFrost(canvas, windowInPanel)
+        canvas.withClip(rect) {
+            if (panelSolid || glassSource?.blurred == null) drawColor(material.scrim.base)
+            else {
+                windowInPanel.set(-panelOffset.x, -panelOffset.y,
+                    panelWindowSize.width - panelOffset.x, panelWindowSize.height - panelOffset.y)
+                glassSource?.drawFrost(this, windowInPanel)
+            }
         }
         if (panelStops != material.fillStops || panelHeight != size.height) {
             panelStops = material.fillStops; panelHeight = size.height
@@ -135,7 +138,6 @@ internal class MatrixBackdropState(val base: Int) {
         canvas.drawRect(rect, panelPaint)
     }
     private fun drawWallpaper(canvas: Canvas) {
-        if (panelLocal) return
         val source = glassSource ?: return
         val bitmap = source.decoded ?: return
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())

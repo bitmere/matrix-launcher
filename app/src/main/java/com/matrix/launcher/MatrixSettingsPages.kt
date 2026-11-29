@@ -2,6 +2,7 @@ package com.matrix.launcher
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,6 +19,8 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.nio.file.AccessDeniedException
 
 /**
  * Data-driven home settings pages (P1/N4).
@@ -357,15 +360,11 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                 val saved = runCatching { MatrixTheme.save(scope.context.filesDir, newState) }.isSuccess
                 withContext(Dispatchers.Main) {
                     if (!saved) { themeError = scope.context.getString(R.string.settings_theme_import_failed); return@withContext }
-                    themeError = ""
-                    MatrixTheme.apply(newState)
-                    // The tileSize token is the LIST_COLUMNS value; Apply makes it live.
-                    scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, newState.tileSize) }
-                    if (MatrixTheme.needsDataRefresh(theme, newState)) scope.refresh(false)
+                    applyLoaded(newState)
                 }
             }
         }
-        val ignoredReason = theme.ignoredReason ?: themeError.takeIf { it.isNotBlank() }
+        val ignoredReason = themeError.takeIf { it.isNotBlank() } ?: theme.ignoredReason
         SettingsPageContent.Actions(buildList {
             if (ignoredReason != null) {
                 add(SettingAction(stringResource(R.string.settings_theme_ignored_title),
@@ -401,9 +400,9 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                             } ?: throw IllegalStateException("No input stream")
                         }
                         withContext(Dispatchers.Main) {
-                            if (copied.isFailure) {
+                            copied.fold(onSuccess = ::applyLoaded, onFailure = {
                                 themeError = scope.context.getString(R.string.settings_theme_import_failed)
-                            } else reloadAndApply()
+                            })
                         }
                     }
                 }
@@ -427,134 +426,146 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
     SettingsPageDef("backup", R.string.settings_backup_title, R.string.settings_backup_description) { scope ->
         val ioScope = rememberCoroutineScope()
         val prefs = scope.repository.prefs
-        val exportable = MatrixBackup.exportPrefs(prefs)
-        val hasTheme by produceState(false, scope.context) {
-            value = withContext(Dispatchers.IO) { MatrixBackup.readThemeJson(scope.context.filesDir) != null }
+        val contents by produceState(null as Pair<Int, Boolean>?, scope.context, prefs) {
+            value = withContext(Dispatchers.IO) {
+                MatrixBackup.exportPrefs(prefs).size to (MatrixBackup.readThemeJson(scope.context.filesDir) != null)
+            }
         }
-        var localFiles by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
+        var localListing by remember { mutableStateOf<MatrixBackupFiles.Listing?>(null) }
         var localStatus by remember { mutableStateOf("") }
-        var localPath by remember { mutableStateOf("") }
+        var localDetail by remember { mutableStateOf("") }
         var localBusy by remember { mutableStateOf(false) }
         fun backupFiles() = MatrixBackupFiles(scope.context.getExternalFilesDir(null), scope.context.filesDir)
-        SettingsPageContent.Actions(listOf(
-            SettingAction(stringResource(R.string.settings_backup_contents_title),
-                pluralStringResource(R.plurals.settings_backup_contents_detail, exportable.size, exportable.size,
-                    stringResource(if (hasTheme) R.string.settings_backup_theme_included
-                        else R.string.settings_backup_theme_missing)),
-                isStatus = true),
-            SettingAction(stringResource(R.string.settings_backup_export_title),
+        fun snapshot() = MatrixBackup.encode(MatrixBackup.exportPrefs(prefs), MatrixBackup.readThemeJson(scope.context.filesDir))
+        fun updateStatus(resource: Int, detail: String = "") {
+            localStatus = scope.context.getString(resource)
+            localDetail = detail
+        }
+        fun runBackup(work: suspend () -> Unit) {
+            if (localBusy) return
+            localBusy = true
+            ioScope.launch { try { work() } finally { localBusy = false } }
+        }
+        fun restore(read: () -> MatrixBackupData) = runBackup {
+            updateStatus(R.string.backup_local_restoring)
+            val restored = withContext(Dispatchers.IO) {
+                runCatching { MatrixBackup.apply(scope.context, prefs, read()) }
+            }
+            val count = restored.getOrNull()
+            if (count == null) {
+                updateStatus(if (restored.exceptionOrNull() is BackupCommitException)
+                    R.string.settings_backup_partial_failure else R.string.settings_backup_import_failed)
+                scope.notice(localStatus)
+            } else {
+                scope.notice(scope.context.resources.getQuantityString(R.plurals.settings_backup_imported, count, count))
+                scope.recreate()
+            }
+        }
+        SettingsPageContent.Actions(buildList {
+            contents?.let { (count, hasTheme) ->
+                add(SettingAction(stringResource(R.string.settings_backup_contents_title),
+                    pluralStringResource(R.plurals.settings_backup_contents_detail, count, count,
+                        stringResource(if (hasTheme) R.string.settings_backup_theme_included
+                            else R.string.settings_backup_theme_missing)), isStatus = true))
+            }
+            add(SettingAction(stringResource(R.string.backup_local_save),
+                stringResource(R.string.backup_local_durability), role = MatrixControlRole.Action) {
+                runBackup {
+                    updateStatus(R.string.backup_local_saving)
+                    val saved = withContext(Dispatchers.IO) { runCatching { backupFiles().save(snapshot()) } }
+                    saved.fold(onSuccess = { file ->
+                        updateStatus(R.string.backup_local_saved, file.absolutePath)
+                        scope.notice(localStatus)
+                        if (localListing != null) localListing = withContext(Dispatchers.IO) { backupFiles().list() }
+                    }, onFailure = { failure ->
+                        updateStatus(R.string.backup_local_failed, backupFailureDetail(scope.context, failure))
+                        scope.notice(localDetail)
+                    })
+                }
+            })
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(SettingAction(stringResource(R.string.backup_download_copy),
+                    stringResource(R.string.backup_download_detail), role = MatrixControlRole.Action) {
+                    runBackup {
+                        updateStatus(R.string.backup_download_copying)
+                        val copied = withContext(Dispatchers.IO) {
+                            runCatching {
+                                backupFiles().copyLatestTo { name, bytes ->
+                                    copyBackupToDownloads(scope.context.contentResolver, name, bytes)
+                                }
+                            }
+                        }
+                        copied.fold(onSuccess = { path ->
+                            if (path == null) updateStatus(R.string.backup_local_empty)
+                            else updateStatus(R.string.backup_download_saved,
+                                scope.context.getString(R.string.backup_download_location, path))
+                            scope.notice(localStatus)
+                        }, onFailure = { failure ->
+                            updateStatus(R.string.backup_download_failed, backupFailureDetail(scope.context, failure))
+                            scope.notice(localDetail)
+                        })
+                    }
+                })
+            }
+            add(SettingAction(stringResource(R.string.settings_backup_export_title),
                 stringResource(R.string.settings_backup_export_detail), role = MatrixControlRole.Action) {
+                if (localBusy) return@SettingAction
                 scope.createDocument(MatrixBackup.defaultFileName(), MatrixBackup.MIME_TYPE) { uri ->
                     if (uri == null) return@createDocument
-                    ioScope.launch(Dispatchers.IO) {
-                        val ok = runCatching {
-                            val json = MatrixBackup.encode(exportable, MatrixBackup.readThemeJson(scope.context.filesDir))
-                            scope.context.contentResolver.openOutputStream(uri)?.use {
-                                val bytes = json.toByteArray(Charsets.UTF_8)
-                                require(bytes.size <= MatrixBackup.MAX_BYTES)
-                                it.write(bytes)
-                            } ?: throw IllegalStateException("No output stream")
-                        }.isSuccess
-                        withContext(Dispatchers.Main) {
-                            scope.notice(scope.context.getString(if (ok) R.string.settings_backup_exported
-                                else R.string.settings_backup_export_failed))
+                    runBackup {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bytes = backupBytes(snapshot())
+                                scope.context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                    ?: throw IOException("Cannot open the export file")
+                            }
                         }
+                        updateStatus(if (result.isSuccess) R.string.settings_backup_exported else R.string.settings_backup_export_failed,
+                            result.exceptionOrNull()?.let { backupFailureDetail(scope.context, it) }.orEmpty())
+                        scope.notice(localStatus)
                     }
                 }
-            },
-            SettingAction(stringResource(R.string.settings_backup_import_title),
+            })
+            add(SettingAction(stringResource(R.string.settings_backup_import_title),
                 stringResource(R.string.settings_backup_import_detail), role = MatrixControlRole.Action) {
+                if (localBusy) return@SettingAction
                 scope.openDocument(arrayOf(MatrixBackup.MIME_TYPE)) { uri ->
                     if (uri == null) return@openDocument
-                    ioScope.launch(Dispatchers.IO) {
-                        val text = runCatching {
-                            scope.context.contentResolver.openInputStream(uri)
-                                ?.use { BoundedInput.readText(it, MatrixBackup.MAX_BYTES) }
-                        }.getOrNull()
-                        val data = text?.let { runCatching { MatrixBackup.decode(it).getOrThrow() }.getOrNull() }
-                        // Apply on IO, not Main: it writes theme.json to disk.
-                        val restore = data?.let { runCatching { MatrixBackup.apply(scope.context, prefs, it) } }
-                        val count = restore?.getOrNull()
-                        withContext(Dispatchers.Main) {
-                            if (data == null || count == null) {
-                                scope.notice(scope.context.getString(if (restore?.exceptionOrNull() is BackupCommitException)
-                                    R.string.settings_backup_partial_failure else R.string.settings_backup_import_failed))
-                            } else {
-                                scope.notice(scope.context.resources.getQuantityString(R.plurals.settings_backup_imported, count, count))
-                                scope.recreate()
-                            }
-                        }
+                    restore {
+                        val input = scope.context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the backup")
+                        input.use { MatrixBackup.decode(BoundedInput.readText(it, MatrixBackup.MAX_BYTES)).getOrThrow() }
                     }
                 }
-            },
-            SettingAction(stringResource(R.string.backup_local_save),
-                stringResource(R.string.backup_local_durability), role = MatrixControlRole.Action) {
-                if (!localBusy) {
-                    localBusy = true
-                    localStatus = scope.context.getString(R.string.backup_local_saving)
-                    ioScope.launch {
-                        try {
-                            val saved = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    backupFiles().save(MatrixBackup.encode(MatrixBackup.exportPrefs(prefs),
-                                        MatrixBackup.readThemeJson(scope.context.filesDir)))
-                                }
-                            }
-                            localPath = saved.getOrNull()?.absolutePath.orEmpty()
-                            localStatus = scope.context.getString(if (saved.isSuccess)
-                                R.string.backup_local_saved else R.string.backup_local_failed)
-                            scope.notice(localStatus)
-                        } finally { localBusy = false }
-                    }
+            })
+            add(SettingAction(stringResource(R.string.backup_local_restore),
+                stringResource(R.string.backup_local_restore_detail), role = MatrixControlRole.Action) {
+                runBackup {
+                    updateStatus(R.string.backup_local_loading)
+                    val listing = withContext(Dispatchers.IO) { backupFiles().list() }
+                    localListing = listing
+                    updateStatus(when {
+                        listing.storageUnavailable -> R.string.backup_local_list_failed
+                        listing.files.isEmpty() -> R.string.backup_local_empty
+                        else -> R.string.backup_local_list
+                    })
                 }
-            },
-            SettingAction(stringResource(R.string.backup_local_restore),
-                stringResource(R.string.backup_local_list), role = MatrixControlRole.Action) {
-                if (!localBusy) {
-                    localBusy = true
-                    localStatus = scope.context.getString(R.string.backup_local_loading)
-                    ioScope.launch {
-                        try {
-                            val listed = withContext(Dispatchers.IO) { runCatching { backupFiles().list() } }
-                            localFiles = listed.getOrDefault(emptyList())
-                            localStatus = scope.context.getString(when {
-                                listed.isFailure -> R.string.backup_local_list_failed
-                                localFiles.isEmpty() -> R.string.backup_local_empty
-                                else -> R.string.backup_local_list
-                            })
-                        } finally { localBusy = false }
-                    }
-                }
-            }
-        ) + buildList {
-            if (localStatus.isNotEmpty()) add(SettingAction(localStatus, localPath, id = "local-backup-status", isStatus = true))
-            localFiles.forEach { file ->
+            })
+            if (localStatus.isNotEmpty()) add(SettingAction(localStatus, localDetail, id = "local-backup-status", isStatus = true))
+            localListing?.files.orEmpty().forEach { file ->
                 add(SettingAction(file.name, file.absolutePath, id = file.absolutePath) {
-                    if (!localBusy) {
-                        localBusy = true
-                        localStatus = scope.context.getString(R.string.backup_local_restoring)
-                        ioScope.launch {
-                            try {
-                                val restored = withContext(Dispatchers.IO) {
-                                    runCatching { MatrixBackup.apply(scope.context, prefs, backupFiles().read(file)) }
-                                }
-                                val count = restored.getOrNull()
-                                if (count != null) {
-                                    scope.notice(scope.context.resources.getQuantityString(R.plurals.settings_backup_imported, count, count))
-                                    scope.recreate()
-                                } else {
-                                    localStatus = scope.context.getString(if (restored.exceptionOrNull() is BackupCommitException)
-                                        R.string.settings_backup_partial_failure else R.string.settings_backup_import_failed)
-                                    scope.notice(localStatus)
-                                }
-                            } finally { localBusy = false }
-                        }
-                    }
+                    restore { backupFiles().read(file) }
                 })
             }
         })
     }
 )
+
+private fun backupFailureDetail(context: Context, failure: Throwable): String = when (failure) {
+    is BackupSizeException -> context.getString(R.string.backup_size_failed)
+    is SecurityException, is AccessDeniedException -> context.getString(R.string.backup_access_failed)
+    is IOException -> failure.localizedMessage ?: context.getString(R.string.backup_storage_failed)
+    else -> context.getString(R.string.backup_data_failed)
+}
 
 internal fun matrixHomeSettingsPage(id: String): SettingsPageDef? =
     matrixHomeSettingsPages.firstOrNull { it.id == id }

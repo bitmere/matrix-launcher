@@ -7,6 +7,9 @@ internal fun headerTreatment(tier: MatrixMaterialQuality) = when (tier) {
     MatrixMaterialQuality.CHEAP -> HeaderTreatment.SOLID
 }
 
+internal fun headerLiveBlurEnabled(tier: MatrixMaterialQuality, active: Boolean, sdkInt: Int, wallpaperReady: Boolean) =
+    active && sdkInt >= 31 && wallpaperReady && headerTreatment(tier) == HeaderTreatment.LIVE
+
 internal fun dialogBlurEnabled(tier: MatrixMaterialQuality, supported: Boolean) =
     tier == MatrixMaterialQuality.FULL && supported
 

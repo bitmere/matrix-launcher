@@ -50,10 +50,12 @@ internal const val THEME_FILE_NAME = "theme.json"
 internal object MatrixTheme {
     const val MAX_BYTES = 16 * 1024
 
-    fun import(filesDir: File, input: java.io.InputStream) {
+    fun import(filesDir: File, input: java.io.InputStream): ThemeState {
         val text = BoundedInput.readText(input, MAX_BYTES)
-        require(parse(text).ignoredReason == null) { "Invalid theme" }
+        val state = parse(text)
+        require(state.ignoredReason == null) { "Invalid theme" }
         BoundedInput.replace(File(filesDir, THEME_FILE_NAME), text)
+        return state
     }
 
     /** Parse theme JSON. Any failure ignores the whole file: defaults + the reason. */
