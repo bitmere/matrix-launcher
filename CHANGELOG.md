@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.7.21 — stable
+
+- Home text is now readable on any wallpaper: the contrast solver keeps the darkest and brightest value in each wallpaper cell, so a bright stripe behind a letter can no longer slip through, and text falls back to a safe colour while scrolling or before it is solved.
+- Toolbar and Now Playing chrome solve contrast from the actual frost pixels with guards for filtering and dim rounding; the toolbar now uses solid chrome while scrolling, like Now Playing already did.
+- Imported themes are resolved against the real surfaces they are drawn on: a transparent white becomes solid white instead of invisible, Edit Favorites and focused buttons stay readable on any imported surface or accent, and theme edits in Settings apply the same resolved colours live as after a reload.
+- Wallpaper decoding is bounded before allocation: a source-aware sample size caps the native decode for large legacy wallpapers, and the palette is derived from the bounded bitmap.
+- Memory trims park the wallpaper work instead of restarting it: the work is cancelled, references are dropped, and the wallpaper returns on stop/resume.
+- Notes: live blur is removed on Android 13 and newer — the tray and Now Playing now use solid chrome there, since the live-blur contrast envelope could not be verified; Android 12 (API 31) is unaffected and keeps cached frost, and the dock and Now Playing still use cached frost. Dialog blur is unchanged.
+
 ## 2.7.20 — stable
 
 - Home header is now a compact toolbar tray instead of a full-width dark slab: the clock sits over the wallpaper with a local fade, and the Favorites dock is a light decorative wash, so the wallpaper shows through.
