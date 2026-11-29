@@ -10,7 +10,12 @@ internal data class HomeCrop(val left: Float, val top: Float, val right: Float, 
 }
 
 /** Per-channel limits include every source texel that can contribute to a filtered cell. */
-internal class HomeWallpaperBounds private constructor(val darkest: IntArray, val brightest: IntArray) {
+internal class HomeWallpaperBounds private constructor(
+    private val columns: Int,
+    private val rows: Int,
+    val darkest: IntArray,
+    val brightest: IntArray,
+) {
     companion object {
         fun collect(width: Int, height: Int, columns: Int, rows: Int, readRow: (Int, IntArray) -> Unit): HomeWallpaperBounds {
             fun start(cell: Int, pixels: Int, cells: Int) = (cell * pixels / cells - 1).coerceAtLeast(0)
@@ -52,64 +57,88 @@ internal class HomeWallpaperBounds private constructor(val darkest: IntArray, va
                     }
                 }
             }
-            return HomeWallpaperBounds(darkest, brightest)
+            return HomeWallpaperBounds(columns, rows, darkest, brightest)
+        }
+    }
+
+    internal inline fun visit(area: HomeCrop, crop: HomeCrop, sample: (Int, Float, Float, Float, Float) -> Unit) {
+        val (left, top, right, bottom) = crop
+        if (!area.contains(crop)) return
+        val firstX = floor((left - area.left) * columns / area.width).toInt()
+        val firstY = floor((top - area.top) * rows / area.height).toInt()
+        val endX = ceil((right - area.left) * columns / area.width).toInt().coerceAtMost(columns)
+        val endY = ceil((bottom - area.top) * rows / area.height).toInt().coerceAtMost(rows)
+        for (y in firstY until endY) for (x in firstX until endX) {
+            sample(y * columns + x, maxOf(left, area.left + x.toFloat() * area.width / columns),
+                maxOf(top, area.top + y.toFloat() * area.height / rows),
+                minOf(right, area.left + (x + 1f) * area.width / columns),
+                minOf(bottom, area.top + (y + 1f) * area.height / rows))
         }
     }
 }
 
 internal data class HomeWallpaperRange(val darkest: Int, val brightest: Int = darkest)
 
-/** Small, immutable bounds of the displayed wallpaper and its aligned frost. */
-internal class HomeWallpaperMap(
-    private val columns: Int,
-    private val rows: Int,
-    val width: Int,
-    val height: Int,
+/**
+ * Solves chrome from retained extrema in wallpaper coordinates. Allocates sample
+ * ranges after crop or palette changes and leaves unverified crops to solid chrome.
+ */
+internal class HomeChromeSamples(
+    private val area: HomeCrop,
+    private val displayHeight: Int,
     private val dim: GlassDim,
-    private val sharpBounds: HomeWallpaperBounds,
-    private val frostBounds: HomeWallpaperBounds,
+    private val bounds: HomeWallpaperBounds,
 ) {
-    fun chromeSamples(crop: HomeCrop): List<HomeWallpaperRange> = buildList {
-        visit(crop) { index, _, top, _, bottom ->
-            val range = dimmed(frostBounds, index, top, bottom)
+    fun samples(crop: HomeCrop): List<HomeWallpaperRange> = buildList {
+        bounds.visit(area, crop) { index, _, top, _, bottom ->
+            val range = bounds.dimmed(index, top, bottom, displayHeight, dim)
             // Bitmap filtering and the dim composite can round independently.
             add(HomeWallpaperRange(GlassContrast.shiftChannels(range.darkest, -2),
                 GlassContrast.shiftChannels(range.brightest, 2)))
         }
     }
 
+    /** Supplies the same solver and rim region for frost and warped pixels. */
+    fun chromeTone(crop: HomeCrop, preferred: Int, tint: Int, fallback: Int): HomeGlassPolicy.ChromeTone? {
+        val samples = samples(crop)
+        if (samples.isEmpty()) return null
+        val rim = HomeCrop(crop.left, crop.top, crop.left + crop.width * .35f, crop.top + crop.height * .25f)
+        return HomeGlassPolicy.chrome(samples, preferred, tint, fallback, samples(rim))
+    }
+}
+
+/** Immutable bounds for the displayed sharp wallpaper and its aligned frost. Invalid crops return no samples. */
+internal class HomeWallpaperMap(
+    val width: Int,
+    val height: Int,
+    private val dim: GlassDim,
+    private val sharpBounds: HomeWallpaperBounds,
+    frostBounds: HomeWallpaperBounds,
+) {
+    private val area = HomeCrop(0f, 0f, width.toFloat(), height.toFloat())
+    val chrome = HomeChromeSamples(area, height, dim, frostBounds)
+
     fun textSamples(crop: HomeCrop, target: Double, feather: HomeTextFeather) = buildList {
-        visit(crop) { index, left, top, right, bottom ->
-            val range = dimmed(sharpBounds, index, top, bottom)
+        sharpBounds.visit(area, crop) { index, left, top, right, bottom ->
+            val range = sharpBounds.dimmed(index, top, bottom, height, dim)
             add(HomeGlassPolicy.TextSample(range.darkest, target,
                 feather.minimumWeight(HomeCrop(left, top, right, bottom)), range.brightest))
         }
     }
+}
 
-    private fun dimmed(bounds: HomeWallpaperBounds, index: Int, top: Float, bottom: Float): HomeWallpaperRange {
-        val startDim = dim.alphaAt(top / height)
-        val endDim = dim.alphaAt(bottom / height)
-        val middleDim = dim.alphaAt(.5f.coerceIn(top / height, bottom / height))
-        return HomeWallpaperRange(
-            GlassContrast.over(HomeGlassPolicy.black,
-                maxOf(startDim, endDim, middleDim) + 1.0 / 255, bounds.darkest[index]),
-            GlassContrast.over(HomeGlassPolicy.black,
-                minOf(startDim, endDim, middleDim) - 1.0 / 255, bounds.brightest[index]),
-        )
-    }
+internal fun HomeCrop.contains(crop: HomeCrop): Boolean =
+    crop.width > 0f && crop.height > 0f && crop.left >= left && crop.top >= top &&
+        crop.right <= right && crop.bottom <= bottom
 
-    private inline fun visit(crop: HomeCrop, sample: (Int, Float, Float, Float, Float) -> Unit) {
-        val (left, top, right, bottom) = crop
-        if (left < 0f || top < 0f || right > width || bottom > height) return
-        if (!(right > left && bottom > top)) return
-        val firstX = floor(left * columns / width).toInt()
-        val firstY = floor(top * rows / height).toInt()
-        val endX = ceil(right * columns / width).toInt().coerceAtMost(columns)
-        val endY = ceil(bottom * rows / height).toInt().coerceAtMost(rows)
-        for (y in firstY until endY) for (x in firstX until endX) {
-            sample(y * columns + x, maxOf(left, x.toFloat() * width / columns),
-                maxOf(top, y.toFloat() * height / rows), minOf(right, (x + 1f) * width / columns),
-                minOf(bottom, (y + 1f) * height / rows))
-        }
-    }
+private fun HomeWallpaperBounds.dimmed(index: Int, top: Float, bottom: Float, height: Int, dim: GlassDim): HomeWallpaperRange {
+    val startDim = dim.alphaAt(top / height)
+    val endDim = dim.alphaAt(bottom / height)
+    val middleDim = dim.alphaAt(.5f.coerceIn(top / height, bottom / height))
+    return HomeWallpaperRange(
+        GlassContrast.over(HomeGlassPolicy.black,
+            maxOf(startDim, endDim, middleDim) + 1.0 / 255, darkest[index]),
+        GlassContrast.over(HomeGlassPolicy.black,
+            minOf(startDim, endDim, middleDim) - 1.0 / 255, brightest[index]),
+    )
 }

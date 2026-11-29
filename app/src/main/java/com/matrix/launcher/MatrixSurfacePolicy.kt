@@ -1,14 +1,28 @@
 package com.matrix.launcher
 
-internal enum class HeaderTreatment { LIVE, FROST, SOLID }
-// The live blur does not yet have a verified contrast envelope.
-internal val HeaderTreatment.chromeTreatment get() = if (this == HeaderTreatment.LIVE) HeaderTreatment.SOLID else this
-
-internal fun headerTreatment(tier: MatrixMaterialQuality, active: Boolean, sdkInt: Int, wallpaperReady: Boolean) = when {
-    tier == MatrixMaterialQuality.FULL && active && sdkInt >= 32 && wallpaperReady -> HeaderTreatment.LIVE
-    else -> homeFrostTreatment(tier, wallpaperReady)
+internal enum class HeaderTreatment { CPU_WARP, AGSL_WARP, FROST, SOLID }
+internal enum class ToolbarWarpBackend(val treatment: HeaderTreatment) {
+    CPU(HeaderTreatment.CPU_WARP), AGSL(HeaderTreatment.AGSL_WARP),
 }
 
+/** Reuses the existing device probe and pressure tier. No allocations or device work. */
+internal fun toolbarWarpBackend(tier: MatrixMaterialQuality, sdkInt: Int): ToolbarWarpBackend? = when {
+    tier != MatrixMaterialQuality.FULL || sdkInt < 31 -> null
+    sdkInt >= 33 -> ToolbarWarpBackend.AGSL
+    else -> ToolbarWarpBackend.CPU
+}
+
+/** Callers supply only crops whose bitmap, geometry and contrast solution still match. */
+internal fun homeChromeTreatment(
+    warp: ToolbarWarpBackend?, frostVerified: Boolean, active: Boolean = true, scrolling: Boolean = false,
+): HeaderTreatment = when {
+    scrolling -> HeaderTreatment.SOLID
+    active && warp != null -> warp.treatment
+    frostVerified -> HeaderTreatment.FROST
+    else -> HeaderTreatment.SOLID
+}
+
+/** Dock and playback continue to use held frost whenever the wallpaper tier allows it. */
 internal fun homeFrostTreatment(tier: MatrixMaterialQuality, wallpaperReady: Boolean) =
     if (tier == MatrixMaterialQuality.CHEAP || !wallpaperReady) HeaderTreatment.SOLID else HeaderTreatment.FROST
 

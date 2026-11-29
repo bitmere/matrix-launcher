@@ -30,7 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private data class BackdropKey(val palette: ArtworkPalette, val base: Int, val width: Int, val height: Int, val panel: Boolean)
+private data class BackdropKey(val palette: ArtworkPalette, val base: Int, val width: Int, val height: Int)
 internal data class BackdropFrame(val previous: Bitmap?, val current: Bitmap)
 
 /** Cached high-precision 720p gradients; no noise layer or per-frame shader generation. */
@@ -38,31 +38,14 @@ private object BackdropTextures {
     private val cache = object : android.util.LruCache<BackdropKey, Bitmap>(BackdropQuality.cacheBytes) {
         override fun sizeOf(key: BackdropKey, value: Bitmap) = value.allocationByteCount
     }
-    @Synchronized fun get(palette: ArtworkPalette, base: Int, size: IntSize, panel: Boolean): Bitmap {
+    @Synchronized fun get(palette: ArtworkPalette, base: Int, size: IntSize): Bitmap {
         val texture = BackdropQuality.size(size.width, size.height)
         val width = texture.width; val height = texture.height
-        val key = BackdropKey(palette, base, width, height, panel)
+        val key = BackdropKey(palette, base, width, height)
         cache.get(key)?.let { return it }
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-        if (panel) {
-            // Liquid Glass Material 3 surface: pristine frosted depth, specular sheen, zero card-color staining.
-            canvas.drawColor(0xE610131A.toInt(), android.graphics.PorterDuff.Mode.SRC)
-            // Specular vertical gradient: subtle bright glass reflection at the top fading downward
-            paint.shader = LinearGradient(0f, 0f, 0f, height.toFloat(),
-                intArrayOf(0x28ffffff.toInt(), 0x08ffffff.toInt(), 0x02000000, 0x22000000.toInt()),
-                floatArrayOf(0f, 0.25f, 0.65f, 1f), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-
-            // Curved specular highlight at top edge
-            paint.shader = RadialGradient(width * 0.45f, 0f, width * 0.65f,
-                intArrayOf(0x1Effffff.toInt(), 0x04ffffff.toInt(), 0), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-
-            cache.put(key, bitmap)
-            return bitmap
-        }
         canvas.drawColor(base)
         fun lobe(color: Int, alpha: Int, x: Float, y: Float, radius: Float) {
             paint.shader = RadialGradient(width * x, height * y, width * radius,
@@ -187,7 +170,7 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
         val old = state.frame
         val progress = state.fraction.value
         val (previous, target) = withContext(Dispatchers.Default) {
-            val next = BackdropTextures.get(palette, base, state.size, panel)
+            val next = BackdropTextures.get(palette, base, state.size)
             // Only snapshot the blended transition frame when mid-animation; skip the allocation at rest.
             val snap = if (old != null && progress < .999f) BackdropTextures.snapshot(old, progress) else old?.current
             snap to next
