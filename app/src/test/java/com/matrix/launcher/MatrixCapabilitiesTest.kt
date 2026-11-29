@@ -41,6 +41,63 @@ class MatrixCapabilitiesTest {
         assertEquals(MatrixCapabilities.CHEAP, MatrixCapabilities.decide(false, false, 37, true, allocationFailed = true))
         assertEquals(MatrixCapabilities.CHEAP, MatrixCapabilities.decide(false, false, 37, true, lowEffects = true))
     }
+
+    @Test fun wallpaperWorkStartsStoppedAndResumes() {
+        val stopped = WallpaperWorkState.Stopped
+        assertFalse(stopped.allowed)
+        val ready = stopped.resume()
+        assertTrue(ready.allowed)
+        assertTrue(ready.accepts(ready))
+        assertFalse(stopped.accepts(stopped))
+    }
+
+    @Test fun foregroundTrimParksWorkUntilStopAndResume() {
+        val ready = WallpaperWorkState.Stopped.resume()
+        val pressured = ready.trim(true)
+        assertFalse(pressured.allowed)
+        // A repeated trim neither restarts work nor churns the epoch.
+        assertEquals(pressured, pressured.trim(true))
+        // Resume alone does not recover foregrounded work; the defined
+        // recovery point is the stop/resume cycle.
+        assertEquals(pressured, pressured.resume())
+        val stopped = pressured.stop()
+        assertFalse(stopped.allowed)
+        assertTrue(stopped.resume().allowed)
+        // A background trim stops work directly.
+        assertFalse(ready.trim(false).allowed)
+        assertTrue(ready.trim(false).resume().allowed)
+    }
+
+    @Test fun failedWallpaperWorkIsSticky() {
+        val failed = WallpaperWorkState.Stopped.resume().fail()
+        assertFalse(failed.allowed)
+        assertEquals(failed, failed.resume())
+        assertEquals(failed, failed.stop())
+        assertEquals(failed, failed.trim(true))
+        assertEquals(failed, failed.trim(false))
+    }
+
+    @Test fun wallpaperWorkAcceptsOnlyItsOwnEpoch() {
+        val first = WallpaperWorkState.Stopped.resume()
+        val parked = first.trim(true)
+        assertFalse(parked.accepts(first))
+        val recovered = parked.stop().resume()
+        assertTrue(recovered.accepts(recovered))
+        assertFalse(recovered.accepts(first))
+    }
+
+    @Test fun withWallpaperWorkDemotesOnlyWhenWorkIsNotAllowed() {
+        val ready = WallpaperWorkState.Stopped.resume()
+        assertEquals(MatrixCapabilities.FULL, MatrixCapabilities.FULL.withWallpaperWork(ready))
+        val pressured = ready.trim(true)
+        val demoted = MatrixCapabilities.FULL.withWallpaperWork(pressured)
+        assertEquals(MatrixMaterialQuality.CHEAP, demoted.material)
+        assertFalse(demoted.wallpaper)
+        assertFalse(demoted.liveBlur)
+        assertEquals(MatrixMotionPolicy.NORMAL, demoted.motion)
+        assertEquals(MatrixMaterialQuality.CHEAP,
+            MatrixCapabilities.STATIC.withWallpaperWork(WallpaperWorkState.Stopped).material)
+    }
     @Test fun motionAndWindowSupportAreIndependentOfMaterial() {
         val value = MatrixCapabilities.decide(false, false, 31, true, reducedMotion = true)
         assertTrue(value.liveBlur); assertFalse(value.transitions); assertFalse(value.animations)

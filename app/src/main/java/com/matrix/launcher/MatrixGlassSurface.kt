@@ -66,30 +66,39 @@ internal fun HomeChrome(
     val map = if (path == HeaderTreatment.SOLID) null else source?.homeWallpaper
     val colors = MaterialTheme.colorScheme
     val preferred = colors.onSurface.toArgb()
-    val fallback = colors.surface.toArgb()
+    val fallback = GlassContrast.onBase(colors.surface.toArgb(), colors.background.toArgb())
     val tint = HomeGlassPolicy.neutralTint(colors.primary.toArgb())
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val fallbackTone = remember(preferred, tint, fallback) {
         HomeGlassPolicy.chrome(intArrayOf(), preferred, tint, fallback)
     }
-    val tone = remember(map, path, preferred, fallback, tint) { mutableStateOf(fallbackTone) }
+    val solution = remember(map, path, preferred, fallback, tint) {
+        mutableStateOf<Pair<HomeCrop, HomeGlassPolicy.ChromeTone>?>(null)
+    }
     val scrollingNow by rememberUpdatedState(scrolling)
-    LaunchedEffect(map, path, tone) {
+    LaunchedEffect(map, path, solution) {
         if (map == null) return@LaunchedEffect
         snapshotFlow { crop.value.takeUnless { scrollingNow() } }.collectLatest { bounds ->
-            if (bounds != null) tone.value = withContext(Dispatchers.Default) {
+            if (bounds != null) solution.value = withContext(Dispatchers.Default) {
                 val rim = HomeCrop(bounds.left, bounds.top, bounds.left + bounds.width * .35f,
                     bounds.top + bounds.height * .25f)
-                HomeGlassPolicy.chrome(map.sample(bounds, path), preferred, tint, fallback, map.sample(rim, path))
+                bounds to HomeGlassPolicy.chrome(map.sample(bounds, path), preferred, tint, fallback, map.sample(rim, path))
             }
         }
     }
-    val current = tone.value
+    val solved = solution.value
+    val current = solved?.second ?: fallbackTone
     val toolbar = role == MatrixGlass.Role.Toolbar
     val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
     Box(Modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
         .homeGlass(path, crop, corner, Color(current.fill).copy(alpha = current.fillAlpha.toFloat()),
-            Color(current.rim).copy(alpha = HomeGlassPolicy.rimAlpha), haze, shadow = toolbar)) {
+            Color(current.rim).copy(alpha = HomeGlassPolicy.rimAlpha), haze, shadow = toolbar, fillForFrame = {
+                val size = source?.size
+                if (solved != null && (scrollingNow() || crop.value != solved.first || source?.homeWallpaper !== map ||
+                        size == null || map == null || size.width != map.width || size.height != map.height)) {
+                    Color(GlassContrast.contrastingBase(current.foreground))
+                } else null
+            })) {
         content(current)
     }
 }
@@ -114,6 +123,7 @@ private fun Modifier.homeGlass(
     rim: Color,
     haze: HazeState? = null,
     shadow: Boolean = false,
+    fillForFrame: (() -> Color?)? = null,
 ): Modifier {
     val source = LocalMatrixGlassSource.current
     val shape = remember(corner) { RoundedCornerShape(corner) }
@@ -142,7 +152,7 @@ private fun Modifier.homeGlass(
                         }
                     }
                 }
-                drawRect(fill)
+                drawRect(fillForFrame?.invoke() ?: fill)
                 drawContent()
                 val stroke = MatrixGlass.edgeWidth.toPx()
                 // The clip retains the inside half of the perimeter stroke.

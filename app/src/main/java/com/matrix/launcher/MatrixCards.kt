@@ -275,14 +275,15 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         else ImageRequest.Builder(context).data(card.image).size(imageWidth, imageHeight).crossfade(false).allowRgb565(true).build()
     }
     val colors = MaterialTheme.colorScheme
-    val badgeText = remember(colors.surface, colors.onSurface) {
-        Color(HomeGlassPolicy.opaqueForeground(colors.onSurface.toArgb(), colors.surface.toArgb()))
+    val badge = remember(colors.surface, colors.onSurface, colors.background) {
+        HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
     }
+    val badgeText = Color(badge.foreground)
+    val badgeSurface = Color(badge.fill)
     val interaction = remember { MutableInteractionSource() }
     val artwork: @Composable (Modifier) -> Unit = { frame ->
         MatrixArtwork(frameAspect, focused, frame, sourceAspect,
             artworkBounds = home?.bounds?.let { bounds -> { bounds.artwork = it } }) {
-            val badgeSurface = colors.surface
             if (request != null) AsyncImage(
                 model = request,
                 contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),

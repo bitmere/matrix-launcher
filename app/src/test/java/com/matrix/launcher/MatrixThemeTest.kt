@@ -60,6 +60,62 @@ class MatrixThemeTest {
         assertNotNull(MatrixTheme.parse("""{"textSecondary":"#FF222222"}""").ignoredReason)
     }
 
+    @Test fun transparentWhiteTextIsNormalizedToOpaqueWhite() {
+        // The audit's headline case: {"text":"#00FFFFFF"} used to pass at
+        // 21:1 because contrast ignores alpha, then rendered invisible.
+        val state = MatrixTheme.parse("""{"text":"#00FFFFFF"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFFFFFFFF.toInt(), state.text)
+        assertEquals(255, state.text ushr 24)
+    }
+
+    @Test fun lightBackgroundWithDarkTextStaysVisible() {
+        val state = MatrixTheme.parse("""{"background":"#FFFFFFFF","text":"#FF000000"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFFFFFFFF.toInt(), state.background)
+        assertEquals(0xFF000000.toInt(), state.text)
+        // The default light-grey secondary cannot be read on white, so it
+        // migrates to a visible fallback instead of staying invisible.
+        assertEquals(0xFF000000.toInt(), state.textSecondary)
+    }
+
+    @Test fun intermediateGreyTextIsJudgedByItsOpaqueContrast() {
+        // #FF999999 passes 4.5:1 on black and is kept; #FF666666 does not,
+        // and an explicitly imported failing colour still rejects the file.
+        val passing = MatrixTheme.parse("""{"text":"#FF999999"}""")
+        assertNull(passing.ignoredReason)
+        assertEquals(0xFF999999.toInt(), passing.text)
+        val failing = MatrixTheme.parse("""{"text":"#FF666666"}""")
+        assertNotNull(failing.ignoredReason)
+        assertEquals(ThemeState.DEFAULT_TEXT, failing.text)
+    }
+
+    @Test fun translucentPanelCompositesOverTheHomeBase() {
+        val state = MatrixTheme.parse("""{"panel":"#801C1E24"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFF0E0F12.toInt(), state.panel)
+        assertEquals(255, state.panel ushr 24)
+    }
+
+    @Test fun translucentBackgroundMigratesTextToAVisibleColour() {
+        // Half-white over the default black base is mid-grey; the default
+        // white text cannot be read on it, so it migrates to black.
+        val state = MatrixTheme.parse("""{"background":"#80FFFFFF"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(0xFF808080.toInt(), state.background)
+        assertEquals(0xFF000000.toInt(), state.text)
+        assertEquals(0xFF000000.toInt(), state.textSecondary)
+    }
+
+    @Test fun transparentAccentFallsBackToText() {
+        val state = MatrixTheme.parse("""{"accent":"#00000000"}""")
+        assertNull(state.ignoredReason)
+        assertEquals(ThemeState.DEFAULT_TEXT, state.accent)
+        val translucent = MatrixTheme.parse("""{"accent":"#804D9FFF"}""")
+        assertNull(translucent.ignoredReason)
+        assertEquals(0xFF275080.toInt(), translucent.accent)
+    }
+
     @Test fun missingFileYieldsDefaults() {
         val emptyDir = Files.createTempDirectory("matrix-theme-test").toFile()
         try {

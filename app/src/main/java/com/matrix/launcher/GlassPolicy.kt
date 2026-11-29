@@ -5,6 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** Pure policy: sampled colours describe tint, never a bound on local wallpaper brightness. */
 internal data class WallpaperAnalysis(val tint: Int, val luminance: Double) {
@@ -36,6 +37,9 @@ internal object GlassContrast {
             (background ushr shift and 255) * (1 - a)).roundToInt() shl shift)
         return 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
     }
+
+    fun onBase(color: Int, base: Int): Int =
+        if (color ushr 24 == 255) color else over(color, (color ushr 24) / 255.0, base)
 
     fun contrastingBase(foreground: Int) = if (luminance(foreground) > .179) 0xff000000.toInt() else -1
 
@@ -85,6 +89,15 @@ internal data class GlassDim(val top: Float = .46f, val middle: Float = .22f, va
 
 internal const val matrixButtonFaceAlpha = .12f
 
+internal const val artworkPrimaryAlpha = 84
+internal const val artworkSecondaryAlpha = 65
+internal const val artworkEdgeAlpha = 30
+
+internal fun artworkBackdropLimit(base: Int, extreme: Int): Int =
+    listOf(artworkPrimaryAlpha, artworkSecondaryAlpha, artworkEdgeAlpha).fold(base) { pixel, alpha ->
+        GlassContrast.over(extreme, (alpha + 1) / 255.0, pixel)
+    }
+
 internal object HomeGlassPolicy {
     const val black = 0xff000000.toInt()
     const val white = -1
@@ -102,8 +115,14 @@ internal object HomeGlassPolicy {
         return black or (gray shl 16) or (gray shl 8) or gray
     }
 
-    fun opaqueForeground(preferred: Int, panel: Int): Int =
-        if (GlassContrast.ratio(preferred, panel) >= GlassContrast.text) preferred else GlassContrast.contrastingBase(panel)
+    data class SolidTone(val foreground: Int, val fill: Int)
+
+    fun badge(preferred: Int, panel: Int, homeBase: Int): SolidTone {
+        val fill = GlassContrast.onBase(panel, homeBase)
+        val foreground = GlassContrast.onBase(preferred, fill)
+        return SolidTone(if (GlassContrast.ratio(foreground, fill) >= GlassContrast.text) foreground
+            else GlassContrast.contrastingBase(fill), fill)
+    }
 
     private fun controlsPass(foreground: Int, panel: Int): Boolean {
         if (GlassContrast.ratio(foreground, panel) < GlassContrast.text) return false
@@ -113,7 +132,7 @@ internal object HomeGlassPolicy {
     }
 
     fun chrome(samples: IntArray, preferred: Int, tint: Int, fallback: Int, rimSamples: IntArray = samples): ChromeTone {
-        val candidates = intArrayOf(preferred, white, black)
+        val candidates = intArrayOf(GlassContrast.onBase(preferred, fallback), white, black)
         if (samples.isEmpty()) {
             val foreground = candidates.firstOrNull { controlsPass(it, fallback) }
             if (foreground != null) return ChromeTone(foreground, GlassContrast.contrastingBase(foreground),
@@ -152,21 +171,58 @@ internal object HomeGlassPolicy {
         return if (darkening <= lightening) tone(white, black, darkening) else tone(black, white, lightening)
     }
 
-    data class TextSample(val pixel: Int, val target: Double, val weight: Float)
+    data class TextSample(val pixel: Int, val target: Double, val weight: Float, val brightest: Int = pixel)
     data class TextTone(val foreground: Int, val backdrop: Int = black, val opacity: Double = 0.0)
 
-    fun text(samples: List<TextSample>, preferred: Int): TextTone {
-        fun passes(foreground: Int, base: Int, opacity: Double) = samples.all { sample ->
-            val background = GlassContrast.over(base, opacity * sample.weight, sample.pixel)
-            GlassContrast.ratio(foreground, background) >= sample.target
+    fun textFallback(preferred: Int, homeBase: Int, target: Double): TextTone {
+        val foreground = GlassContrast.onBase(preferred, homeBase).let {
+            if (preferred ushr 24 != 255 && it == homeBase) GlassContrast.contrastingBase(homeBase) else it
         }
-        for (foreground in intArrayOf(preferred, white, black)) {
-            if (passes(foreground, black, 0.0)) return TextTone(foreground)
+        val base = GlassContrast.contrastingBase(foreground)
+        val tone = TextTone(foreground, base, 1.0)
+        val unknown = listOf(TextSample(black, target, 1f, white))
+        if (!textPasses(unknown, tone)) {
+            return if (GlassContrast.ratio(foreground, base) >= target) tone
+                else TextTone(GlassContrast.contrastingBase(base), base, 1.0)
         }
-        return listOf(white, black).map { foreground ->
-            val base = GlassContrast.contrastingBase(foreground)
-            TextTone(foreground, base, GlassContrast.minimumOpacity(0.0) { passes(foreground, base, it) })
-        }.minBy { it.opacity }
+        return tone.copy(opacity = GlassContrast.minimumOpacity(0.0) { textPasses(unknown, tone.copy(opacity = it)) })
+    }
+
+    fun textOnBase(foreground: Int, base: Int, target: Double): TextTone? =
+        TextTone(foreground).takeIf { foreground ushr 24 == 255 && GlassContrast.ratio(foreground, base) >= target }
+
+    fun text(samples: List<TextSample>, preferred: Int, fixedForeground: Boolean = false): TextTone {
+        fun fallback() = textFallback(preferred, black, samples.maxOfOrNull { it.target } ?: GlassContrast.text)
+        if (samples.isEmpty()) return fallback()
+        val candidates = if (fixedForeground) intArrayOf(preferred) else intArrayOf(preferred, white, black)
+        for (foreground in candidates) {
+            val plain = TextTone(foreground)
+            if (textPasses(samples, plain)) return plain
+        }
+        val adjusted = if (fixedForeground) candidates else intArrayOf(white, black)
+        return adjusted.toList().mapNotNull { foreground ->
+            val tone = TextTone(foreground, GlassContrast.contrastingBase(foreground), 1.0)
+            if (!textPasses(samples, tone)) return@mapNotNull null
+            val opacity = GlassContrast.minimumOpacity(0.0) { textPasses(samples, tone.copy(opacity = it)) }
+            tone.copy(opacity = opacity).takeIf { textPasses(samples, it) }
+        }.minByOrNull { it.opacity } ?: fallback()
+    }
+
+    fun textPasses(samples: List<TextSample>, tone: TextTone): Boolean {
+        if (samples.isEmpty() || tone.foreground ushr 24 != 255) return false
+        val foreground = GlassContrast.luminance(tone.foreground)
+        return samples.all { sample ->
+            // Both shader axes and the final composite are quantized independently.
+            val alpha = (tone.opacity * sample.weight - 2.0 / 255).coerceAtLeast(0.0)
+            val dark = GlassContrast.over(tone.backdrop, alpha, sample.pixel)
+            val light = GlassContrast.over(tone.backdrop, alpha, sample.brightest)
+            // The luminance interval must pass on the same side of the foreground.
+            val darkSidePasses = (tone.opacity == 0.0 || tone.backdrop == black) &&
+                foreground + .05 >= (GlassContrast.luminance(light) + .05) * sample.target
+            val lightSidePasses = (tone.opacity == 0.0 || tone.backdrop == white) &&
+                GlassContrast.luminance(dark) + .05 >= (foreground + .05) * sample.target
+            darkSidePasses || lightSidePasses
+        }
     }
 }
 
@@ -177,7 +233,24 @@ internal data class HomeTextFeather(val x: Float, val y: Float, val radiusX: Flo
             else (1.6f * (1f - distance)).coerceAtLeast(0f)
         return axis(abs(px - x) / radiusX) * axis(abs(py - y) / radiusY)
     }
+
+    fun minimumWeight(crop: HomeCrop): Float = weight(
+        if (abs(crop.left - x) >= abs(crop.right - x)) crop.left else crop.right,
+        if (abs(crop.top - y) >= abs(crop.bottom - y)) crop.top else crop.bottom,
+    )
 }
+
+internal data class HomeTextLayout(val origin: HomeCrop, val bands: List<HomeCrop>)
+
+internal data class HomeTextTreatment(
+    val tone: HomeGlassPolicy.TextTone,
+    val feather: HomeTextFeather? = null,
+)
+
+internal data class HomeTextSolution(val layout: HomeTextLayout, val treatment: HomeTextTreatment)
+
+internal fun homeTextTreatment(layout: HomeTextLayout?, solution: HomeTextSolution?, fallback: HomeTextTreatment) =
+    solution?.takeIf { it.layout == layout }?.treatment ?: fallback
 
 internal data class GlassCrop(val x: Float = .5f, val y: Float = .5f)
 internal data class GlassSourceKey(
@@ -197,5 +270,13 @@ internal object GlassBudget {
     fun size(width: Int, height: Int): Pair<Int, Int> {
         val scale = min(1.0, min(854.0 / width.coerceAtLeast(1), 480.0 / height.coerceAtLeast(1)))
         return max(1, (width * scale).toInt()) to max(1, (height * scale).toInt())
+    }
+
+    fun decodeSize(width: Int, height: Int, bytesPerPixel: Int): Pair<Int, Int> {
+        val scale = minOf(1.0, 1920.0 / width, 1080.0 / height)
+        val fitWidth = (width * scale).toInt().coerceAtLeast(1)
+        val fitHeight = (height * scale).toInt().coerceAtLeast(1)
+        val budgetScale = sqrt(decodedBytes.toDouble() / (fitWidth * fitHeight * bytesPerPixel)).coerceAtMost(1.0)
+        return (fitWidth * budgetScale).toInt().coerceAtLeast(1) to (fitHeight * budgetScale).toInt().coerceAtLeast(1)
     }
 }

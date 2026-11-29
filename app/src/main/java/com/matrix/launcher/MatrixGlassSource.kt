@@ -3,6 +3,7 @@ package com.matrix.launcher
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -15,15 +16,21 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.tv.material3.MaterialTheme
 import coil.request.CachePolicy
+import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,7 +40,7 @@ import kotlin.math.roundToInt
 
 /** Shared resource owner, not a window-coordinate owner. Panel fades retain their local coordinates. */
 @Stable
-internal class MatrixGlassSource(val backdrop: MatrixBackdropState) {
+internal class MatrixGlassSource {
     val worker = Mutex()
     var size by mutableStateOf(IntSize.Zero)
     var key by mutableStateOf<GlassSourceKey?>(null)
@@ -42,10 +49,10 @@ internal class MatrixGlassSource(val backdrop: MatrixBackdropState) {
     var homeWallpaper by mutableStateOf<HomeWallpaperMap?>(null)
     var blurred by mutableStateOf<BackdropFrame?>(null)
     val fraction = Animatable(1f)
-    var allocationFailed by mutableStateOf(false)
-    var suspended by mutableStateOf(false)
-    var refresh by mutableIntStateOf(0)
-    private val frostPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    var work by mutableStateOf(WallpaperWorkState.Stopped)
+        private set
+    var workJob: Job? = null
+    private val frostPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.FILTER_BITMAP_FLAG) }
     /** Caller clips its surface, then supplies the full window bounds in its local canvas.
      * No cross-window LayoutCoordinates and no independently stretched per-control crop. */
     fun drawFrost(canvas: Canvas, windowInLocal: RectF, transition: Boolean = true) {
@@ -62,10 +69,25 @@ internal class MatrixGlassSource(val backdrop: MatrixBackdropState) {
     fun clear() {
         decoded = null; blurred = null; key = null; analysis = WallpaperAnalysis.Empty
         homeWallpaper = null
-        backdrop.frame = null
     }
-    fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis, wallpaper: HomeWallpaperMap) {
-        val previous = blurred?.current
+
+    fun changeWork(next: WallpaperWorkState) {
+        if (work == next) return
+        work = next
+        if (!next.allowed) {
+            workJob?.cancel()
+            clear()
+        }
+    }
+
+    fun dropPreviousFrost() {
+        val frame = blurred ?: return
+        if (frame.previous != null) blurred = BackdropFrame(null, frame.current)
+    }
+
+    fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis,
+                wallpaper: HomeWallpaperMap, fade: Boolean) {
+        val previous = if (fade) blurred?.current else null
         check(blur.allocationByteCount + (previous?.allocationByteCount ?: 0) <= GlassBudget.outputBytes)
         this.key = key; this.decoded = decoded; this.analysis = analysis
         blurred = BackdropFrame(previous, blur)
@@ -89,67 +111,88 @@ internal fun rememberMatrixReducedMotion(): Boolean {
 }
 
 @Composable
-internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: String?, generation: Long, reduced: Boolean): MatrixGlassSource {
+internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: String?, generation: Long,
+                                       fadeFrost: Boolean): MatrixGlassSource {
     val context = LocalContext.current.applicationContext
-    val base = colorResource(R.color.home_background).toArgb()
-    val source = remember(base) { MatrixGlassSource(MatrixBackdropState(base)) }
+    val base = MaterialTheme.colorScheme.background.toArgb()
     val density = LocalDensity.current.density
     val capabilities = LocalMatrixCapabilities.current
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val source = remember(lifecycle) { MatrixGlassSource() }
+    val fading by rememberUpdatedState(fadeFrost && capabilities.transitions)
+    LaunchedEffect(source, fadeFrost, capabilities.transitions) {
+        if (!fading) source.dropPreviousFrost()
+    }
     DisposableEffect(source, lifecycle) {
         val callbacks = object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             private fun trim() {
-                source.suspended = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-                source.clear()
-                source.refresh++
+                source.changeWork(source.work.trim(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)))
             }
             override fun onLowMemory() = trim()
             override fun onTrimMemory(level: Int) = trim()
         }
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) source.suspended = false
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) { source.suspended = true; source.clear() }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> source.changeWork(source.work.resume())
+                Lifecycle.Event.ON_STOP -> source.changeWork(source.work.stop())
+                else -> Unit
+            }
         }
         context.registerComponentCallbacks(callbacks)
         lifecycle.addObserver(observer)
-        onDispose { context.unregisterComponentCallbacks(callbacks); lifecycle.removeObserver(observer); source.clear() }
+        // A source first composed while already resumed gets no ON_RESUME
+        // to come; sync once from the stopped state instead of waiting.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) source.changeWork(source.work.resume())
+        onDispose {
+            context.unregisterComponentCallbacks(callbacks)
+            lifecycle.removeObserver(observer)
+            source.changeWork(source.work.stop())
+        }
     }
-    LaunchedEffect(uri, generation, source.size, density, base, capabilities.wallpaper, source.suspended, source.refresh, reduced, capabilities.transitions) {
-        if (!capabilities.wallpaper || uri == null || source.suspended || source.allocationFailed) {
+    val work = source.work
+    LaunchedEffect(uri, generation, source.size, density, base, capabilities.wallpaper, work) {
+        if (!source.work.accepts(work)) return@LaunchedEffect
+        if (!capabilities.wallpaper || uri == null) {
             source.clear(); return@LaunchedEffect
         }
         if (source.size == IntSize.Zero) return@LaunchedEffect
         // Discard a previous transition before starting another worker: at most two retained outputs.
-        source.blurred = source.blurred?.let { BackdropFrame(null, it.current) }
+        source.dropPreviousFrost()
         val (width, height) = GlassBudget.size(source.size.width, source.size.height)
         val key = GlassSourceKey(uri, generation, width, height, source.size.width, source.size.height,
             density, GlassCrop(), 18f, base, GlassDim())
-        if (key == source.key) {
-            source.fraction.snapTo(1f)
-            return@LaunchedEffect
-        }
+        if (key == source.key) return@LaunchedEffect
+        val job = coroutineContext.job
+        source.workJob = job
         try {
             val result = source.worker.withLock { withContext(Dispatchers.IO) {
                 val analysis = WallpaperAnalysis.from(repository.palette(uri, generation) ?: ArtworkPalette.app(base))
+                coroutineContext.ensureActive()
                 val display = key.width to key.height
-                // The unblurred source remains independently bounded to 1920x1080-class.
-                val scale = minOf(1f, 1920f / key.displayWidth, 1080f / key.displayHeight)
-                val dw = max(1, (key.displayWidth * scale).toInt())
-                val dh = max(1, (key.displayHeight * scale).toInt())
-                val request = ImageRequest.Builder(context).data(uri).size(dw, dh).allowHardware(false)
+                val (dw, dh) = GlassBudget.decodeSize(key.displayWidth, key.displayHeight, 4)
+                // Coil may keep high-depth input in F16. Reserve for eight bytes per pixel before decoding it.
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(uri, options)
+                coroutineContext.ensureActive()
+                val (requestWidth, requestHeight) = if (options.outConfig == Bitmap.Config.RGBA_F16) {
+                    GlassBudget.decodeSize(key.displayWidth, key.displayHeight, 8)
+                } else dw to dh
+                val request = ImageRequest.Builder(context).data(uri).size(requestWidth, requestHeight).allowHardware(false)
                     .scale(coil.size.Scale.FIT).precision(coil.size.Precision.EXACT)
                     .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED).build()
-                val loaded = coil.Coil.imageLoader(context).execute(request) as? SuccessResult
-                    ?: error("Wallpaper unavailable")
+                val drawable = when (val loaded = coil.Coil.imageLoader(context).execute(request)) {
+                    is SuccessResult -> loaded.drawable
+                    is ErrorResult -> throw loaded.throwable
+                }
                 coroutineContext.ensureActive()
-                val drawable = loaded.drawable
                 val decodedBitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                 if (decodedBitmap != null && decodedBitmap.allocationByteCount > GlassBudget.decodedBytes)
                     throw OutOfMemoryError("Wallpaper decode exceeded the bounded source budget")
                 val bitmap = createBitmap(dw, dh)
                 check(bitmap.allocationByteCount <= GlassBudget.decodedBytes)
                 val canvas = Canvas(bitmap)
+                canvas.drawColor(base)
                 val ratio = max(dw.toFloat() / drawable.intrinsicWidth.coerceAtLeast(1), dh.toFloat() / drawable.intrinsicHeight.coerceAtLeast(1))
                 val sw = drawable.intrinsicWidth.coerceAtLeast(1) * ratio
                 val sh = drawable.intrinsicHeight.coerceAtLeast(1) * ratio
@@ -163,14 +206,19 @@ internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: S
                 DecodedWallpaper(bitmap, blur, analysis, samples)
             } }
             coroutineContext.ensureActive()
-            if (source.suspended) return@LaunchedEffect
-            source.fraction.snapTo(if (source.blurred == null || reduced || !capabilities.transitions) 1f else 0f)
-            source.publish(key, result.bitmap, result.blur, result.analysis, result.samples)
-            if (source.fraction.value < 1f) source.fraction.animateTo(1f, tween(320))
-            source.blurred = source.blurred?.let { BackdropFrame(null, it.current) }
+            if (!source.work.accepts(work)) return@LaunchedEffect
+            source.fraction.snapTo(0f)
+            coroutineContext.ensureActive()
+            if (!source.work.accepts(work)) return@LaunchedEffect
+            source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading)
+            if (source.blurred?.previous != null) {
+                source.fraction.animateTo(1f, tween(320))
+                source.dropPreviousFrost()
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: OutOfMemoryError) { source.clear(); source.allocationFailed = true }
-        catch (_: Exception) { source.clear() }
+        catch (_: OutOfMemoryError) { source.changeWork(source.work.fail()) }
+        catch (_: Exception) { if (source.work.accepts(work) && job.isActive) source.clear() }
+        finally { if (source.workJob === job) source.workJob = null }
     }
     return source
 }
@@ -179,7 +227,7 @@ private data class DecodedWallpaper(
     val bitmap: Bitmap, val blur: Bitmap, val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap,
 )
 
-private fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSourceKey): HomeWallpaperMap {
+private suspend fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSourceKey): HomeWallpaperMap {
     val (columns, rows) = GlassBudget.size(key.width, key.height).let { (w, h) ->
         (w / 8).coerceAtLeast(1) to (h / 8).coerceAtLeast(1)
     }
@@ -193,7 +241,12 @@ private fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSourceKey):
         return IntArray(columns * rows).also { sample.getPixels(it, 0, columns, 0, 0, columns, rows) }
     }
     return try {
-        HomeWallpaperMap(read(sharp), read(frost), columns, rows, key.displayWidth, key.displayHeight, key.dim)
+        val worker = coroutineContext
+        val bounds = HomeWallpaperBounds.collect(sharp.width, sharp.height, columns, rows) { y, line ->
+            worker.ensureActive()
+            sharp.getPixels(line, 0, sharp.width, 0, y, sharp.width, 1)
+        }
+        HomeWallpaperMap(read(sharp), read(frost), columns, rows, key.displayWidth, key.displayHeight, key.dim, bounds)
     } finally {
         sample.recycle()
     }

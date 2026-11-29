@@ -118,6 +118,114 @@ class GlassPolicyTest {
         assertArrayEquals(intArrayOf(), map.sample(HomeCrop(0f, 100f, 200f, 110f), HeaderTreatment.FROST))
     }
 
+    @Test fun narrowStripeAndDarkGapSurviveTheWallpaperGrid() {
+        val black = HomeGlassPolicy.black
+        val white = HomeGlassPolicy.white
+        val width = 64
+        val height = 16
+        val dim = GlassDim()
+        val bounds = HomeWallpaperBounds.collect(width, height, 8, 2) { _, line ->
+            for (x in line.indices) line[x] = if (x == 2 || (x >= 32 && x != 34)) white else black
+        }
+        // The coarse cell centers on each side miss the one-pixel features.
+        val centers = IntArray(16) { if (it % 8 < 4) black else white }
+        val map = HomeWallpaperMap(centers, centers, 8, 2, width, height, dim, bounds)
+        val feather = HomeTextFeather(32f, 8f, 64f, 32f)
+        val stripe = HomeCrop(1f, 8f, 4f, 10f)
+        val gap = HomeCrop(33f, 8f, 36f, 10f)
+        val dimmedWhite = GlassContrast.over(black, dim.alphaAt(.5f), white)
+
+        assertEquals(black, map.sample(stripe, HeaderTreatment.SOLID).single())
+        assertTrue(GlassContrast.ratio(white, dimmedWhite) < GlassContrast.text)
+        for ((crop, preferred) in listOf(stripe to white, gap to black)) {
+            val samples = map.textSamples(crop, GlassContrast.text, feather)
+            assertEquals(black, samples.single().pixel)
+            assertTrue(GlassContrast.luminance(samples.single().brightest) >= GlassContrast.luminance(dimmedWhite))
+            val tone = HomeGlassPolicy.text(samples, preferred, fixedForeground = true)
+            assertTrue(tone.opacity > 0.0)
+            assertTrue(HomeGlassPolicy.textPasses(samples, tone))
+        }
+    }
+
+    @Test fun wallpaperTextUsesTheWeakestDimAndFeatherWeightAcrossTheWholeCrop() {
+        val white = HomeGlassPolicy.white
+        val black = HomeGlassPolicy.black
+        val dim = GlassDim()
+        val bounds = HomeWallpaperBounds.collect(10, 10, 1, 1) { _, line -> line.fill(white) }
+        val map = HomeWallpaperMap(intArrayOf(white), intArrayOf(white), 1, 1, 10, 10, dim, bounds)
+        val feather = HomeTextFeather(2f, 8f, 10f, 10f)
+        val crop = HomeCrop(2f, 3f, 9f, 8f)
+        val sample = map.textSamples(crop, GlassContrast.text, feather).single()
+
+        assertEquals(feather.weight(9f, 3f), sample.weight, .001f)
+        assertEquals(GlassContrast.over(black, dim.alphaAt(.5f) - 1.0 / 255, white), sample.brightest)
+        assertTrue(map.textSamples(crop.copy(top = -1f), GlassContrast.text, feather).isEmpty())
+    }
+
+    @Test fun emptyAndUnsolvableCropsCannotCertifyAFeather() {
+        val white = HomeGlassPolicy.white
+        val black = HomeGlassPolicy.black
+        val empty = emptyList<HomeGlassPolicy.TextSample>()
+        val impossible = listOf(HomeGlassPolicy.TextSample(black, GlassContrast.text, 0f, white))
+        for (samples in listOf(empty, impossible)) {
+            val tone = HomeGlassPolicy.text(samples, white)
+            assertFalse(HomeGlassPolicy.textPasses(samples, tone))
+            assertPassingUnknownBackdrop(tone)
+        }
+    }
+
+    @Test fun newlyComposedTextUsesAQualifiedFirstFrameBeforeLayoutOrSampling() {
+        val fallback = HomeTextTreatment(HomeGlassPolicy.textFallback(HomeGlassPolicy.white, HomeGlassPolicy.black, GlassContrast.text))
+        val crop = HomeCrop(32f, 100f, 72f, 140f)
+        for (layout in listOf(null, HomeTextLayout(crop, listOf(crop)))) {
+            val firstFrame = homeTextTreatment(layout, null, fallback)
+            assertNull(firstFrame.feather)
+            assertPassingUnknownBackdrop(firstFrame.tone)
+        }
+    }
+
+    @Test fun scrollingAndNewlyExposedPositionsUseTheSamePassingFallback() {
+        val white = HomeGlassPolicy.white
+        val fallback = HomeTextTreatment(HomeGlassPolicy.textFallback(white, HomeGlassPolicy.black, GlassContrast.text))
+        val oldCrop = HomeCrop(32f, 100f, 72f, 140f)
+        val newCrop = HomeCrop(32f, 200f, 72f, 240f)
+        val before = HomeTextLayout(oldCrop, listOf(oldCrop))
+        val after = HomeTextLayout(newCrop, listOf(newCrop))
+        val solved = HomeTextSolution(before, HomeTextTreatment(HomeGlassPolicy.TextTone(white)))
+
+        assertEquals(solved.treatment, homeTextTreatment(before, solved, fallback))
+        for (layout in listOf(null, after)) {
+            val frame = homeTextTreatment(layout, solved, fallback)
+            assertEquals(solved.treatment.tone.foreground, frame.tone.foreground)
+            assertPassingUnknownBackdrop(frame.tone)
+        }
+    }
+
+    @Test fun badgeResolvesTransparentForegroundAndPanelOpaque() {
+        val badge = HomeGlassPolicy.badge(0x00FFFFFF, 0x801C1E24.toInt(), HomeGlassPolicy.black)
+        assertEquals(0xFF0E0F12.toInt(), badge.fill)
+        assertEquals(HomeGlassPolicy.white, badge.foreground)
+        assertEquals(255, badge.foreground ushr 24)
+        assertEquals(255, badge.fill ushr 24)
+        assertTrue(GlassContrast.ratio(badge.foreground, badge.fill) >= GlassContrast.text)
+    }
+
+    @Test fun chromeWithNoSamplesKeepsTransparentPreferredOpaque() {
+        val tone = HomeGlassPolicy.chrome(intArrayOf(), 0x00FFFFFF,
+            HomeGlassPolicy.neutralTint(0xFF4D9FFF.toInt()), HomeGlassPolicy.black)
+        assertEquals(HomeGlassPolicy.white, tone.foreground)
+        assertEquals(255, tone.foreground ushr 24)
+        assertEquals(HomeGlassPolicy.black, tone.fill)
+        assertEquals(255, tone.fill ushr 24)
+    }
+
+    private fun assertPassingUnknownBackdrop(tone: HomeGlassPolicy.TextTone) {
+        assertEquals(255, tone.foreground ushr 24)
+        for (pixel in listOf(HomeGlassPolicy.black, 0xff777777.toInt(), HomeGlassPolicy.white)) {
+            assertTrue(GlassContrast.ratio(tone.foreground, GlassContrast.over(tone.backdrop, tone.opacity, pixel)) >= GlassContrast.text)
+        }
+    }
+
     private val key = GlassSourceKey("wallpaper", 1, 854, 480, 1920, 1080, 2f, GlassCrop(), 18f, 0, GlassDim())
     @Test fun sameUriNewContentGenerationInvalidates() { assertNotEquals(key, key.copy(generation = 2)) }
     @Test fun everyRenderingInputInvalidates() {
@@ -138,6 +246,17 @@ class GlassPolicyTest {
             assertTrue(width * height <= GlassBudget.maxPixels)
             assertTrue(width * height * 8 <= GlassBudget.outputBytes)
             assertTrue(width * height * 12 <= GlassBudget.scratchBytes)
+        }
+    }
+
+    @Test fun wallpaperDecodeRequestAccountsForHighDepthBeforeAllocating() {
+        assertEquals(1920 to 1080, GlassBudget.decodeSize(3840, 2160, 4))
+        for (bytesPerPixel in listOf(4, 8)) {
+            for ((width, height) in listOf(3840 to 2160, 1920 to 1080, 720 to 1280, 8000 to 100, 1 to 1)) {
+                val (w, h) = GlassBudget.decodeSize(width, height, bytesPerPixel)
+                assertTrue(w <= minOf(width, 1920) && h <= minOf(height, 1080))
+                assertTrue(w * h * bytesPerPixel <= GlassBudget.decodedBytes)
+            }
         }
     }
 }

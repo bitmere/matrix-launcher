@@ -49,7 +49,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 
 /** Read by Back's event handler; horizontal movement need not recompose the Home tree. */
@@ -259,7 +258,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
             }
             false
         }) {
-            HomeHeader(clock, locale, timeFormat, dateFormat, path, hazeState, wallpaper == null, dockEntry, inputsEntry,
+            HomeHeader(clock, locale, timeFormat, dateFormat, path, hazeState, dockEntry, inputsEntry,
                 initialFocus, favorites.isEmpty(), searchEnabled, network, loading,
                 search, inputs, wifi, refresh, apps, settings,
                 onToolbarFocus = { toolbarFocused = it },
@@ -304,7 +303,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                             Column(Modifier.onSizeChanged { favoritesHeight = it.height }) {
                                 val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
                                     listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary),
-                                    scrolling = { list.isScrollInProgress }, artworkBackdrop = wallpaper == null)
+                                    scrolling = { list.isScrollInProgress })
                                 Column(Modifier.onSizeChanged { favoritesTextHeight = it.height }
                                     .padding(horizontal = MatrixLayout.homeArtworkEdge).then(text.background())) {
                                     Text("FAVORITES · HOLD OK TO EDIT", text.band(0), color = text.color,
@@ -361,11 +360,16 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                                 }
                             }
                         }
-                        if (contentRows.isEmpty()) item(key = "status", contentType = "status") { Text(snapshot.status, Modifier.padding(48.dp), style = MaterialTheme.typography.bodyMedium) }
+                        if (contentRows.isEmpty()) item(key = "status", contentType = "status") {
+                            val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
+                                scrolling = { list.isScrollInProgress })
+                            Text(snapshot.status, Modifier.padding(48.dp).then(text.band(0)).then(text.background()),
+                                color = text.color, style = text.style(MaterialTheme.typography.bodyMedium))
+                        }
                         itemsIndexed(contentRows, key = { _, row -> row.id }, contentType = { _, _ -> "channel" }) { rowIndex, row ->
                             MatrixChannelRow(row, mediaWidth, availableWidth, viewportHeight, mediaColumns,
                                 "channel-${rowIndex + 1}", backRow, backToken,
-                                scrolling = { list.isScrollInProgress }, artworkBackdrop = wallpaper == null,
+                                scrolling = { list.isScrollInProgress },
                                 firstHeading = if (rowIndex == 0) { height -> firstHeadingHeight = height } else null,
                                 compactPreview = rowIndex == 0 && compactPreview,
                                 isLastRow = rowIndex == contentRows.lastIndex,
@@ -399,7 +403,7 @@ private class HomeCaptionBounds {
 
 @Composable
 private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewportHeight: Dp, columns: Int,
-                             rowKey: String, backRow: String, backToken: Int, scrolling: () -> Boolean, artworkBackdrop: Boolean,
+                             rowKey: String, backRow: String, backToken: Int, scrolling: () -> Boolean,
                              firstHeading: ((Int) -> Unit)?, compactPreview: Boolean, isLastRow: Boolean,
                              onFocus: (Int, MediaCard) -> Unit, click: (MediaCard) -> Unit, hold: (MediaCard) -> Unit, backHandled: () -> Unit) {
     val portraitOnly = remember(row.cards) { row.cards.isNotEmpty() && row.cards.all { it.portrait } }
@@ -412,26 +416,20 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     val ids = remember(row.cards) { row.cards.map { it.id } }
     val retainedId = ids.getOrNull(matrixRestoreIndex(ids, focusedId))
     val inspection = LocalMatrixUiInspection.current
-    val backdrop = LocalMatrixBackdrop.current
     val density = LocalDensity.current
-    val captions = rememberHomeTextSection(MaterialTheme.colorScheme.onSurfaceVariant,
-        scrolling = { scrolling() || state.isScrollInProgress }, artworkBackdrop = artworkBackdrop)
     val captionBounds = remember(row.cards, preferred, viewportHeight, density) { HomeCaptionBounds() }
     val inset = with(density) { MatrixLayout.focusInset.roundToPx() }
-    val rail = with(density) { MatrixLayout.channelInset.toPx() }
-    var mediaBounds by remember { mutableStateOf<HomeCrop?>(null) }
-    LaunchedEffect(captions, captionBounds, inset, rail) {
-        snapshotFlow {
-            val bounds = mediaBounds
-            if (bounds == null || captionBounds.bottom == 0) null else {
-                HomeCrop(bounds.left + rail, bounds.top + inset + captionBounds.top,
-                    bounds.right - rail, bounds.top + inset + captionBounds.bottom)
+    val focusScale = MatrixLayout.cardFocusScale
+    val captions = rememberHomeTextSection(MaterialTheme.colorScheme.onSurfaceVariant,
+        scrolling = { scrolling() || state.isScrollInProgress }, measuredBand = { bounds ->
+            if (captionBounds.bottom == 0) null else {
+                val scalePadding = bounds.height * (focusScale - 1f + MatrixFocusMotion.threshold) / 2 + 1f
+                HomeCrop(bounds.left, (bounds.top + inset + captionBounds.top - scalePadding).coerceAtLeast(bounds.top),
+                    bounds.right, (bounds.top + inset + captionBounds.bottom + scalePadding).coerceAtMost(bounds.bottom))
             }
-        }.collect { captions.bands[0] = it }
-    }
+        })
     Column {
-        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground, scrolling = scrolling,
-            artworkBackdrop = artworkBackdrop)
+        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground, scrolling = scrolling)
         Box(Modifier.padding(horizontal = MatrixLayout.homeArtworkEdge)
             .padding(top = if (compactPreview) 16.dp else 30.dp, bottom = if (compactPreview) 8.dp else 12.dp)) {
             val observe = if (firstHeading != null) Modifier.onGloballyPositioned {
@@ -441,7 +439,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
             Text(row.title, text.band(0).then(text.background()).then(observe),
                 style = text.style(MaterialTheme.typography.titleLarge), color = text.color)
         }
-        Box(Modifier.onGloballyPositioned { mediaBounds = it.homeCrop(backdrop) }.then(captions.background(limitToRow = true))) {
+        Box(captions.background()) {
             MatrixFocusRow(state, MatrixLayout.channelInset, preferred, rowKey, availableWidth, columns = if (portraitOnly) null else columns,
                 fallback = if (ids.isNotEmpty()) retained else FocusRequester.Default,
                 isLastRow = isLastRow) { slotWidth ->
@@ -477,7 +475,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
 
 @Composable
 private fun HomeHeader(clock: LocalDateTime, locale: Locale, timeFormat: DateTimeFormatter, dateFormat: DateTimeFormatter,
-                       path: HeaderTreatment, haze: HazeState, artworkBackdrop: Boolean, dockEntry: FocusRequester,
+                       path: HeaderTreatment, haze: HazeState, dockEntry: FocusRequester,
                        inputsEntry: FocusRequester, initialFocus: FocusRequester, emptyDock: Boolean, searchEnabled: Boolean,
                        network: NetworkState, loading: Boolean, search: () -> Unit, inputs: () -> Unit, wifi: () -> Unit,
                        refresh: () -> Unit, apps: () -> Unit, settings: () -> Unit, onToolbarFocus: (Boolean) -> Unit,
@@ -485,8 +483,7 @@ private fun HomeHeader(clock: LocalDateTime, locale: Locale, timeFormat: DateTim
     Row(Modifier.fillMaxWidth().padding(top = 34.dp, start = 48.dp, end = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
-            listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary, GlassContrast.text),
-            artworkBackdrop = artworkBackdrop)
+            listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary, GlassContrast.text))
         Box(Modifier.weight(1f)) {
             Column(text.background()) {
                 Text("WELCOME HOME", text.band(0), color = text.color, style = text.style(MaterialTheme.typography.labelLarge),

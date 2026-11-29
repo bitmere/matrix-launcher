@@ -69,9 +69,9 @@ private object BackdropTextures {
                 intArrayOf((color and 0xffffff) or (alpha shl 24), color and 0xffffff), null, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         }
-        lobe(palette.primary, 84, .18f, .62f, .72f)
-        lobe(palette.secondary, 65, .86f, .28f, .60f)
-        lobe(palette.secondary, 30, .65f, .94f, .68f)
+        lobe(palette.primary, artworkPrimaryAlpha, .18f, .62f, .72f)
+        lobe(palette.secondary, artworkSecondaryAlpha, .86f, .28f, .60f)
+        lobe(palette.secondary, artworkEdgeAlpha, .65f, .94f, .68f)
         cache.put(key, bitmap)
         return bitmap
     }
@@ -92,6 +92,7 @@ private object BackdropTextures {
 @Stable
 internal class MatrixBackdropState(val base: Int) {
     var frame by mutableStateOf<BackdropFrame?>(null)
+    var artworkEnabled by mutableStateOf(false)
     val fraction = Animatable(1f)
     var size by mutableStateOf(IntSize.Zero)
     var coordinates: LayoutCoordinates? = null
@@ -110,7 +111,7 @@ internal class MatrixBackdropState(val base: Int) {
     private val rect = RectF()
     fun draw(canvas: Canvas) {
         if (panelLocal) { drawPanel(canvas); return }
-        val value = frame
+        val value = frame.takeIf { artworkEnabled }
         if (value == null) { canvas.drawColor(base); drawWallpaper(canvas); return }
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
         paint.alpha = 255
@@ -162,16 +163,16 @@ internal val LocalMatrixBackdrop = staticCompositionLocalOf<MatrixBackdropState?
 internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean = false, artworkBackdrop: Boolean = true,
                                   backdropModifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val cheap = LocalMatrixCapabilities.current.material == MatrixMaterialQuality.CHEAP
-    val base = colorResource(if (panel) R.color.home_panel else R.color.home_background).toArgb().let { if (cheap) it or 0xff000000.toInt() else it }
+    val base = if (panel) colorResource(R.color.home_panel).toArgb() else MaterialTheme.colorScheme.background.toArgb()
     val fallback = colorResource(R.color.home_surface).toArgb()
     val palette = if (cheap || panel) null else if (artworkBackdrop) MatrixAppearance.palette ?: ArtworkPalette.app(fallback) else null
     val source = LocalMatrixGlassSource.current
-    val localState = remember(base) { MatrixBackdropState(base) }
+    val state = remember(base) { MatrixBackdropState(base) }
     // Menu/grid edge fades sample panel pixels, never activity coordinates across a Dialog window.
-    val state = if (panel) localState else source?.backdrop ?: localState
     state.glassSource = source
     state.panelLocal = panel
     state.panelSolid = cheap
+    state.artworkEnabled = !cheap && !panel && artworkBackdrop
     val analysis = source?.analysis ?: WallpaperAnalysis.Empty
     val foreground = MaterialTheme.colorScheme.onSurface
     state.panelMaterial = remember(panel, analysis, foreground) {
@@ -179,7 +180,7 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
     }
     val view = LocalView.current
     val transitions = LocalMatrixCapabilities.current.transitions
-    LaunchedEffect(palette, state.size, transitions) {
+    LaunchedEffect(state, palette, state.size, transitions) {
         if (palette == null) { state.frame = null; state.fraction.snapTo(1f); return@LaunchedEffect }
         if (state.size == IntSize.Zero) return@LaunchedEffect
         delay(35)
