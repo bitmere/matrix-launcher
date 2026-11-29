@@ -18,6 +18,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.AccessDeniedException
@@ -336,6 +338,7 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
     SettingsPageDef("theme", R.string.settings_theme_title, R.string.settings_theme_description) { scope ->
         val theme = MatrixLayout.theme
         val ioScope = rememberCoroutineScope()
+        val themeEditLock = remember { Mutex() }
         var themeError by remember { mutableStateOf("") }
         fun applyLoaded(state: ThemeState) {
             if (state.ignoredReason != null) {
@@ -343,24 +346,20 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                 return
             }
             themeError = ""
+            val previous = MatrixLayout.theme
             MatrixTheme.apply(state)
             // The tileSize token is the LIST_COLUMNS value; Apply makes it live.
             scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, state.tileSize) }
-            if (MatrixTheme.needsDataRefresh(theme, state)) scope.refresh(false)
+            if (MatrixTheme.needsDataRefresh(previous, state)) scope.refresh(false)
         }
-        fun reloadAndApply() {
-            ioScope.launch(Dispatchers.IO) {
-                val loaded = MatrixTheme.load(scope.context.filesDir)
-                withContext(Dispatchers.Main) { applyLoaded(loaded) }
-            }
-        }
-        /** Advance a token, save theme.json, and apply it live. */
-        fun applyEdited(newState: ThemeState) {
-            ioScope.launch(Dispatchers.IO) {
-                val saved = runCatching { MatrixTheme.save(scope.context.filesDir, newState) }.isSuccess
-                withContext(Dispatchers.Main) {
-                    if (!saved) { themeError = scope.context.getString(R.string.settings_theme_import_failed); return@withContext }
-                    applyLoaded(newState)
+        fun applyTheme(operation: (ThemeState) -> ThemeState) {
+            ioScope.launch {
+                themeEditLock.withLock {
+                    val current = MatrixLayout.theme
+                    val resolved = withContext(Dispatchers.IO) { runCatching { operation(current) } }
+                    resolved.fold(onSuccess = ::applyLoaded, onFailure = {
+                        themeError = scope.context.getString(R.string.settings_theme_import_failed)
+                    })
                 }
             }
         }
@@ -384,41 +383,29 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
             )
             for ((token, titleRes, detail) in tokenRows) {
                 add(SettingAction(stringResource(titleRes), detail) {
-                    applyEdited(MatrixTheme.nextState(theme, token))
+                    applyTheme { current -> MatrixTheme.save(scope.context.filesDir, MatrixTheme.nextState(current, token)) }
                 })
             }
             add(SettingAction(stringResource(R.string.settings_theme_apply_title),
-                stringResource(R.string.settings_theme_apply_detail), role = MatrixControlRole.Action) { reloadAndApply() })
+                stringResource(R.string.settings_theme_apply_detail), role = MatrixControlRole.Action) {
+                applyTheme { MatrixTheme.load(scope.context.filesDir) }
+            })
             add(SettingAction(stringResource(R.string.settings_theme_import_title),
                 stringResource(R.string.settings_theme_import_detail), role = MatrixControlRole.Action) {
                 scope.openDocument(arrayOf(MatrixBackup.MIME_TYPE)) { uri ->
                     if (uri == null) return@openDocument
-                    ioScope.launch(Dispatchers.IO) {
-                        val copied = runCatching {
-                            scope.context.contentResolver.openInputStream(uri)?.use { input ->
-                                MatrixTheme.import(scope.context.filesDir, input)
-                            } ?: throw IllegalStateException("No input stream")
-                        }
-                        withContext(Dispatchers.Main) {
-                            copied.fold(onSuccess = ::applyLoaded, onFailure = {
-                                themeError = scope.context.getString(R.string.settings_theme_import_failed)
-                            })
-                        }
+                    applyTheme {
+                        scope.context.contentResolver.openInputStream(uri)?.use { input ->
+                            MatrixTheme.import(scope.context.filesDir, input)
+                        } ?: throw IllegalStateException("No input stream")
                     }
                 }
             })
             add(SettingAction(stringResource(R.string.settings_theme_reset_title),
                 stringResource(R.string.settings_theme_reset_detail), role = MatrixControlRole.Action) {
-                ioScope.launch(Dispatchers.IO) {
+                applyTheme {
                     java.io.File(scope.context.filesDir, THEME_FILE_NAME).delete()
-                    withContext(Dispatchers.Main) {
-                        val defaults = ThemeState.defaults()
-                        themeError = ""
-                        MatrixTheme.apply(defaults)
-                        // Reset the persisted grid columns along with the theme token.
-                        scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, ThemeState.DEFAULT_TILE_SIZE) }
-                        if (MatrixTheme.needsDataRefresh(theme, defaults)) scope.refresh(false)
-                    }
+                    ThemeState.defaults()
                 }
             })
         })

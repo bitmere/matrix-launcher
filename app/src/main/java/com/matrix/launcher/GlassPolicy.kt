@@ -41,6 +41,11 @@ internal object GlassContrast {
     fun onBase(color: Int, base: Int): Int =
         if (color ushr 24 == 255) color else over(color, (color ushr 24) / 255.0, base)
 
+    fun shiftChannels(color: Int, offset: Int): Int {
+        fun channel(shift: Int) = ((color ushr shift and 255) + offset).coerceIn(0, 255) shl shift
+        return HomeGlassPolicy.black or channel(16) or channel(8) or channel(0)
+    }
+
     fun contrastingBase(foreground: Int) = if (luminance(foreground) > .179) 0xff000000.toInt() else -1
 
     /** The caller supplies a monotonic contrast check and a passing opaque endpoint. */
@@ -101,7 +106,6 @@ internal fun artworkBackdropLimit(base: Int, extreme: Int): Int =
 internal object HomeGlassPolicy {
     const val black = 0xff000000.toInt()
     const val white = -1
-    const val liveOpacity = .42f
     const val glyphAlpha = .96f
     const val tintAlpha = .08
     const val rimAlpha = .18f
@@ -124,17 +128,31 @@ internal object HomeGlassPolicy {
             else GlassContrast.contrastingBase(fill), fill)
     }
 
-    private fun controlsPass(foreground: Int, panel: Int): Boolean {
-        if (GlassContrast.ratio(foreground, panel) < GlassContrast.text) return false
-        val face = GlassContrast.over(foreground, matrixButtonFaceAlpha.toDouble(), panel)
-        val glyph = GlassContrast.over(foreground, glyphAlpha.toDouble(), face)
-        return GlassContrast.ratio(glyph, face) >= GlassContrast.largeTextAndBoundary
+    private fun controlsPass(foreground: Int, darkest: Int, brightest: Int): Boolean {
+        val text = GlassContrast.luminance(foreground) + .05
+        val lightText = text >= (GlassContrast.luminance(brightest) + .05) * GlassContrast.text
+        val darkText = GlassContrast.luminance(darkest) + .05 >= text * GlassContrast.text
+        if (!lightText && !darkText) return false
+
+        // Each composite is monotonic per channel. Compare the adverse bounds of
+        // the face and glyph independently, including a byte for paint rounding.
+        val face = GlassContrast.over(foreground, matrixButtonFaceAlpha.toDouble(),
+            if (lightText) brightest else darkest)
+        val glyphFace = GlassContrast.over(foreground, matrixButtonFaceAlpha.toDouble(),
+            if (lightText) darkest else brightest)
+        val glyph = GlassContrast.over(foreground, glyphAlpha.toDouble(), glyphFace)
+        val direction = if (lightText) 1 else -1
+        val faceLimit = GlassContrast.luminance(GlassContrast.shiftChannels(face, direction)) + .05
+        val glyphLimit = GlassContrast.luminance(GlassContrast.shiftChannels(glyph, -2 * direction)) + .05
+        return if (lightText) glyphLimit >= faceLimit * GlassContrast.largeTextAndBoundary
+            else faceLimit >= glyphLimit * GlassContrast.largeTextAndBoundary
     }
 
-    fun chrome(samples: IntArray, preferred: Int, tint: Int, fallback: Int, rimSamples: IntArray = samples): ChromeTone {
+    fun chrome(samples: List<HomeWallpaperRange>, preferred: Int, tint: Int, fallback: Int,
+               rimSamples: List<HomeWallpaperRange> = samples): ChromeTone {
         val candidates = intArrayOf(GlassContrast.onBase(preferred, fallback), white, black)
         if (samples.isEmpty()) {
-            val foreground = candidates.firstOrNull { controlsPass(it, fallback) }
+            val foreground = candidates.firstOrNull { controlsPass(it, fallback, fallback) }
             if (foreground != null) return ChromeTone(foreground, GlassContrast.contrastingBase(foreground),
                 fallback, 1.0, GlassContrast.contrastingBase(fallback))
             val neutral = GlassContrast.contrastingBase(fallback)
@@ -148,7 +166,16 @@ internal object HomeGlassPolicy {
         }
         fun passes(foreground: Int, base: Int, opacity: Double): Boolean {
             val (rgb, alpha) = fill(base, opacity)
-            return samples.all { controlsPass(foreground, GlassContrast.over(rgb, alpha, it)) }
+            val rounding = if (alpha < 1.0) 1 else 0
+            var lighter: Boolean? = null
+            return samples.all {
+                val darkest = GlassContrast.shiftChannels(GlassContrast.over(rgb, alpha, it.darkest), -rounding)
+                val brightest = GlassContrast.shiftChannels(GlassContrast.over(rgb, alpha, it.brightest), rounding)
+                // Keep one side of the foreground across cells and their shared filter edges.
+                val lightText = GlassContrast.luminance(foreground) > GlassContrast.luminance(brightest)
+                if (lighter == null) lighter = lightText
+                lighter == lightText && controlsPass(foreground, darkest, brightest)
+            }
         }
         fun tone(foreground: Int, base: Int, opacity: Double): ChromeTone {
             val (rgb, alpha) = fill(base, opacity)
@@ -156,7 +183,7 @@ internal object HomeGlassPolicy {
             var dark = 0.0
             for (sample in rimSamples) {
                 // The clipped perimeter lies outside the inset controls and labels.
-                val panel = GlassContrast.over(rgb, alpha, sample)
+                val panel = GlassContrast.over(rgb, alpha, GlassContrast.over(sample.brightest, .5, sample.darkest))
                 light += GlassContrast.ratio(panel, GlassContrast.over(white, rimAlpha.toDouble(), panel))
                 dark += GlassContrast.ratio(panel, GlassContrast.over(black, rimAlpha.toDouble(), panel))
             }
@@ -278,5 +305,16 @@ internal object GlassBudget {
         val fitHeight = (height * scale).toInt().coerceAtLeast(1)
         val budgetScale = sqrt(decodedBytes.toDouble() / (fitWidth * fitHeight * bytesPerPixel)).coerceAtMost(1.0)
         return (fitWidth * budgetScale).toInt().coerceAtLeast(1) to (fitHeight * budgetScale).toInt().coerceAtLeast(1)
+    }
+
+    fun sampleSize(width: Int, height: Int, bytesPerPixel: Int, targetWidth: Int, targetHeight: Int): Int {
+        require(width > 0 && height > 0)
+        // Start at the usual FIT sample, then bound the native raster before any scaling.
+        var sample = Integer.highestOneBit(maxOf(width / targetWidth, height / targetHeight)).coerceAtLeast(1)
+        val pixelBudget = decodedBytes / bytesPerPixel
+        while (((width - 1L) / sample + 1) * ((height - 1L) / sample + 1) > pixelBudget) {
+            sample *= 2
+        }
+        return sample
     }
 }

@@ -316,12 +316,15 @@ private fun matrixControlColors(role: MatrixControlRole, chrome: HomeGlassPolicy
     }
     val colors = MaterialTheme.colorScheme
     val destructive = role == MatrixControlRole.Destructive
+    val (focusedFill, focusedContent) = matrixFocusedControlColors(colors, role)
     return ButtonDefaults.colors(
         containerColor = if (destructive) colors.errorContainer else MatrixControlStyle.fill(colors),
         contentColor = if (destructive) colors.onErrorContainer else colors.onSurface,
-        focusedContainerColor = if (destructive) colors.error else colors.primary,
-        focusedContentColor = if (destructive) colors.onError else colors.onPrimary)
+        focusedContainerColor = focusedFill, focusedContentColor = focusedContent)
 }
+
+internal fun matrixFocusedControlColors(colors: ColorScheme, role: MatrixControlRole): Pair<Color, Color> =
+    if (role == MatrixControlRole.Destructive) colors.error to colors.onError else colors.primary to colors.onPrimary
 
 @Composable
 private fun matrixControlBorder(role: MatrixControlRole, chrome: HomeGlassPolicy.ChromeTone? = null): ButtonBorder {

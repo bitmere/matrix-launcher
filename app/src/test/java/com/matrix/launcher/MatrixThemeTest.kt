@@ -2,6 +2,7 @@ package com.matrix.launcher
 
 import org.junit.Assert.*
 import org.junit.Test
+import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import java.nio.file.Files
 
@@ -248,6 +249,52 @@ class MatrixThemeTest {
             assertEquals(1.05f, loaded.focusScale, 0.001f)
             assertEquals(4, loaded.tileSize)
             assertEquals(0xFF4DA3FF.toInt(), loaded.accent)
+        } finally {
+            File(dir, THEME_FILE_NAME).delete()
+            dir.delete()
+        }
+    }
+
+    @Test fun whiteSurfaceEditFavoritesStaysReadableInBothFocusStates() {
+        // The re-audit's exact case: {"surface":"#FFFFFF"} gave white text on a
+        // white card — 1.00:1 focused, 1.47:1 idle — and a white pencil icon.
+        val state = MatrixTheme.parse("""{"surface":"#FFFFFFFF"}""")
+        assertNull(state.ignoredReason)
+        val scheme = matrixColorScheme(state)
+        for (focused in listOf(false, true)) {
+            val tone = matrixActionCardTone(focused, scheme)
+            assertEquals(255, tone.foreground ushr 24)
+            assertEquals(255, tone.fill ushr 24)
+            assertTrue("focused=$focused", GlassContrast.ratio(tone.foreground, tone.fill) >= GlassContrast.text)
+        }
+        assertEquals(HomeGlassPolicy.black, matrixActionCardTone(true, scheme).foreground)
+        assertEquals(HomeGlassPolicy.black, matrixActionCardTone(false, scheme).foreground)
+    }
+
+    @Test fun blackAccentFocusedControlsUseAContrastingForeground() {
+        val state = MatrixTheme.parse("""{"accent":"#FF000000"}""")
+        assertNull(state.ignoredReason)
+        val scheme = matrixColorScheme(state)
+        assertEquals(HomeGlassPolicy.white, scheme.onPrimary.toArgb())
+        val (fill, content) = matrixFocusedControlColors(scheme, MatrixControlRole.Action)
+        assertEquals(scheme.primary, fill)
+        assertEquals(scheme.onPrimary, content)
+        assertTrue(GlassContrast.ratio(content.toArgb(), fill.toArgb()) >= GlassContrast.text)
+        // Destructive controls keep their own error pair.
+        val (errorFill, errorContent) = matrixFocusedControlColors(scheme, MatrixControlRole.Destructive)
+        assertEquals(scheme.error, errorFill)
+        assertEquals(scheme.onError, errorContent)
+    }
+
+    @Test fun presetSaveAppliesTheSameResolvedStateAsReload() {
+        val dir = Files.createTempDirectory("matrix-theme-test").toFile()
+        try {
+            val state = ThemeState.defaults().copy(accent = 0xFF000000.toInt(), surface = 0xFFFFFFFF.toInt())
+            val saved = MatrixTheme.save(dir, state)
+            val loaded = MatrixTheme.load(dir)
+            assertNull(loaded.ignoredReason)
+            assertEquals(saved, loaded)
+            assertEquals(HomeGlassPolicy.white, matrixColorScheme(saved).onPrimary.toArgb())
         } finally {
             File(dir, THEME_FILE_NAME).delete()
             dir.delete()

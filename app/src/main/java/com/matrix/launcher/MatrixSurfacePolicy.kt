@@ -1,6 +1,9 @@
 package com.matrix.launcher
 
 internal enum class HeaderTreatment { LIVE, FROST, SOLID }
+// The live blur does not yet have a verified contrast envelope.
+internal val HeaderTreatment.chromeTreatment get() = if (this == HeaderTreatment.LIVE) HeaderTreatment.SOLID else this
+
 internal fun headerTreatment(tier: MatrixMaterialQuality, active: Boolean, sdkInt: Int, wallpaperReady: Boolean) = when {
     tier == MatrixMaterialQuality.FULL && active && sdkInt >= 32 && wallpaperReady -> HeaderTreatment.LIVE
     else -> homeFrostTreatment(tier, wallpaperReady)

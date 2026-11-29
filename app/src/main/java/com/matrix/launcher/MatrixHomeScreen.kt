@@ -141,7 +141,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     BackHandler(enabled = page != "home" && page != "order") { back() }
 
     val reducedMotion = rememberMatrixReducedMotion()
-    val glassSource = rememberMatrixGlassSource(repository, wallpaper, wallpaperGeneration, fadeFrost = page != "home" && !reducedMotion)
+    val glassSource = rememberMatrixGlassSource(wallpaper, wallpaperGeneration, fadeFrost = page != "home" && !reducedMotion)
     val inheritedCapabilities = LocalMatrixCapabilities.current
     val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)

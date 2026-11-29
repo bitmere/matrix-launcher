@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlin.math.roundToInt
 import androidx.tv.material3.Border
 import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.ClassicCard
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -211,17 +213,22 @@ internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, wi
     )
 }
 
+internal fun matrixActionCardTone(focused: Boolean, colors: ColorScheme): HomeGlassPolicy.SolidTone =
+    HomeGlassPolicy.badge(cardTitleColor(focused, colors.onSurface, colors.onSurfaceVariant).toArgb(),
+        colors.surfaceVariant.toArgb(), colors.background.toArgb())
+
 @Composable
 internal fun MatrixActionCard(title: String, icon: Int, width: Dp, click: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
+    val tone = matrixActionCardTone(focused, MaterialTheme.colorScheme)
+    val foreground = Color(tone.foreground)
     ClassicCard(onClick = click, interactionSource = interaction, modifier = modifier.matrixFocusScale(interaction).width(width).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }, scale = MatrixCardDefaults.scale(),
-        image = { MatrixArtwork(16f / 9f, focused) {
+        image = { MatrixArtwork(16f / 9f, focused, fill = Color(tone.fill)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(painterResource(icon), null, Modifier.size(40.dp))
+                Image(painterResource(icon), null, Modifier.size(40.dp), colorFilter = ColorFilter.tint(foreground))
                 Text(title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp),
-                    color = cardTitleColor(focused, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant),
-                    fontWeight = cardTitleWeight(focused))
+                    color = foreground, fontWeight = cardTitleWeight(focused))
             }
         } }, title = {}, colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border())
 }
@@ -508,6 +515,7 @@ private fun MatrixPlaybackProgress(progress: Float, modifier: Modifier = Modifie
 @Composable
 private fun MatrixArtwork(ratio: Float, focused: Boolean, modifier: Modifier = Modifier, sourceAspect: Float = ratio,
                           palette: ArtworkPalette? = null, artworkBounds: ((LayoutCoordinates) -> Unit)? = null,
+                          fill: Color = MaterialTheme.colorScheme.surfaceVariant,
                           content: @Composable BoxScope.() -> Unit) {
     val shape = MatrixCardDefaults.artworkShape
     val outline = animateFloatAsState(if (focused) 1f else 0f, if (LocalMatrixCapabilities.current.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(), label = "artwork focus")
@@ -539,7 +547,7 @@ private fun MatrixArtwork(ratio: Float, focused: Boolean, modifier: Modifier = M
         })
         Box(Modifier.fillMaxSize()
             .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
-            .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(shape).background(fill),
             contentAlignment = Alignment.Center, content = content)
         Spacer(Modifier.matchParentSize().drawBehind {
             val alpha = outline.value.coerceIn(0f, 1f)

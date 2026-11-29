@@ -2,6 +2,7 @@ package com.matrix.launcher
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.floor
 
 class GlassPolicyTest {
     @Test fun wcagReferenceEndpoints() {
@@ -41,9 +42,10 @@ class GlassPolicyTest {
     }
     @Test fun toolbarUsesTheRoundedCompositeInTheContrastSearch() {
         val samples = intArrayOf(0xff000000.toInt(), 0xff777777.toInt())
-        val tone = HomeGlassPolicy.chrome(samples, -1, 0xff8ccaff.toInt(), 0xff1c1e24.toInt())
+        val tone = HomeGlassPolicy.chrome(samples.map { HomeWallpaperRange(it) }, -1, 0xff8ccaff.toInt(), 0xff1c1e24.toInt())
         val contrast = samples.minOf { GlassContrast.ratio(tone.foreground, GlassContrast.over(tone.fill, tone.fillAlpha, it)) }
-        assertEquals(4.53, contrast, .005)
+        assertEquals(36.0 / 255, tone.fillAlpha, 0.0)
+        assertEquals(4.586, contrast, .001)
     }
 
     @Test fun toolbarToneKeepsLabelAndBothIconStatesReadable() {
@@ -52,7 +54,7 @@ class GlassPolicyTest {
         for (samples in listOf(intArrayOf(), intArrayOf(0xff121212.toInt()), intArrayOf(-1),
             intArrayOf(0xff000000.toInt(), -1))) {
             for (preferred in intArrayOf(-1, 0xffdddddd.toInt(), 0xff777777.toInt(), 0xff111111.toInt())) {
-                val tone = HomeGlassPolicy.chrome(samples, preferred, tint, fallback)
+                val tone = HomeGlassPolicy.chrome(samples.map { HomeWallpaperRange(it) }, preferred, tint, fallback)
                 val evaluated = if (samples.isEmpty()) intArrayOf(fallback) else samples
                 for (sample in evaluated) {
                     val panel = GlassContrast.over(tone.fill, tone.fillAlpha, sample)
@@ -69,10 +71,10 @@ class GlassPolicyTest {
     @Test fun rimColorFollowsThePerimeterWithoutChangingTheInteriorContrastSolution() {
         val black = HomeGlassPolicy.black
         val white = HomeGlassPolicy.white
-        val samples = intArrayOf(0xff141414.toInt(), 0xff3c3c3c.toInt())
+        val samples = listOf(HomeWallpaperRange(0xff141414.toInt()), HomeWallpaperRange(0xff3c3c3c.toInt()))
         val tint = 0xff8ccaff.toInt()
-        val light = HomeGlassPolicy.chrome(samples, white, tint, black, rimSamples = intArrayOf(black))
-        val dark = HomeGlassPolicy.chrome(samples, white, tint, black, rimSamples = intArrayOf(white))
+        val light = HomeGlassPolicy.chrome(samples, white, tint, black, rimSamples = listOf(HomeWallpaperRange(black)))
+        val dark = HomeGlassPolicy.chrome(samples, white, tint, black, rimSamples = listOf(HomeWallpaperRange(white)))
         assertEquals(white, light.rim)
         assertEquals(black, dark.rim)
         assertEquals(light.copy(rim = black), dark)
@@ -103,19 +105,58 @@ class GlassPolicyTest {
         })
     }
 
-    @Test fun wallpaperMapSelectsTheAlignedCropAndUsesTheSameDimForSharpAndFrost() {
+    @Test fun chromeStripeMissedByCoarseSamplingUsesTheRenderedFrostBounds() {
         val black = HomeGlassPolicy.black
         val white = HomeGlassPolicy.white
         val dim = GlassDim()
-        val map = HomeWallpaperMap(intArrayOf(black, white, black, white), intArrayOf(white, black, white, black),
-            columns = 2, rows = 2, width = 200, height = 100, dim = dim)
-        val lowerRight = HomeCrop(100f, 50f, 200f, 100f)
-        val sharp = GlassContrast.over(black, dim.alphaAt(.75f), white)
-        assertArrayEquals(intArrayOf(sharp), map.sample(lowerRight, HeaderTreatment.SOLID))
-        assertArrayEquals(intArrayOf(black), map.sample(lowerRight, HeaderTreatment.FROST))
-        assertArrayEquals(intArrayOf(GlassContrast.over(black, HomeGlassPolicy.liveOpacity.toDouble(), sharp)),
-            map.sample(lowerRight, HeaderTreatment.LIVE))
-        assertArrayEquals(intArrayOf(), map.sample(HomeCrop(0f, 100f, 200f, 110f), HeaderTreatment.FROST))
+        val width = 1920
+        val height = 1080
+        val (frostWidth, frostHeight) = GlassBudget.size(width, height)
+        val columns = frostWidth / 8
+        val rows = frostHeight / 8
+        val stripe = 627..643
+        val crop = HomeCrop(1370f, 126f, 1538f, 144f)
+        fun gray(channel: Int) = black or (channel * 0x010101)
+        val blurred = IntArray(frostWidth) { x ->
+            // A vertical 17-texel stripe is unchanged by the vertical box pass.
+            gray((x - 8..x + 8).count { it in stripe } * 255 / 17)
+        }
+        fun filtered(x: Double, y: Float): Int {
+            val texel = x * frostWidth / width - .5
+            val left = floor(texel).toInt()
+            val pixel = GlassContrast.over(blurred[left + 1], texel - left, blurred[left])
+            return GlassContrast.over(black, dim.alphaAt(y / height), pixel)
+        }
+        val coarse = (75..84).maxOf { column -> filtered((column + .5) * width / columns, 135f) }
+        assertEquals(gray(119), coarse)
+        // The original solve's rounded fill for these coarse pixels gives 4.54:1.
+        val oldAlpha = 45.0 / 255
+        val oldFill = gray(115)
+        assertEquals(4.54, GlassContrast.ratio(white, GlassContrast.over(oldFill, oldAlpha, coarse)), .005)
+        val oldPanel = GlassContrast.over(oldFill, oldAlpha, filtered(1430.5, 126.5f))
+        assertEquals(3.15, GlassContrast.ratio(white, oldPanel), .005)
+        assertEquals(2.59, idleGlyphRatio(white, oldPanel), .005)
+
+        val sharp = HomeWallpaperBounds.collect(frostWidth, frostHeight, columns, rows) { _, line ->
+            for (x in line.indices) line[x] = if (x in stripe) white else black
+        }
+        val frost = HomeWallpaperBounds.collect(frostWidth, frostHeight, columns, rows) { _, line -> blurred.copyInto(line) }
+        val map = HomeWallpaperMap(columns, rows, width, height, dim, sharp, frost)
+        val samples = map.chromeSamples(crop)
+        assertTrue(samples.maxOf { it.brightest } >= filtered(1430.5, 126.5f))
+        val tone = HomeGlassPolicy.chrome(samples, white, white, ThemeState.DEFAULT_PANEL)
+        for (y in 126 until 144) for (x in 1370 until 1538) {
+            val panel = GlassContrast.over(tone.fill, tone.fillAlpha, filtered(x + .5, y + .5f))
+            assertTrue(GlassContrast.ratio(tone.foreground, panel) >= GlassContrast.text)
+            assertTrue(idleGlyphRatio(tone.foreground, panel) >= GlassContrast.largeTextAndBoundary)
+        }
+        assertTrue(map.chromeSamples(crop.copy(top = -1f)).isEmpty())
+    }
+
+    private fun idleGlyphRatio(foreground: Int, panel: Int): Double {
+        val face = GlassContrast.over(foreground, matrixButtonFaceAlpha.toDouble(), panel)
+        val glyph = GlassContrast.over(foreground, HomeGlassPolicy.glyphAlpha.toDouble(), face)
+        return GlassContrast.ratio(glyph, face)
     }
 
     @Test fun narrowStripeAndDarkGapSurviveTheWallpaperGrid() {
@@ -127,15 +168,12 @@ class GlassPolicyTest {
         val bounds = HomeWallpaperBounds.collect(width, height, 8, 2) { _, line ->
             for (x in line.indices) line[x] = if (x == 2 || (x >= 32 && x != 34)) white else black
         }
-        // The coarse cell centers on each side miss the one-pixel features.
-        val centers = IntArray(16) { if (it % 8 < 4) black else white }
-        val map = HomeWallpaperMap(centers, centers, 8, 2, width, height, dim, bounds)
+        val map = HomeWallpaperMap(8, 2, width, height, dim, bounds, bounds)
         val feather = HomeTextFeather(32f, 8f, 64f, 32f)
         val stripe = HomeCrop(1f, 8f, 4f, 10f)
         val gap = HomeCrop(33f, 8f, 36f, 10f)
         val dimmedWhite = GlassContrast.over(black, dim.alphaAt(.5f), white)
 
-        assertEquals(black, map.sample(stripe, HeaderTreatment.SOLID).single())
         assertTrue(GlassContrast.ratio(white, dimmedWhite) < GlassContrast.text)
         for ((crop, preferred) in listOf(stripe to white, gap to black)) {
             val samples = map.textSamples(crop, GlassContrast.text, feather)
@@ -147,12 +185,30 @@ class GlassPolicyTest {
         }
     }
 
+    @Test fun textExtremaIncludeTexelsOnBothSidesOfACellBoundary() {
+        val black = HomeGlassPolicy.black
+        val white = HomeGlassPolicy.white
+        val dim = GlassDim()
+        val feather = HomeTextFeather(8f, 8f, 16f, 16f)
+        for (stripe in 7..8) {
+            val bounds = HomeWallpaperBounds.collect(16, 16, 2, 2) { _, line ->
+                line.fill(black)
+                line[stripe] = white
+            }
+            val map = HomeWallpaperMap(2, 2, 16, 16, dim, bounds, bounds)
+            val adjacentCell = if (stripe == 7) HomeCrop(8f, 8f, 8.5f, 9f) else HomeCrop(7.5f, 8f, 8f, 9f)
+            val samples = map.textSamples(adjacentCell, GlassContrast.text, feather)
+            assertEquals(GlassContrast.over(black, dim.alphaAt(.5f) - 1.0 / 255, white), samples.single().brightest)
+            assertFalse(HomeGlassPolicy.textPasses(samples, HomeGlassPolicy.TextTone(white)))
+        }
+    }
+
     @Test fun wallpaperTextUsesTheWeakestDimAndFeatherWeightAcrossTheWholeCrop() {
         val white = HomeGlassPolicy.white
         val black = HomeGlassPolicy.black
         val dim = GlassDim()
         val bounds = HomeWallpaperBounds.collect(10, 10, 1, 1) { _, line -> line.fill(white) }
-        val map = HomeWallpaperMap(intArrayOf(white), intArrayOf(white), 1, 1, 10, 10, dim, bounds)
+        val map = HomeWallpaperMap(1, 1, 10, 10, dim, bounds, bounds)
         val feather = HomeTextFeather(2f, 8f, 10f, 10f)
         val crop = HomeCrop(2f, 3f, 9f, 8f)
         val sample = map.textSamples(crop, GlassContrast.text, feather).single()
@@ -211,7 +267,7 @@ class GlassPolicyTest {
     }
 
     @Test fun chromeWithNoSamplesKeepsTransparentPreferredOpaque() {
-        val tone = HomeGlassPolicy.chrome(intArrayOf(), 0x00FFFFFF,
+        val tone = HomeGlassPolicy.chrome(emptyList(), 0x00FFFFFF,
             HomeGlassPolicy.neutralTint(0xFF4D9FFF.toInt()), HomeGlassPolicy.black)
         assertEquals(HomeGlassPolicy.white, tone.foreground)
         assertEquals(255, tone.foreground ushr 24)
@@ -249,7 +305,7 @@ class GlassPolicyTest {
         }
     }
 
-    @Test fun wallpaperDecodeRequestAccountsForHighDepthBeforeAllocating() {
+    @Test fun wallpaperOutputSizeStaysWithinTheBudget() {
         assertEquals(1920 to 1080, GlassBudget.decodeSize(3840, 2160, 4))
         for (bytesPerPixel in listOf(4, 8)) {
             for ((width, height) in listOf(3840 to 2160, 1920 to 1080, 720 to 1280, 8000 to 100, 1 to 1)) {
@@ -258,5 +314,32 @@ class GlassPolicyTest {
                 assertTrue(w * h * bytesPerPixel <= GlassBudget.decodedBytes)
             }
         }
+    }
+
+    @Test fun legacyWallpaperSampleBoundsTheNativeRasterBeforeScaling() {
+        val width = 3808
+        val height = 2142
+        for ((bytesPerPixel, expected) in listOf(2 to 2, 4 to 2, 8 to 4)) {
+            assertTrue(nativeRasterBytes(width, height, sample = 1, bytesPerPixel) > GlassBudget.decodedBytes)
+            val sample = GlassBudget.sampleSize(width, height, bytesPerPixel, 1920, 1080)
+            assertEquals(expected, sample)
+            assertTrue(nativeRasterBytes(width, height, sample, bytesPerPixel) <= GlassBudget.decodedBytes)
+        }
+    }
+
+    @Test fun nativeSampleRoundsUpEachSourceDimensionAndHandlesLargeHeaders() {
+        // Round-down arithmetic would treat the 1921x1080 sampled F16 image as 1920x1080.
+        val sample = GlassBudget.sampleSize(2715, 1527, 8, 1920, 1080)
+        assertEquals(4, sample)
+        assertTrue(nativeRasterBytes(2715, 1527, sample, 8) <= GlassBudget.decodedBytes)
+        val huge = GlassBudget.sampleSize(Int.MAX_VALUE, Int.MAX_VALUE, 8, 1920, 1080)
+        assertTrue(nativeRasterBytes(Int.MAX_VALUE, Int.MAX_VALUE, huge, 8) <= GlassBudget.decodedBytes)
+        assertEquals(1, GlassBudget.sampleSize(1920, 1080, 2, 1920, 1080))
+    }
+
+    private fun nativeRasterBytes(width: Int, height: Int, sample: Int, bytesPerPixel: Int): Long {
+        val sampledWidth = (width.toLong() + sample - 1) / sample
+        val sampledHeight = (height.toLong() + sample - 1) / sample
+        return sampledWidth * sampledHeight * bytesPerPixel
     }
 }

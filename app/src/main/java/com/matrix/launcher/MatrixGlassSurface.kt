@@ -32,20 +32,9 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
-
-private val toolbarBlur = HazeBlurStyle {
-    blurRadius(14.dp)
-    alpha(HomeGlassPolicy.liveOpacity)
-    noiseFactor(0f)
-    colorEffects(emptyList())
-}
 
 internal fun LayoutCoordinates.homeCrop(backdrop: MatrixBackdropState?): HomeCrop {
     val origin = backdrop?.coordinates?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
@@ -57,20 +46,19 @@ internal fun LayoutCoordinates.homeCrop(backdrop: MatrixBackdropState?): HomeCro
 internal fun HomeChrome(
     path: HeaderTreatment,
     role: MatrixGlass.Role = MatrixGlass.Role.Toolbar,
-    haze: HazeState? = null,
-    scrolling: () -> Boolean = { false },
+    scrolling: () -> Boolean,
     content: @Composable BoxScope.(HomeGlassPolicy.ChromeTone) -> Unit,
 ) {
     val source = LocalMatrixGlassSource.current
     val backdrop = LocalMatrixBackdrop.current
-    val map = if (path == HeaderTreatment.SOLID) null else source?.homeWallpaper
+    val map = source?.homeWallpaper?.takeIf { path == HeaderTreatment.FROST }
     val colors = MaterialTheme.colorScheme
     val preferred = colors.onSurface.toArgb()
     val fallback = GlassContrast.onBase(colors.surface.toArgb(), colors.background.toArgb())
     val tint = HomeGlassPolicy.neutralTint(colors.primary.toArgb())
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val fallbackTone = remember(preferred, tint, fallback) {
-        HomeGlassPolicy.chrome(intArrayOf(), preferred, tint, fallback)
+        HomeGlassPolicy.chrome(emptyList(), preferred, tint, fallback)
     }
     val solution = remember(map, path, preferred, fallback, tint) {
         mutableStateOf<Pair<HomeCrop, HomeGlassPolicy.ChromeTone>?>(null)
@@ -82,7 +70,7 @@ internal fun HomeChrome(
             if (bounds != null) solution.value = withContext(Dispatchers.Default) {
                 val rim = HomeCrop(bounds.left, bounds.top, bounds.left + bounds.width * .35f,
                     bounds.top + bounds.height * .25f)
-                bounds to HomeGlassPolicy.chrome(map.sample(bounds, path), preferred, tint, fallback, map.sample(rim, path))
+                bounds to HomeGlassPolicy.chrome(map.chromeSamples(bounds), preferred, tint, fallback, map.chromeSamples(rim))
             }
         }
     }
@@ -92,7 +80,7 @@ internal fun HomeChrome(
     val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
     Box(Modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
         .homeGlass(path, crop, corner, Color(current.fill).copy(alpha = current.fillAlpha.toFloat()),
-            Color(current.rim).copy(alpha = HomeGlassPolicy.rimAlpha), haze, shadow = toolbar, fillForFrame = {
+            Color(current.rim).copy(alpha = HomeGlassPolicy.rimAlpha), shadow = toolbar, fillForFrame = {
                 val size = source?.size
                 if (solved != null && (scrollingNow() || crop.value != solved.first || source?.homeWallpaper !== map ||
                         size == null || map == null || size.width != map.width || size.height != map.height)) {
@@ -121,7 +109,6 @@ private fun Modifier.homeGlass(
     corner: Dp,
     fill: Color,
     rim: Color,
-    haze: HazeState? = null,
     shadow: Boolean = false,
     fillForFrame: (() -> Color?)? = null,
 ): Modifier {
@@ -129,10 +116,7 @@ private fun Modifier.homeGlass(
     val shape = remember(corner) { RoundedCornerShape(corner) }
     val shadowModifier = if (shadow) Modifier.dropShadow(shape, Shadow(radius = 6.dp,
         color = Color.Black.copy(alpha = .12f), offset = DpOffset(0.dp, 2.dp))) else Modifier
-    return then(shadowModifier).clip(shape)
-        .then(if (path == HeaderTreatment.LIVE && haze != null)
-            Modifier.hazeBlur(input = HazeInput.Sources(haze), style = toolbarBlur) else Modifier)
-        .drawWithCache {
+    return then(shadowModifier).clip(shape).drawWithCache {
             val display = if (path == HeaderTreatment.FROST) source?.size ?: IntSize.Zero else IntSize.Zero
             val window = RectF()
             val dim = if (display.height > 0) {
@@ -142,7 +126,8 @@ private fun Modifier.homeGlass(
             val edge = Brush.linearGradient(0f to rim, .60f to rim.copy(alpha = 0f),
                 end = Offset(size.width * .38f, size.height))
             onDrawWithContent {
-                if (dim != null && source != null) {
+                val frameFill = fillForFrame?.invoke() ?: fill
+                if (frameFill.alpha < 1f && dim != null && source != null) {
                     val bounds = crop.value
                     if (bounds != null) drawHomeFrost(path, source.blurred != null) {
                         window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
@@ -152,7 +137,7 @@ private fun Modifier.homeGlass(
                         }
                     }
                 }
-                drawRect(fillForFrame?.invoke() ?: fill)
+                drawRect(frameFill)
                 drawContent()
                 val stroke = MatrixGlass.edgeWidth.toPx()
                 // The clip retains the inside half of the perimeter stroke.

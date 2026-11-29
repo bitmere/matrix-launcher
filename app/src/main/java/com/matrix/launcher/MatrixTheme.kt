@@ -226,10 +226,12 @@ internal object MatrixTheme {
         put("tileSize", state.tileSize)
     }.toString()
 
-    /** Write a state to theme.json in the app's files dir (IO thread). */
-    fun save(filesDir: File, state: ThemeState) {
+    /** Write theme.json on the IO thread and return the same resolved state as load. */
+    fun save(filesDir: File, state: ThemeState): ThemeState {
         val text = encode(state)
-        require(parse(text).ignoredReason == null) { "Invalid theme" }
+        val resolved = parse(text)
+        require(resolved.ignoredReason == null) { "Invalid theme" }
         BoundedInput.replace(File(filesDir, THEME_FILE_NAME), text)
+        return resolved
     }
 }

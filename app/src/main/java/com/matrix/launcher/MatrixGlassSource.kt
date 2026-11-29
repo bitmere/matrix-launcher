@@ -3,7 +3,6 @@ package com.matrix.launcher
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -19,14 +18,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.MaterialTheme
-import coil.request.CachePolicy
-import coil.request.ErrorResult
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -35,13 +32,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.coroutineContext
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Shared resource owner, not a window-coordinate owner. Panel fades retain their local coordinates. */
 @Stable
 internal class MatrixGlassSource {
-    val worker = Mutex()
+    private val worker = Mutex()
     var size by mutableStateOf(IntSize.Zero)
     var key by mutableStateOf<GlassSourceKey?>(null)
     var analysis by mutableStateOf(WallpaperAnalysis.Empty)
@@ -51,7 +47,7 @@ internal class MatrixGlassSource {
     val fraction = Animatable(1f)
     var work by mutableStateOf(WallpaperWorkState.Stopped)
         private set
-    var workJob: Job? = null
+    private var workJob: Job? = null
     private val frostPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.FILTER_BITMAP_FLAG) }
     /** Caller clips its surface, then supplies the full window bounds in its local canvas.
      * No cross-window LayoutCoordinates and no independently stretched per-control crop. */
@@ -77,6 +73,25 @@ internal class MatrixGlassSource {
         if (!next.allowed) {
             workJob?.cancel()
             clear()
+        }
+    }
+
+    suspend fun <T> loadWallpaper(started: WallpaperWorkState, load: suspend () -> T, publish: suspend (T) -> Unit) {
+        if (!work.accepts(started)) return
+        val job = coroutineContext.job
+        workJob = job
+        try {
+            val result = worker.withLock { load() }
+            coroutineContext.ensureActive()
+            if (work.accepts(started)) publish(result)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OutOfMemoryError) {
+            changeWork(work.fail())
+        } catch (_: Exception) {
+            if (work.accepts(started) && job.isActive) clear()
+        } finally {
+            if (workJob === job) workJob = null
         }
     }
 
@@ -111,7 +126,7 @@ internal fun rememberMatrixReducedMotion(): Boolean {
 }
 
 @Composable
-internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: String?, generation: Long,
+internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
                                        fadeFrost: Boolean): MatrixGlassSource {
     val context = LocalContext.current.applicationContext
     val base = MaterialTheme.colorScheme.background.toArgb()
@@ -163,62 +178,25 @@ internal fun rememberMatrixGlassSource(repository: ComposeHomeRepository, uri: S
         val key = GlassSourceKey(uri, generation, width, height, source.size.width, source.size.height,
             density, GlassCrop(), 18f, base, GlassDim())
         if (key == source.key) return@LaunchedEffect
-        val job = coroutineContext.job
-        source.workJob = job
-        try {
-            val result = source.worker.withLock { withContext(Dispatchers.IO) {
-                val analysis = WallpaperAnalysis.from(repository.palette(uri, generation) ?: ArtworkPalette.app(base))
-                coroutineContext.ensureActive()
-                val display = key.width to key.height
-                val (dw, dh) = GlassBudget.decodeSize(key.displayWidth, key.displayHeight, 4)
-                // Coil may keep high-depth input in F16. Reserve for eight bytes per pixel before decoding it.
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(uri, options)
-                coroutineContext.ensureActive()
-                val (requestWidth, requestHeight) = if (options.outConfig == Bitmap.Config.RGBA_F16) {
-                    GlassBudget.decodeSize(key.displayWidth, key.displayHeight, 8)
-                } else dw to dh
-                val request = ImageRequest.Builder(context).data(uri).size(requestWidth, requestHeight).allowHardware(false)
-                    .scale(coil.size.Scale.FIT).precision(coil.size.Precision.EXACT)
-                    .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED).build()
-                val drawable = when (val loaded = coil.Coil.imageLoader(context).execute(request)) {
-                    is SuccessResult -> loaded.drawable
-                    is ErrorResult -> throw loaded.throwable
-                }
-                coroutineContext.ensureActive()
-                val decodedBitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                if (decodedBitmap != null && decodedBitmap.allocationByteCount > GlassBudget.decodedBytes)
-                    throw OutOfMemoryError("Wallpaper decode exceeded the bounded source budget")
-                val bitmap = createBitmap(dw, dh)
-                check(bitmap.allocationByteCount <= GlassBudget.decodedBytes)
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(base)
-                val ratio = max(dw.toFloat() / drawable.intrinsicWidth.coerceAtLeast(1), dh.toFloat() / drawable.intrinsicHeight.coerceAtLeast(1))
-                val sw = drawable.intrinsicWidth.coerceAtLeast(1) * ratio
-                val sh = drawable.intrinsicHeight.coerceAtLeast(1) * ratio
-                drawable.setBounds(((dw - sw) * key.crop.x).roundToInt(), ((dh - sh) * key.crop.y).roundToInt(),
-                    ((dw - sw) * key.crop.x + sw).roundToInt(), ((dh - sh) * key.crop.y + sh).roundToInt())
-                drawable.draw(canvas)
-                val (blur, samples) = withContext(Dispatchers.Default) {
-                    val blur = wallpaperBlur(bitmap, display.first, display.second, key.sourceRadiusPx)
-                    blur to homeWallpaperMap(bitmap, blur, key)
-                }
+        source.loadWallpaper(work, load = {
+            val bitmap = withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
+            withContext(Dispatchers.Default) {
+                val colors = ArtworkColor.ambientColors(bitmap.toDrawable(context.resources))
+                val analysis = WallpaperAnalysis.from(ArtworkPalette(colors[0], colors[1]))
+                val blur = wallpaperBlur(bitmap, key.width, key.height, key.sourceRadiusPx)
+                val samples = homeWallpaperMap(bitmap, blur, key)
                 DecodedWallpaper(bitmap, blur, analysis, samples)
-            } }
-            coroutineContext.ensureActive()
-            if (!source.work.accepts(work)) return@LaunchedEffect
+            }
+        }) { result ->
             source.fraction.snapTo(0f)
             coroutineContext.ensureActive()
-            if (!source.work.accepts(work)) return@LaunchedEffect
+            if (!source.work.accepts(work)) return@loadWallpaper
             source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading)
             if (source.blurred?.previous != null) {
                 source.fraction.animateTo(1f, tween(320))
                 source.dropPreviousFrost()
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: OutOfMemoryError) { source.changeWork(source.work.fail()) }
-        catch (_: Exception) { if (source.work.accepts(work) && job.isActive) source.clear() }
-        finally { if (source.workJob === job) source.workJob = null }
+        }
     }
     return source
 }
@@ -231,25 +209,13 @@ private suspend fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSou
     val (columns, rows) = GlassBudget.size(key.width, key.height).let { (w, h) ->
         (w / 8).coerceAtLeast(1) to (h / 8).coerceAtLeast(1)
     }
-    val sample = createBitmap(columns, rows)
-    val canvas = Canvas(sample)
-    val rect = RectF(0f, 0f, columns.toFloat(), rows.toFloat())
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    fun read(bitmap: Bitmap): IntArray {
-        canvas.drawColor(key.theme)
-        canvas.drawBitmap(bitmap, null, rect, paint)
-        return IntArray(columns * rows).also { sample.getPixels(it, 0, columns, 0, 0, columns, rows) }
-    }
-    return try {
-        val worker = coroutineContext
-        val bounds = HomeWallpaperBounds.collect(sharp.width, sharp.height, columns, rows) { y, line ->
+    val worker = coroutineContext
+    fun collect(bitmap: Bitmap): HomeWallpaperBounds =
+        HomeWallpaperBounds.collect(bitmap.width, bitmap.height, columns, rows) { y, line ->
             worker.ensureActive()
-            sharp.getPixels(line, 0, sharp.width, 0, y, sharp.width, 1)
+            bitmap.getPixels(line, 0, bitmap.width, 0, y, bitmap.width, 1)
         }
-        HomeWallpaperMap(read(sharp), read(frost), columns, rows, key.displayWidth, key.displayHeight, key.dim, bounds)
-    } finally {
-        sample.recycle()
-    }
+    return HomeWallpaperMap(columns, rows, key.displayWidth, key.displayHeight, key.dim, collect(sharp), collect(frost))
 }
 
 /** Separable, edge-clamped box blur, one worker per owner. No frame or focus-path work.

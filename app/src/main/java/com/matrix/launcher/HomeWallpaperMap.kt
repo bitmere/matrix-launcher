@@ -57,57 +57,50 @@ internal class HomeWallpaperBounds private constructor(val darkest: IntArray, va
     }
 }
 
-/** Small, immutable samples of the displayed wallpaper and its aligned frost. */
+internal data class HomeWallpaperRange(val darkest: Int, val brightest: Int = darkest)
+
+/** Small, immutable bounds of the displayed wallpaper and its aligned frost. */
 internal class HomeWallpaperMap(
-    sharp: IntArray,
-    frost: IntArray,
     private val columns: Int,
     private val rows: Int,
     val width: Int,
     val height: Int,
     private val dim: GlassDim,
-    private val sharpBounds: HomeWallpaperBounds? = null,
+    private val sharpBounds: HomeWallpaperBounds,
+    private val frostBounds: HomeWallpaperBounds,
 ) {
-    private val sharpDimmed = dimPixels(sharp)
-    private val frostDimmed = dimPixels(frost)
-
-    private fun dimPixels(pixels: IntArray) = IntArray(pixels.size) { i ->
-        val y = (i / columns + .5f) / rows
-        GlassContrast.over(HomeGlassPolicy.black, dim.alphaAt(y), pixels[i])
+    fun chromeSamples(crop: HomeCrop): List<HomeWallpaperRange> = buildList {
+        visit(crop) { index, _, top, _, bottom ->
+            val range = dimmed(frostBounds, index, top, bottom)
+            // Bitmap filtering and the dim composite can round independently.
+            add(HomeWallpaperRange(GlassContrast.shiftChannels(range.darkest, -2),
+                GlassContrast.shiftChannels(range.brightest, 2)))
+        }
     }
 
-    fun sample(crop: HomeCrop, path: HeaderTreatment): IntArray = buildList {
-        visit(crop) { index, _, _, _, _ ->
-            add(when (path) {
-                HeaderTreatment.FROST -> frostDimmed[index]
-                HeaderTreatment.LIVE -> GlassContrast.over(frostDimmed[index], HomeGlassPolicy.liveOpacity.toDouble(),
-                    sharpDimmed[index])
-                HeaderTreatment.SOLID -> sharpDimmed[index]
-            })
-        }
-    }.toIntArray()
-
     fun textSamples(crop: HomeCrop, target: Double, feather: HomeTextFeather) = buildList {
-        val bounds = sharpBounds ?: return@buildList
-        if (crop.left < 0f || crop.top < 0f || crop.right > width || crop.bottom > height) return@buildList
         visit(crop) { index, left, top, right, bottom ->
-            val startDim = dim.alphaAt(top / height)
-            val endDim = dim.alphaAt(bottom / height)
-            val middleDim = dim.alphaAt(.5f.coerceIn(top / height, bottom / height))
-            val darkest = GlassContrast.over(HomeGlassPolicy.black,
-                maxOf(startDim, endDim, middleDim) + 1.0 / 255, bounds.darkest[index])
-            val brightest = GlassContrast.over(HomeGlassPolicy.black,
-                minOf(startDim, endDim, middleDim) - 1.0 / 255, bounds.brightest[index])
-            add(HomeGlassPolicy.TextSample(darkest, target,
-                feather.minimumWeight(HomeCrop(left, top, right, bottom)), brightest))
+            val range = dimmed(sharpBounds, index, top, bottom)
+            add(HomeGlassPolicy.TextSample(range.darkest, target,
+                feather.minimumWeight(HomeCrop(left, top, right, bottom)), range.brightest))
         }
+    }
+
+    private fun dimmed(bounds: HomeWallpaperBounds, index: Int, top: Float, bottom: Float): HomeWallpaperRange {
+        val startDim = dim.alphaAt(top / height)
+        val endDim = dim.alphaAt(bottom / height)
+        val middleDim = dim.alphaAt(.5f.coerceIn(top / height, bottom / height))
+        return HomeWallpaperRange(
+            GlassContrast.over(HomeGlassPolicy.black,
+                maxOf(startDim, endDim, middleDim) + 1.0 / 255, bounds.darkest[index]),
+            GlassContrast.over(HomeGlassPolicy.black,
+                minOf(startDim, endDim, middleDim) - 1.0 / 255, bounds.brightest[index]),
+        )
     }
 
     private inline fun visit(crop: HomeCrop, sample: (Int, Float, Float, Float, Float) -> Unit) {
-        val left = crop.left.coerceAtLeast(0f)
-        val top = crop.top.coerceAtLeast(0f)
-        val right = crop.right.coerceAtMost(width.toFloat())
-        val bottom = crop.bottom.coerceAtMost(height.toFloat())
+        val (left, top, right, bottom) = crop
+        if (left < 0f || top < 0f || right > width || bottom > height) return
         if (!(right > left && bottom > top)) return
         val firstX = floor(left * columns / width).toInt()
         val firstY = floor(top * rows / height).toInt()

@@ -19,9 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
@@ -30,8 +27,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.key.Key
@@ -67,7 +64,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                        appClick: (LaunchApp) -> Unit, favoritesEdit: () -> Unit,
                        mediaClick: (MediaCard) -> Unit, mediaHold: (MediaRow, MediaCard) -> Unit, appHold: (LaunchApp) -> Unit) {
     var title by remember { mutableStateOf("Your favorites") }
-    val locale = LocalLocale.current.platformLocale
+    val locale = LocalConfiguration.current.locales[0]
     val timeFormat = remember(locale) { DateTimeFormatter.ofPattern("h:mm a", locale) }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE d MMMM", locale) }
     val focusArtwork = rememberMatrixArtworkFocus(repository, active)
@@ -100,10 +97,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     val glassSource = LocalMatrixGlassSource.current
     val tier = LocalMatrixCapabilities.current.material
     val frostReady = wallpaper != null && glassSource?.blurred != null
-    val path = headerTreatment(tier, active, android.os.Build.VERSION.SDK_INT, frostReady)
-    val liveBlur = path == HeaderTreatment.LIVE
+    val path = headerTreatment(tier, active, android.os.Build.VERSION.SDK_INT, frostReady).chromeTreatment
     val rowGlass = homeFrostTreatment(tier, frostReady)
-    val hazeState = rememberHazeState()
     val wallpaperReady = glassSource?.decoded != null
     val readyGeneration = glassSource?.key?.generation
     SideEffect { inspection?.updateHomeMaterial(tier, path, wallpaperReady, frostReady, readyGeneration) }
@@ -204,10 +199,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     }
     val columns = HomeCardSizing.dockColumns(favorites.size)
     val mediaColumns = HomeCardSizing.contentColumns(MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode))
-    MatrixBackdropSurface(
-        backdropModifier = if (liveBlur) Modifier.hazeSource(state = hazeState) else Modifier,
-        artworkBackdrop = wallpaper == null
-    ) {
+    MatrixBackdropSurface(artworkBackdrop = wallpaper == null) {
         Column(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
             val down = event.key == Key.DirectionDown
             if (!homeActive || (!down && event.key != Key.DirectionUp) || event.type != KeyEventType.KeyDown) {
@@ -258,9 +250,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
             }
             false
         }) {
-            HomeHeader(clock, locale, timeFormat, dateFormat, path, hazeState, dockEntry, inputsEntry,
+            HomeHeader(clock, locale, timeFormat, dateFormat, path, dockEntry, inputsEntry,
                 initialFocus, favorites.isEmpty(), searchEnabled, network, loading,
                 search, inputs, wifi, refresh, apps, settings,
+                scrolling = { list.isScrollInProgress },
                 onToolbarFocus = { toolbarFocused = it },
                 onToolFocus = { requester, label ->
                     lastTool = requester
@@ -475,10 +468,11 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
 
 @Composable
 private fun HomeHeader(clock: LocalDateTime, locale: Locale, timeFormat: DateTimeFormatter, dateFormat: DateTimeFormatter,
-                       path: HeaderTreatment, haze: HazeState, dockEntry: FocusRequester,
+                       path: HeaderTreatment, dockEntry: FocusRequester,
                        inputsEntry: FocusRequester, initialFocus: FocusRequester, emptyDock: Boolean, searchEnabled: Boolean,
                        network: NetworkState, loading: Boolean, search: () -> Unit, inputs: () -> Unit, wifi: () -> Unit,
-                       refresh: () -> Unit, apps: () -> Unit, settings: () -> Unit, onToolbarFocus: (Boolean) -> Unit,
+                       refresh: () -> Unit, apps: () -> Unit, settings: () -> Unit, scrolling: () -> Boolean,
+                       onToolbarFocus: (Boolean) -> Unit,
                        onToolFocus: (FocusRequester, String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 34.dp, start = 48.dp, end = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -494,7 +488,7 @@ private fun HomeHeader(clock: LocalDateTime, locale: Locale, timeFormat: DateTim
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        HomeChrome(path, haze = haze) { chrome ->
+        HomeChrome(path, scrolling = scrolling) { chrome ->
             Row(Modifier.padding(8.dp)
                 .onFocusChanged { onToolbarFocus(it.hasFocus) }
                 .focusProperties {
