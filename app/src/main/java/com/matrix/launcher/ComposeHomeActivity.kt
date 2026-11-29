@@ -187,6 +187,7 @@ class ComposeHomeActivity : ComponentActivity() {
         capabilities = MatrixCapabilities.decide(safeMode, getSystemService(ActivityManager::class.java)?.isLowRamDevice == true, android.os.Build.VERSION.SDK_INT)
         MatrixGpuQualification(this, this, capabilities.material != MatrixMaterialQuality.CHEAP,
             homeVisible = { homeActive }, onResult = { measured ->
+                inspection.gpuQualified = measured
                 capabilities = MatrixCapabilities.decide(safeMode,
                     getSystemService(ActivityManager::class.java)?.isLowRamDevice == true,
                     android.os.Build.VERSION.SDK_INT, measuredGpu = measured)
@@ -301,8 +302,9 @@ class ComposeHomeActivity : ComponentActivity() {
     }
     override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
         if (args?.contains("--matrix-ui") != true) { super.dump(prefix, fd, writer, args); return }
+        inspection.traceHomeNavigation = true
         writer.println("${prefix}MatrixUi page=${inspection.page} focusedOption=${inspection.focusedOption} state=${inspection.focusedState}")
-        writer.println("${prefix}homeRow=${inspection.homeRow} homeCard=${inspection.homeCard} listingsAllowed=$listingsAllowed")
+        writer.println("${prefix}homeRow=${inspection.homeRow} homeCard=${inspection.homeCard} listingsAllowed=$listingsAllowed tool=${inspection.focusedTool.replace(' ', '-')} channels=${snapshot.rows.count { it.id != MatrixPrefs.NOW_PLAYING_ROW }}")
         writer.println("${prefix}ReloadStatus=$reloadStatus")
         writer.println("${prefix}KeyLatency ${keyLatency.summary()}")
         writer.println("${prefix}safeMode=$safeMode crashes=${repository.prefs.getInt(MatrixPrefs.SAFE_MODE_CRASHES, 0)}")
@@ -310,6 +312,8 @@ class ComposeHomeActivity : ComponentActivity() {
         writer.println("${prefix}loading=$loading apps=${snapshot.apps.size} rows=${snapshot.rows.size} homeConnected=${HomeKeyService.isConnected()}")
         writer.println("${prefix}recovery=${HomeRecovery.enabled(this)} lifecycle=${lifecycle.currentState}")
         writer.println("${prefix}HomeViewport ${inspection.verticalSummary()}")
+        writer.println("${prefix}HomeMaterial tier=${inspection.homeMaterial} header=${inspection.headerPath} changes=${inspection.materialChanges} gpuQualified=${inspection.gpuQualified ?: "unmeasured"} wallpaperReady=${inspection.wallpaperReady} frostReady=${inspection.frostReady} generation=$wallpaperGeneration readyGeneration=${inspection.readyGeneration ?: "none"}")
+        writer.println("${prefix}HomeVerticalMove ${inspection.verticalMove?.summary() ?: "waiting"}")
         writer.println("${prefix}SearchUi available=${repository.search.providers().joinToString(",") { it.name }.ifEmpty { "none" }} selected=${inspection.searchProvider} results=${inspection.searchResults} busy=${inspection.searchBusy}")
         writer.println("${prefix}Simkl connected=${repository.accounts.connected} enabled=${repository.prefs.getBoolean("simkl_home_enabled", false)} pins=${repository.prefs.getStringSet("simkl_pins", emptySet()).orEmpty().size} visibleCustom=${snapshot.rows.count { it.id.startsWith("simkl-list:") }} availableCustom=${snapshot.allRows.count { it.id.startsWith("simkl-list:") }}")
         writer.println("${prefix}MediaTarget preference=${repository.media.preferred}")

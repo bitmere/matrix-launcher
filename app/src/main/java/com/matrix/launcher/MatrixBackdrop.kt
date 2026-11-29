@@ -160,7 +160,8 @@ internal class MatrixBackdropState(val base: Int) {
 internal val LocalMatrixBackdrop = staticCompositionLocalOf<MatrixBackdropState?> { null }
 
 @Composable
-internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean = false, artworkBackdrop: Boolean = true, content: @Composable BoxScope.() -> Unit) {
+internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean = false, artworkBackdrop: Boolean = true,
+                                  backdropModifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val cheap = LocalMatrixCapabilities.current.material == MatrixMaterialQuality.CHEAP
     val base = colorResource(if (panel) R.color.home_panel else R.color.home_background).toArgb().let { if (cheap) it or 0xff000000.toInt() else it }
     val fallback = colorResource(R.color.home_surface).toArgb()
@@ -197,6 +198,7 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
         if (previous != null && transitions) state.fraction.animateTo(1f, tween(320))
         state.frame = BackdropFrame(null, target)
     }
+    val backdropDraw = Modifier.drawBehind { drawIntoCanvas { state.draw(it.nativeCanvas) } }
     Box(modifier.fillMaxSize().onSizeChanged { state.size = it; if (!panel) source?.size = it }.onGloballyPositioned {
             state.coordinates = it
             if (panel) {
@@ -204,7 +206,8 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
                 state.panelWindowSize = IntSize(view.rootView.width, view.rootView.height)
             }
         }
-        .drawBehind { drawIntoCanvas { state.draw(it.nativeCanvas) } }) {
+        .then(if (backdropModifier == Modifier) backdropDraw else Modifier)) {
+        if (backdropModifier != Modifier) Spacer(Modifier.matchParentSize().then(backdropModifier).then(backdropDraw))
         CompositionLocalProvider(LocalMatrixBackdrop provides state) { content() }
     }
 }

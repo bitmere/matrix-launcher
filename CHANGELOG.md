@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.20 — stable
+
+- Home header is now a compact toolbar tray instead of a full-width dark slab: the clock sits over the wallpaper with a local fade, and the Favorites dock is a light decorative wash, so the wallpaper shows through.
+- D-pad Down now moves from the toolbar straight to the Favorites row, and Up returns to the last toolbar tool; the list viewport starts below the measured header, so rows no longer slide under it.
+- Live blur on API 31 is replaced with cached frost for the tray (live blur stays on qualified Android 12L and newer), and the Home dim is lighter.
+
 ## 2.7.19 — stable
 
 - Header frost now clipped to its own surface: the floating header's blur no longer paints over the Home rows below it, fixing Home content hidden under the blur on an API 31 cold start.

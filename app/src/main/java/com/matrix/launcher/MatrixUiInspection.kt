@@ -18,9 +18,38 @@ internal class MatrixUiInspection {
     var deferredRepeats = 0
     var navigationDowns = 0
     var navigationRepeats = 0
+    var traceHomeNavigation = false
+    var homeMaterial = MatrixMaterialQuality.STATIC
+    var headerPath = HeaderTreatment.SOLID
+    var materialChanges = 0
+        private set
+    var gpuQualified: Boolean? = null
+    var wallpaperReady = false
+    var frostReady = false
+    var readyGeneration: Long? = null
+    var focusedTool = "none"
+    var verticalMove: VerticalMove? = null
     var searchProvider = "none"
     var searchResults = 0
     var searchBusy = false
+
+    fun updateHomeMaterial(tier: MatrixMaterialQuality, path: HeaderTreatment, wallpaper: Boolean, frost: Boolean, generation: Long?) {
+        if (tier != homeMaterial || path != headerPath) materialChanges++
+        homeMaterial = tier
+        headerPath = path
+        wallpaperReady = wallpaper
+        frostReady = frost
+        readyGeneration = generation
+    }
+
+    fun homeFocus() = if (homeRow == -1) "toolbar/$focusedTool" else "row=$homeRow/card=$homeCard"
+
+    class VerticalMove(val key: String, val repeat: Int, val source: String) {
+        var target = "default"
+        var result = "pending"
+        fun summary() = "key=$key repeat=$repeat source=$source target=$target result=$result"
+    }
+
     fun verticalSummary(): String {
         val state = homeColumn ?: return "pending"
         val info = state.layoutInfo

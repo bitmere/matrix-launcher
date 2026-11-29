@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferredWidth: Dp, rowKey: String,
     availableWidth: Dp,
     columns: Int? = null, verticalInset: Dp = MatrixLayout.focusInset, fallback: FocusRequester = FocusRequester.Default,
-    isLastRow: Boolean = false,
+    isLastRow: Boolean = false, restoreChild: Boolean = true,
     content: LazyListScope.(Dp) -> Unit) {
     val density = LocalDensity.current
     val inset = with(density) { MatrixLayout.focusInset.roundToPx() }
@@ -45,15 +45,19 @@ internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferred
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides reveal) {
             LazyRow(state = state,
-                modifier = Modifier.width(with(density) { fit.viewport.toDp() }).focusRestorer(fallback).focusProperties {
-                    onEnter = {
-                        if (fallback != FocusRequester.Default) fallback.requestFocus()
-                    }
-                    onExit = {
-                        if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
-                        if (isLastRow && requestedFocusDirection == FocusDirection.Down) cancelFocusChange()
-                    }
-                }.focusGroup(),
+                modifier = Modifier.width(with(density) { fit.viewport.toDp() })
+                    .then(if (restoreChild) Modifier.focusRestorer(fallback) else Modifier)
+                    .focusProperties {
+                        onEnter = {
+                            if (fallback != FocusRequester.Default && (restoreChild || requestedFocusDirection != FocusDirection.Enter)) {
+                                fallback.requestFocus()
+                            }
+                        }
+                        onExit = {
+                            if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
+                            if (isLastRow && requestedFocusDirection == FocusDirection.Down) cancelFocusChange()
+                        }
+                    }.focusGroup(),
                 contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset, vertical = verticalInset),
                 horizontalArrangement = Arrangement.spacedBy(with(density) { fit.gap.toDp() })) { content(width) }
         }

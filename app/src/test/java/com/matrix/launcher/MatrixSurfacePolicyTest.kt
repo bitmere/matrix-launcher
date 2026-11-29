@@ -4,10 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MatrixSurfacePolicyTest {
-    @Test fun headerSelectsLiveFrostOrSolid() {
-        assertEquals(HeaderTreatment.LIVE, headerTreatment(MatrixMaterialQuality.FULL))
-        assertEquals(HeaderTreatment.FROST, headerTreatment(MatrixMaterialQuality.STATIC))
-        assertEquals(HeaderTreatment.SOLID, headerTreatment(MatrixMaterialQuality.CHEAP))
+    @Test fun homeTrayUsesLiveBlurOnlyOnQualifiedApi32AndAbove() {
+        assertEquals(HeaderTreatment.LIVE, headerTreatment(MatrixMaterialQuality.FULL, true, 32, true))
+        assertEquals(HeaderTreatment.FROST, headerTreatment(MatrixMaterialQuality.FULL, true, 31, true))
+        assertEquals(HeaderTreatment.FROST, headerTreatment(MatrixMaterialQuality.STATIC, true, 32, true))
+        assertEquals(HeaderTreatment.FROST, headerTreatment(MatrixMaterialQuality.FULL, false, 32, true))
+        assertEquals(HeaderTreatment.SOLID, headerTreatment(MatrixMaterialQuality.FULL, true, 32, false))
+        assertEquals(HeaderTreatment.SOLID, headerTreatment(MatrixMaterialQuality.CHEAP, true, 32, true))
     }
     @Test fun supportLossDisablesDialogEnhancementAtEveryTier() {
         MatrixMaterialQuality.entries.forEach { tier ->
