@@ -26,7 +26,7 @@ internal object ApkDownload {
 
     private val hashPattern = Regex("[0-9a-f]{64}")
 
-    /** Resolves the expected SHA-256 for [release]: the notes hash when
+    /** Resolves the expected SHA-256 for [release]: the API asset digest when
      * present (no network request), else the strict sidecar fetch, else
      * an error so no unverifiable download starts. */
     internal fun checksum(

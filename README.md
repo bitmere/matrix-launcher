@@ -30,11 +30,11 @@ Matrix ships **one universal APK**, with no separate CPU-specific downloads.
 
 This source targets **2.7.14** on the stable channel (versionCode **163**).
 
-1. Open the [latest release](https://github.com/bitmere/matrix-launcher/releases/latest) and download its optimized signed APK. The SHA-256 is in the release notes.
+1. Open the [latest release](https://github.com/bitmere/matrix-launcher/releases/latest) and download its optimized signed APK. The release carries the APK plus its `Matrix-Launcher.apk.sha256` sidecar; the notes carry a `Verify: sha256sum -c Matrix-Launcher.apk.sha256` pointer.
 2. Transfer the APK to your TV, open it with an installer/file manager, and allow installation from that source when Android asks.
 3. Install and open **Matrix Launcher**. Installation alone does not change your Home app or enable accessibility services.
 
-Use **Settings → About → Check for updates** to read the latest stable GitHub Release, view its notes and download the APK. Matrix checks the published size and SHA-256 before asking Android to install it.
+Use **Settings → About → Check for updates** to read the latest stable GitHub Release, view its notes and download the APK. Matrix checks the published size and SHA-256 before asking Android to install it, using the release's API asset digest and falling back to the sidecar.
 
 The installed package is `com.matrix.launcher`. Upgrading from a pre-2.7.6 build signed with the retired key requires a manual clean installation (earlier installations keep their settings in their own app sandbox); 2.7.6 and newer bitmere releases update in place. See the [installation guide](docs/NEW-TV-INSTALL.md) for ADB instructions.
 

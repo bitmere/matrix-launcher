@@ -13,18 +13,19 @@ private const val TAG = "v2.7.6"
 internal const val TEST_RELEASE_DOWNLOAD = "https://github.com/$UPDATE_REPO/releases/download/$TAG"
 
 class UpdateCheckTest {
-    private fun asset(name: String, size: Number) = JSONObject()
+    private fun asset(name: String, size: Number, digest: Any? = null) = JSONObject()
         .put("name", name).put("size", size).put("state", "uploaded")
         .put("browser_download_url", "$TEST_RELEASE_DOWNLOAD/$name")
+        .apply { if (digest != null) put("digest", digest) }
 
     private fun document() = document(body = "Reviewed notes\n\nAndroid-Version-Code: 155")
 
-    private fun document(body: String, sidecar: Boolean = true) = JSONObject()
+    private fun document(body: String, sidecar: Boolean = true, digest: Any? = null) = JSONObject()
         .put("tag_name", TAG).put("name", "Matrix Launcher $TAG")
         .put("html_url", "https://github.com/$UPDATE_REPO/releases/tag/$TAG")
         .put("draft", false).put("prerelease", false)
         .put("body", body)
-        .put("assets", JSONArray().put(asset(UPDATE_APK, 3))
+        .put("assets", JSONArray().put(asset(UPDATE_APK, 3, digest))
             .apply { if (sidecar) put(asset(UPDATE_CHECKSUM, CHECKSUM_BYTES)) })
 
     @Test fun parsesStableRelease() {
@@ -35,37 +36,46 @@ class UpdateCheckTest {
         )
     }
 
-    @Test fun parsesNotesHashAndOptionalSidecarIndependently() {
+    @Test fun parsesDigestAndOptionalSidecarIndependently() {
         val hash = "a".repeat(64)
-        for (hasHash in listOf(false, true)) {
+        val body = "Reviewed notes\nSHA-256: ${"b".repeat(64)}\nAndroid-Version-Code: 155"
+        for (hasDigest in listOf(false, true)) {
             for (hasSidecar in listOf(false, true)) {
-                val body = "Reviewed notes\n\n" +
-                    (if (hasHash) "SHA-256: $hash\n" else "") + "Android-Version-Code: 155"
-                val release = UpdateCheck.parseRelease(document(body, hasSidecar).toString())
-                assertEquals(if (hasHash) hash else "", release.sha256)
+                val release = UpdateCheck.parseRelease(
+                    document(body, hasSidecar, if (hasDigest) "sha256:$hash" else null).toString())
+                assertEquals(if (hasDigest) hash else "", release.sha256)
                 assertEquals(if (hasSidecar) "$TEST_RELEASE_DOWNLOAD/$UPDATE_CHECKSUM" else "", release.checksumUrl)
-                assertEquals("Reviewed notes", release.notes)
+                assertEquals(body.substringBeforeLast("\n"), release.notes)
             }
         }
     }
 
-    @Test fun rejectsMalformedNotesHashesEvenWithSidecar() {
+    @Test fun rejectsMalformedDigestsEvenWithSidecar() {
         val hash = "a".repeat(64)
-        val hashLine = "SHA-256: $hash"
-        for (line in listOf(hashLine.dropLast(1), "SHA-256: ${hash.uppercase()}", "$hashLine ",
-            "SHA-256:  $hash", "SHA-256:", "$hashLine\n$hashLine", "$hashLine\nMore notes", " $hashLine")) {
-            val body = "Reviewed notes\n\n$line\nAndroid-Version-Code: 155"
-            assertTrue(line, runCatching { UpdateCheck.parseRelease(document(body).toString()) }
-                .exceptionOrNull() is org.json.JSONException)
+        for (digest in listOf(hash, "sha256:${hash.uppercase()}", "sha256:${hash.dropLast(1)}",
+            "sha256:$hash ", "sha256:${hash}junk", 123, JSONObject.NULL)) {
+            assertThrows(org.json.JSONException::class.java) {
+                UpdateCheck.parseRelease(document("Notes\nAndroid-Version-Code: 155", digest = digest).toString())
+            }
         }
     }
 
-    @Test fun rejectsWrongSidecarSizeEvenWithNotesHash() {
-        val hash = "a".repeat(64)
-        val body = "Reviewed notes\n\nSHA-256: $hash\nAndroid-Version-Code: 155"
-        val assets = JSONArray().put(asset(UPDATE_APK, 3)).put(asset(UPDATE_CHECKSUM, CHECKSUM_BYTES - 1))
-        assertTrue(runCatching { UpdateCheck.parseRelease(document(body).put("assets", assets).toString()) }
-            .exceptionOrNull() is java.io.IOException)
+    @Test fun notesHashLinesAreInertDisplayText() {
+        val line = "SHA-256: ${"a".repeat(64)}"
+        for (notes in listOf("$line\n$line", "$line\nMore notes", line.uppercase(),
+            "$line \nMore notes", "$line ", " $line", "SHA-256:", line.dropLast(1))) {
+            val release = UpdateCheck.parseRelease(document("$notes\nAndroid-Version-Code: 155").toString())
+            assertEquals("", release.sha256)
+            assertEquals(notes, release.notes)
+        }
+    }
+
+    @Test fun rejectsWrongSidecarSizeEvenWithDigest() {
+        val assets = JSONArray().put(asset(UPDATE_APK, 3, "sha256:${"a".repeat(64)}"))
+            .put(asset(UPDATE_CHECKSUM, CHECKSUM_BYTES - 1))
+        assertThrows(java.io.IOException::class.java) {
+            UpdateCheck.parseRelease(document().put("assets", assets).toString())
+        }
     }
 
     @Test fun rejectsInvalidReleaseMetadata() {
@@ -138,10 +148,10 @@ class UpdateCheckTest {
         }
     }
 
-    @Test fun checkOffersNotesHashReleaseWithoutChecksumFetch() = runBlocking {
+    @Test fun checkOffersDigestReleaseWithoutChecksumFetch() = runBlocking {
         val hash = "a".repeat(64)
         val body = "Reviewed notes\n\nSHA-256: $hash\nAndroid-Version-Code: 155"
-        val connection = Connection(200, document(body, sidecar = false).toString())
+        val connection = Connection(200, document(body, sidecar = false, digest = "sha256:$hash").toString())
         val result = UpdateCheck.check(154) { url ->
             assertEquals(UPDATE_LATEST_URL, url)
             connection
@@ -160,10 +170,10 @@ class UpdateCheckTest {
         assertEquals("$TEST_RELEASE_DOWNLOAD/$UPDATE_CHECKSUM", release.checksumUrl)
     }
 
-    @Test fun checkRejectsMalformedNotesHash() = runBlocking {
+    @Test fun checkRejectsMalformedDigest() = runBlocking {
         val hash = "a".repeat(64)
         val body = "Reviewed notes\n\nSHA-256: ${hash.uppercase()}\nAndroid-Version-Code: 155"
-        val connection = Connection(200, document(body).toString())
+        val connection = Connection(200, document(body, digest = "sha256:${hash.uppercase()}").toString())
         val result = UpdateCheck.check(154) { connection }
         assertTrue((result as UpdateCheckResult.Error).message.contains("malformed"))
     }

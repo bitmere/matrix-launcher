@@ -15,7 +15,7 @@ class UpdateFlowTest {
         "$TEST_RELEASE_DOWNLOAD/$UPDATE_CHECKSUM", "", "")
     private val apkHash = java.security.MessageDigest.getInstance("SHA-256")
         .digest("apk".toByteArray()).joinToString("") { "%02x".format(it) }
-    private val notesRelease = release.copy(sha256 = apkHash, checksumUrl = "")
+    private val digestRelease = release.copy(sha256 = apkHash, checksumUrl = "")
 
     private fun checksum(hash: String = apkHash) =
         Connection(bytes = "$hash  $UPDATE_APK\n".toByteArray())
@@ -34,8 +34,8 @@ class UpdateFlowTest {
         override fun getHeaderField(name: String?) = location
     }
 
-    @Test fun checksumReturnsNotesHashWithoutNetwork() {
-        val hash = ApkDownload.checksum(notesRelease, connect = { throw AssertionError("Unexpected checksum fetch") }) { }
+    @Test fun checksumReturnsDigestHashWithoutNetwork() {
+        val hash = ApkDownload.checksum(digestRelease, connect = { throw AssertionError("Unexpected checksum fetch") }) { }
         assertEquals(apkHash, hash)
     }
 
@@ -51,9 +51,9 @@ class UpdateFlowTest {
         assertTrue(result.exceptionOrNull() is UpdateVerificationException)
     }
 
-    @Test fun checksumRejectsInvalidNotesHashWithoutNetwork() {
+    @Test fun checksumRejectsInvalidDigestHashWithoutNetwork() {
         val result = runCatching {
-            ApkDownload.checksum(notesRelease.copy(sha256 = apkHash.uppercase()),
+            ApkDownload.checksum(digestRelease.copy(sha256 = apkHash.uppercase()),
                 connect = { throw AssertionError("Unexpected checksum fetch") }) { }
         }
         assertTrue(result.exceptionOrNull() is UpdateVerificationException)
@@ -61,18 +61,18 @@ class UpdateFlowTest {
 
     @Test fun checksumRejectsMissingHashSourceWithoutNetwork() {
         val result = runCatching {
-            ApkDownload.checksum(notesRelease.copy(sha256 = ""),
+            ApkDownload.checksum(digestRelease.copy(sha256 = ""),
                 connect = { throw AssertionError("Unexpected checksum fetch") }) { }
         }
         assertTrue(result.exceptionOrNull() is IOException)
     }
 
-    @Test fun downloadsWithNotesHashAndNoSidecarFetch() = runBlocking {
-        val dir = Files.createTempDirectory("download-notes-hash").toFile()
+    @Test fun downloadsWithDigestHashAndNoSidecarFetch() = runBlocking {
+        val dir = Files.createTempDirectory("download-digest-hash").toFile()
         try {
             val connection = Connection()
-            val file = ApkDownload.download(dir, notesRelease, connect = { url ->
-                assertEquals(notesRelease.apkUrl, url)
+            val file = ApkDownload.download(dir, digestRelease, connect = { url ->
+                assertEquals(digestRelease.apkUrl, url)
                 connection
             }) { _, total -> assertEquals(3L, total ?: -1L) }
             assertEquals("apk", file.readText())

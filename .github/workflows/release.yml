@@ -191,12 +191,15 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RELEASE_WORK/Matrix-Launcher.apk"
       - name: Verify exact artifact, full signer and checksum
         run: python3 "$RELEASE_WORK/release_gate.py" verify
+      - name: Generate and verify checksum sidecar
+        run: cd "$RELEASE_WORK" && sha256sum Matrix-Launcher.apk > Matrix-Launcher.apk.sha256 && sha256sum -c Matrix-Launcher.apk.sha256
       - name: Retain exact verified optimized bytes
         uses: actions/upload-artifact@v4
         with:
           name: matrix-launcher-release-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/matrix-release/Matrix-Launcher.apk
+            ${{ runner.temp }}/matrix-release/Matrix-Launcher.apk.sha256
           if-no-files-found: error
           retention-days: 7
       - name: Recheck remote approved tag and main before publication
