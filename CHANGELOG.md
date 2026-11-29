@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.19 — stable
+
+- Header frost now clipped to its own surface: the floating header's blur no longer paints over the Home rows below it, fixing Home content hidden under the blur on an API 31 cold start.
+- Local backups are findable and survivable: new "Copy latest backup to Downloads" (picker-free, survives uninstall), newest-first listing across both backup locations, failure reasons shown on save, and an uninstall warning on the save action.
+- Updater settle path hardened: the install session is saved when opened, settled before abandoning, and result handling stays off the broadcast thread.
+- Theme import now applies the imported state directly.
+
 ## 2.7.18 — stable
 
 - API 31/32 live blur: FULL live blur now enables on Android 12/12L — GPU qualification no longer needs the API 33 fence; on 31/32 the probe waits on the image planes instead, on a dedicated thread.
