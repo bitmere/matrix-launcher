@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.7.23 — stable
+
+- Fixed the toolbar lens stalling on Android 13 and newer: the readback now polls the graphics fence with zero-duration waits against its deadline, so a fence that never signals can no longer strand the lens for hours. The TV (Android 12, CPU lens) was never affected.
+- Home text backings are now feathered strips sized to the text — clock, headings, poster captions — instead of flat square slabs over the whole row.
+- The CPU lens now engages on Android 12/12L, so the toolbar lens actually paints on the TCL.
+- Favorites dock tint is stronger over bright wallpaper, toolbar labels stay visible in every focus state, and progress bars are thicker with a visible minimum mark.
+- AI Discovery summaries are capped at one-third of the results height; the full summary opens in a dialog capped at 85% of the screen or 720 dp, and pressing Down at the end of it closes the dialog and returns focus to Read.
+- Media-type badges outside Home now use the opaque pill, so they stay readable over bright posters.
+
 ## 2.7.22 — stable
 
 - Home toolbar now refracts the held wallpaper instead of sitting on flat frost or solid chrome: Android 12/12L uses a CPU lens, Android 13 and newer uses an AGSL lens, with contrast re-solved on the warped pixels so toolbar text stays readable on any wallpaper.
