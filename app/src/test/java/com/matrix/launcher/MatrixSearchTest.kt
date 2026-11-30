@@ -1,20 +1,17 @@
 package com.matrix.launcher
 
 import android.content.SharedPreferences
-import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class MatrixSearchTest {
     @Test fun compactSearchHeadingReservesAThirdOfTheResultsHeightForTheGrid() {
-        // The re-audit's example: 63 dp left after the rail. The compact heading
-        // (one-line label + 32 dp Read action + 4 dp padding each end = 40 dp)
-        // fits under the 42 dp cap and the grid keeps a reachable 21 dp.
-        assertEquals(42.dp, compactSearchHeadingCap(63.dp))
-        assertEquals(21.dp, 63.dp - compactSearchHeadingCap(63.dp))
-        assertEquals(90.dp, compactSearchHeadingCap(135.dp))
-        assertEquals(45.dp, 135.dp - compactSearchHeadingCap(135.dp))
+        assertEquals(42, compactSearchHeadingCap(63))
+        assertEquals(21, 63 - compactSearchHeadingCap(63))
+        assertEquals(90, compactSearchHeadingCap(135))
+        assertEquals(45, 135 - compactSearchHeadingCap(135))
+        assertEquals(14, 40 - compactSearchHeadingCap(40))
     }
 
     /** Read-only SharedPreferences returning zero-values by return type,

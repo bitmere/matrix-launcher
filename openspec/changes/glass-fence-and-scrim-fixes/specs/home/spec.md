@@ -97,3 +97,4 @@ A provider's summary SHALL occupy a bounded share of the remaining results heigh
 
 - **WHEN** the bounded share cannot fit the title and two body lines
 - **THEN** the heading SHALL show a compact Read action instead of the inline summary, the grid SHALL keep at least a third of the remaining results height, opening Read SHALL show the full summary in a dialog, and closing the dialog SHALL return focus to the Read action.
+- **AND** pressing D-pad Down at the end of the dialog summary SHALL close the dialog and return focus to the Read action.

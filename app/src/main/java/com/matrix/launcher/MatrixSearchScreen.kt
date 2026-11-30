@@ -56,7 +56,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -714,7 +713,7 @@ private val summaryMarkerGap = 8.dp
  * At the re-audit's 63 dp example the cap is 42 dp, leaving a 21 dp grid sliver
  * that focus can enter and scroll.
  */
-internal fun compactSearchHeadingCap(availableHeight: Dp): Dp = availableHeight - availableHeight / 3
+internal fun compactSearchHeadingCap(availableHeightPx: Int): Int = (availableHeightPx * 2L / 3).toInt()
 
 @Composable
 private fun MatrixSearchResultsHeading(label: String, summary: String) {
@@ -723,7 +722,7 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
         val typography = MaterialTheme.typography
         val cap = maxHeight / 3
         // Captured here: the nested Column scope cannot read BoxWithConstraintsScope.maxHeight.
-        val headingCap = compactSearchHeadingCap(maxHeight)
+        val headingCap = with(LocalDensity.current) { compactSearchHeadingCap(constraints.maxHeight).toDp() }
         val compact = if (summary.isBlank()) false else {
             val textMeasurer = rememberTextMeasurer()
             val layoutDirection = LocalLayoutDirection.current
@@ -778,9 +777,10 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
                 restoreFocus = true
             }
             Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                    val panelHeight = minOf(maxHeight * 0.85f, 720.dp)
                     MatrixAiResultSummary(title, summary,
-                        Modifier.widthIn(max = 720.dp).fillMaxHeight(.85f).heightIn(max = 720.dp), onClose = close)
+                        Modifier.widthIn(max = 720.dp).height(panelHeight), onClose = close)
                 }
             }
         }
@@ -838,7 +838,14 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
                 .onPreviewKeyEvent { event ->
                     val direction = when (event.key) {
                         Key.DirectionUp -> if (scroll.canScrollBackward) -1 else return@onPreviewKeyEvent false
-                        Key.DirectionDown -> if (scroll.canScrollForward) 1 else return@onPreviewKeyEvent false
+                        Key.DirectionDown -> when {
+                            scroll.canScrollForward -> 1
+                            onClose != null && event.type == KeyEventType.KeyDown -> {
+                                onClose()
+                                return@onPreviewKeyEvent true
+                            }
+                            else -> return@onPreviewKeyEvent false
+                        }
                         else -> return@onPreviewKeyEvent false
                     }
                     if (event.type == KeyEventType.KeyDown) scope.launch {
