@@ -84,25 +84,46 @@ class GlassPolicyTest {
         val white = HomeGlassPolicy.white
         val black = HomeGlassPolicy.black
         val gray = 0xff888888.toInt()
-        val large = HomeGlassPolicy.TextSample(gray, GlassContrast.largeTextAndBoundary, .9f)
-        val small = HomeGlassPolicy.TextSample(black, GlassContrast.text, .9f)
+        val large = HomeGlassPolicy.TextSample(gray, GlassContrast.largeTextAndBoundary)
+        val small = HomeGlassPolicy.TextSample(black, GlassContrast.text)
         assertEquals(HomeGlassPolicy.TextTone(white), HomeGlassPolicy.text(listOf(large, small), white))
         assertEquals(black, HomeGlassPolicy.text(listOf(large.copy(target = GlassContrast.text)), white).foreground)
     }
 
-    @Test fun broadTextFeatherSolvesMixedSamplesAtTheirActualOpacity() {
+    @Test fun textBandFeatherKeepsAFullStrengthPlateauWithTransparentEdges() {
         val white = HomeGlassPolicy.white
         val black = HomeGlassPolicy.black
-        val feather = HomeTextFeather(100f, 80f, 80f, 40f)
-        assertEquals(1f, feather.weight(100f, 80f), .001f)
-        assertEquals(.64f, feather.weight(140f, 100f), .001f)
-        assertEquals(0f, feather.weight(100f, 120f), .001f)
-        val samples = listOf(black, white).map { HomeGlassPolicy.TextSample(it, GlassContrast.text, feather.weight(140f, 100f)) }
+        val text = HomeCrop(40f, 50f, 140f, 100f)
+        val feather = HomeTextFeather.textBand(text, 1f)
+        // 12 dp horizontal and 3 dp vertical fades around the text at unit density.
+        assertEquals(HomeCrop(28f, 47f, 152f, 103f), feather.bounds)
+        val horizontal = feather.horizontalStops()
+        assertEquals(0f, horizontal[0], .001f)
+        assertEquals(12f / 124f, horizontal[1], .001f)
+        assertEquals(1f - 12f / 124f, horizontal[2], .001f)
+        assertEquals(1f, horizontal[3], .001f)
+        val vertical = feather.verticalStops()
+        assertEquals(0f, vertical[0], .001f)
+        assertEquals(3f / 56f, vertical[1], .001f)
+        assertEquals(1f - 3f / 56f, vertical[2], .001f)
+        assertEquals(1f, vertical[3], .001f)
+        val samples = listOf(
+            HomeGlassPolicy.TextSample(black, GlassContrast.text),
+            HomeGlassPolicy.TextSample(white, GlassContrast.text),
+        )
         val tone = HomeGlassPolicy.text(samples, white)
         assertTrue(tone.opacity > 0.0)
-        assertTrue(samples.all {
-            GlassContrast.ratio(tone.foreground, GlassContrast.over(tone.backdrop, tone.opacity * it.weight, it.pixel)) >= it.target
-        })
+        assertTrue(HomeGlassPolicy.textPasses(samples, tone))
+        // Independent of textPasses (the predicate the solver itself uses to choose
+        // the tone): recompute the painted composite at the tone's own opacity for
+        // both ends of each sample's luminance interval and check the ratio directly.
+        for (sample in samples) {
+            for (pixel in listOf(sample.pixel, sample.brightest)) {
+                val composite = GlassContrast.over(tone.backdrop, tone.opacity, pixel)
+                assertTrue("foreground=${tone.foreground} composite=$composite target=${sample.target}",
+                    GlassContrast.ratio(tone.foreground, composite) >= sample.target)
+            }
+        }
     }
 
     @Test fun chromeStripeMissedByCoarseSamplingUsesTheRenderedFrostBounds() {
@@ -169,14 +190,13 @@ class GlassPolicyTest {
             for (x in line.indices) line[x] = if (x == 2 || (x >= 32 && x != 34)) white else black
         }
         val map = HomeWallpaperMap(width, height, dim, bounds, bounds)
-        val feather = HomeTextFeather(32f, 8f, 64f, 32f)
         val stripe = HomeCrop(1f, 8f, 4f, 10f)
         val gap = HomeCrop(33f, 8f, 36f, 10f)
         val dimmedWhite = GlassContrast.over(black, dim.alphaAt(.5f), white)
 
         assertTrue(GlassContrast.ratio(white, dimmedWhite) < GlassContrast.text)
         for ((crop, preferred) in listOf(stripe to white, gap to black)) {
-            val samples = map.textSamples(crop, GlassContrast.text, feather)
+            val samples = map.textSamples(crop, GlassContrast.text)
             assertEquals(black, samples.single().pixel)
             assertTrue(GlassContrast.luminance(samples.single().brightest) >= GlassContrast.luminance(dimmedWhite))
             val tone = HomeGlassPolicy.text(samples, preferred, fixedForeground = true)
@@ -189,7 +209,6 @@ class GlassPolicyTest {
         val black = HomeGlassPolicy.black
         val white = HomeGlassPolicy.white
         val dim = GlassDim()
-        val feather = HomeTextFeather(8f, 8f, 16f, 16f)
         for (stripe in 7..8) {
             val bounds = HomeWallpaperBounds.collect(16, 16, 2, 2) { _, line ->
                 line.fill(black)
@@ -197,32 +216,30 @@ class GlassPolicyTest {
             }
             val map = HomeWallpaperMap(16, 16, dim, bounds, bounds)
             val adjacentCell = if (stripe == 7) HomeCrop(8f, 8f, 8.5f, 9f) else HomeCrop(7.5f, 8f, 8f, 9f)
-            val samples = map.textSamples(adjacentCell, GlassContrast.text, feather)
+            val samples = map.textSamples(adjacentCell, GlassContrast.text)
             assertEquals(GlassContrast.over(black, dim.alphaAt(.5f) - 1.0 / 255, white), samples.single().brightest)
             assertFalse(HomeGlassPolicy.textPasses(samples, HomeGlassPolicy.TextTone(white)))
         }
     }
 
-    @Test fun wallpaperTextUsesTheWeakestDimAndFeatherWeightAcrossTheWholeCrop() {
+    @Test fun wallpaperTextUsesTheWeakestDimAcrossTheWholeCrop() {
         val white = HomeGlassPolicy.white
         val black = HomeGlassPolicy.black
         val dim = GlassDim()
         val bounds = HomeWallpaperBounds.collect(10, 10, 1, 1) { _, line -> line.fill(white) }
         val map = HomeWallpaperMap(10, 10, dim, bounds, bounds)
-        val feather = HomeTextFeather(2f, 8f, 10f, 10f)
         val crop = HomeCrop(2f, 3f, 9f, 8f)
-        val sample = map.textSamples(crop, GlassContrast.text, feather).single()
+        val sample = map.textSamples(crop, GlassContrast.text).single()
 
-        assertEquals(feather.weight(9f, 3f), sample.weight, .001f)
         assertEquals(GlassContrast.over(black, dim.alphaAt(.5f) - 1.0 / 255, white), sample.brightest)
-        assertTrue(map.textSamples(crop.copy(top = -1f), GlassContrast.text, feather).isEmpty())
+        assertTrue(map.textSamples(crop.copy(top = -1f), GlassContrast.text).isEmpty())
     }
 
-    @Test fun emptyAndUnsolvableCropsCannotCertifyAFeather() {
+    @Test fun emptyAndUnsolvableCropsCannotCertifyABacking() {
         val white = HomeGlassPolicy.white
         val black = HomeGlassPolicy.black
         val empty = emptyList<HomeGlassPolicy.TextSample>()
-        val impossible = listOf(HomeGlassPolicy.TextSample(black, GlassContrast.text, 0f, white))
+        val impossible = listOf(HomeGlassPolicy.TextSample(black, 100.0, white))
         for (samples in listOf(empty, impossible)) {
             val tone = HomeGlassPolicy.text(samples, white)
             assertFalse(HomeGlassPolicy.textPasses(samples, tone))
@@ -231,29 +248,27 @@ class GlassPolicyTest {
     }
 
     @Test fun newlyComposedTextUsesAQualifiedFirstFrameBeforeLayoutOrSampling() {
-        val fallback = HomeTextTreatment(HomeGlassPolicy.textFallback(HomeGlassPolicy.white, HomeGlassPolicy.black, GlassContrast.text))
+        val fallback = HomeGlassPolicy.textFallback(HomeGlassPolicy.white, HomeGlassPolicy.black, GlassContrast.text)
         val crop = HomeCrop(32f, 100f, 72f, 140f)
-        for (layout in listOf(null, HomeTextLayout(crop, listOf(crop)))) {
-            val firstFrame = homeTextTreatment(layout, null, fallback)
-            assertNull(firstFrame.feather)
-            assertPassingUnknownBackdrop(firstFrame.tone)
+        for (layout in listOf(null, HomeTextLayout(listOf(crop)))) {
+            assertPassingUnknownBackdrop(homeTextTone(layout, null, fallback))
         }
     }
 
     @Test fun scrollingAndNewlyExposedPositionsUseTheSamePassingFallback() {
         val white = HomeGlassPolicy.white
-        val fallback = HomeTextTreatment(HomeGlassPolicy.textFallback(white, HomeGlassPolicy.black, GlassContrast.text))
+        val fallback = HomeGlassPolicy.textFallback(white, HomeGlassPolicy.black, GlassContrast.text)
         val oldCrop = HomeCrop(32f, 100f, 72f, 140f)
         val newCrop = HomeCrop(32f, 200f, 72f, 240f)
-        val before = HomeTextLayout(oldCrop, listOf(oldCrop))
-        val after = HomeTextLayout(newCrop, listOf(newCrop))
-        val solved = HomeTextSolution(before, HomeTextTreatment(HomeGlassPolicy.TextTone(white)))
+        val before = HomeTextLayout(listOf(oldCrop))
+        val after = HomeTextLayout(listOf(newCrop))
+        val solved = HomeTextSolution(before, HomeGlassPolicy.TextTone(white))
 
-        assertEquals(solved.treatment, homeTextTreatment(before, solved, fallback))
+        assertEquals(solved.tone, homeTextTone(before, solved, fallback))
         for (layout in listOf(null, after)) {
-            val frame = homeTextTreatment(layout, solved, fallback)
-            assertEquals(solved.treatment.tone.foreground, frame.tone.foreground)
-            assertPassingUnknownBackdrop(frame.tone)
+            val frame = homeTextTone(layout, solved, fallback)
+            assertEquals(solved.tone.foreground, frame.foreground)
+            assertPassingUnknownBackdrop(frame)
         }
     }
 

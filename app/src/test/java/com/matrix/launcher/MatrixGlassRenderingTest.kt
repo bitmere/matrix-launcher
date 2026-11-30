@@ -55,7 +55,13 @@ class MatrixGlassRenderingTest {
             val full = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = sdk, measuredGpu = true)
             val fallback = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = sdk, measuredGpu = false)
             assertPixels(full.material, populated = true, frostReady = true, warpReady = true, sdkInt = sdk, expectedPath = expected)
+            // The bounded CPU lens needs only held frost, so on API 31/32 it still
+            // engages after the FULL -> STATIC fallback; AGSL on 33+ still needs FULL.
+            val fallbackExpected = if (sdk >= 33) HeaderTreatment.FROST else expected
             assertPixels(fallback.material, populated = true, frostReady = true, warpReady = true, sdkInt = sdk,
+                expectedPath = fallbackExpected)
+            // Without a warp the fallback still clips verified frost.
+            assertPixels(fallback.material, populated = true, frostReady = true, warpReady = false, sdkInt = sdk,
                 expectedPath = HeaderTreatment.FROST)
         }
     }
@@ -81,11 +87,13 @@ class MatrixGlassRenderingTest {
         assertMeasuredFrame(outside.crop, warp = null, expected = HeaderTreatment.SOLID)
     }
 
-    @Test fun fenceAcquisitionFailureLeavesVerifiedFrostVisible() {
+    @Test fun fenceAcquisitionFailureLeavesVerifiedFrostVisible() = kotlinx.coroutines.runBlocking {
         val geometry = requireNotNull(ToolbarWarpGeometry.create(request))
         val warp = geometry.request.backend.takeIf {
-            toolbarFenceReady<AutoCloseable>({ throw IOException("Could not acquire fence") },
-                { error("There is no fence to inspect") }, { error("There is no fence to wait for") })
+            readbackFenceReady<AutoCloseable>(ReadbackDeadline(toolbarReadbackNanos) { 0L },
+                { throw IOException("Could not acquire fence") }, { error("There is no fence to inspect") }) { _, _ ->
+                error("There is no fence to wait for")
+            }
         }
         assertNull(warp)
         assertMeasuredFrame(request.crop, warp, expected = HeaderTreatment.FROST)

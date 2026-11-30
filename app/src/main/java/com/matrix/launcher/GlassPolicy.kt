@@ -1,6 +1,5 @@
 package com.matrix.launcher
 
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -112,6 +111,8 @@ internal object HomeGlassPolicy {
     const val white = -1
     const val glyphAlpha = .96f
     const val tintAlpha = .08
+    const val toolbarTintAlpha = .18
+    const val dockTintAlpha = .30f
     const val rimAlpha = .18f
     data class ChromeTone(val foreground: Int, val focusedGlyph: Int, val fill: Int, val fillAlpha: Double, val rim: Int)
 
@@ -153,7 +154,7 @@ internal object HomeGlassPolicy {
     }
 
     fun chrome(samples: List<HomeWallpaperRange>, preferred: Int, tint: Int, fallback: Int,
-               rimSamples: List<HomeWallpaperRange> = samples): ChromeTone {
+               rimSamples: List<HomeWallpaperRange> = samples, tintStrength: Double = tintAlpha): ChromeTone {
         val candidates = intArrayOf(GlassContrast.onBase(preferred, fallback), white, black)
         if (samples.isEmpty()) {
             val foreground = candidates.firstOrNull { controlsPass(it, fallback, fallback) }
@@ -164,8 +165,8 @@ internal object HomeGlassPolicy {
             return ChromeTone(neutral, solid, solid, 1.0, neutral)
         }
         fun fill(base: Int, opacity: Double): Pair<Int, Double> {
-            val alpha = tintAlpha + opacity * (1 - tintAlpha)
-            val rgb = GlassContrast.over(tint, tintAlpha / alpha, base)
+            val alpha = tintStrength + opacity * (1 - tintStrength)
+            val rgb = GlassContrast.over(tint, tintStrength / alpha, base)
             return rgb to (alpha * 255).roundToInt() / 255.0
         }
         fun passes(foreground: Int, base: Int, opacity: Double): Boolean {
@@ -202,7 +203,7 @@ internal object HomeGlassPolicy {
         return if (darkening <= lightening) tone(white, black, darkening) else tone(black, white, lightening)
     }
 
-    data class TextSample(val pixel: Int, val target: Double, val weight: Float, val brightest: Int = pixel)
+    data class TextSample(val pixel: Int, val target: Double, val brightest: Int = pixel)
     data class TextTone(val foreground: Int, val backdrop: Int = black, val opacity: Double = 0.0)
 
     fun textFallback(preferred: Int, homeBase: Int, target: Double): TextTone {
@@ -211,7 +212,7 @@ internal object HomeGlassPolicy {
         }
         val base = GlassContrast.contrastingBase(foreground)
         val tone = TextTone(foreground, base, 1.0)
-        val unknown = listOf(TextSample(black, target, 1f, white))
+        val unknown = listOf(TextSample(black, target, white))
         if (!textPasses(unknown, tone)) {
             return if (GlassContrast.ratio(foreground, base) >= target) tone
                 else TextTone(GlassContrast.contrastingBase(base), base, 1.0)
@@ -242,9 +243,9 @@ internal object HomeGlassPolicy {
     fun textPasses(samples: List<TextSample>, tone: TextTone): Boolean {
         if (samples.isEmpty() || tone.foreground ushr 24 != 255) return false
         val foreground = GlassContrast.luminance(tone.foreground)
+        // Reserve two alpha steps for quantization of the shader and final composite.
+        val alpha = (tone.opacity - 2.0 / 255).coerceAtLeast(0.0)
         return samples.all { sample ->
-            // Both shader axes and the final composite are quantized independently.
-            val alpha = (tone.opacity * sample.weight - 2.0 / 255).coerceAtLeast(0.0)
             val dark = GlassContrast.over(tone.backdrop, alpha, sample.pixel)
             val light = GlassContrast.over(tone.backdrop, alpha, sample.brightest)
             // The luminance interval must pass on the same side of the foreground.
@@ -257,28 +258,28 @@ internal object HomeGlassPolicy {
     }
 }
 
-/** Both axes fade from a single peak. The same stops are used for sampling and drawing. */
-internal data class HomeTextFeather(val x: Float, val y: Float, val radiusX: Float, val radiusY: Float) {
-    fun weight(px: Float, py: Float): Float {
-        fun axis(distance: Float) = if (distance <= .5f) 1f - .4f * distance
-            else (1.6f * (1f - distance)).coerceAtLeast(0f)
-        return axis(abs(px - x) / radiusX) * axis(abs(py - y) / radiusY)
-    }
+/** A full-strength text region with a transparent edge on each axis. */
+internal class HomeTextFeather private constructor(val bounds: HomeCrop, private val x: Float, private val y: Float) {
+    private fun stops(edge: Float) = floatArrayOf(0f, edge, 1f - edge, 1f)
 
-    fun minimumWeight(crop: HomeCrop): Float = weight(
-        if (abs(crop.left - x) >= abs(crop.right - x)) crop.left else crop.right,
-        if (abs(crop.top - y) >= abs(crop.bottom - y)) crop.top else crop.bottom,
-    )
+    fun horizontalStops() = stops(x / bounds.width)
+    fun verticalStops() = stops(y / bounds.height)
+
+    companion object {
+        fun textBand(text: HomeCrop, density: Float) = around(text, 12 * density, 3 * density)
+        fun captionBand(band: HomeCrop, density: Float) = inside(band, 6 * density, 4 * density)
+
+        private fun around(text: HomeCrop, x: Float, y: Float) =
+            HomeTextFeather(HomeCrop(text.left - x, text.top - y, text.right + x, text.bottom + y), x, y)
+
+        private fun inside(band: HomeCrop, x: Float, y: Float) =
+            HomeTextFeather(band, x.coerceAtMost(band.width / 4), y.coerceAtMost(band.height / 4))
+    }
 }
 
-internal data class HomeTextLayout(val origin: HomeCrop, val bands: List<HomeCrop>)
+internal data class HomeTextLayout(val bands: List<HomeCrop>)
 
-internal data class HomeTextTreatment(
-    val tone: HomeGlassPolicy.TextTone,
-    val feather: HomeTextFeather? = null,
-)
+internal data class HomeTextSolution(val layout: HomeTextLayout, val tone: HomeGlassPolicy.TextTone)
 
-internal data class HomeTextSolution(val layout: HomeTextLayout, val treatment: HomeTextTreatment)
-
-internal fun homeTextTreatment(layout: HomeTextLayout?, solution: HomeTextSolution?, fallback: HomeTextTreatment) =
-    solution?.takeIf { it.layout == layout }?.treatment ?: fallback
+internal fun homeTextTone(layout: HomeTextLayout?, solution: HomeTextSolution?, fallback: HomeGlassPolicy.TextTone) =
+    solution?.takeIf { it.layout == layout }?.tone ?: fallback

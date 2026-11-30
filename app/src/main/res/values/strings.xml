@@ -9,6 +9,8 @@
     <string name="search_progress_ai_discovery">AI discovery</string>
     <string name="search_progress_searching">Searching</string>
     <string name="search_ai_summary_title">AI discovery summary</string>
+    <string name="search_ai_summary_read">Read AI summary</string>
+    <string name="search_ai_summary_close">Close</string>
     <string name="search_catalog_unavailable">Catalog unavailable — check connection</string>
 
     <!-- P1: home settings strings (English only) -->

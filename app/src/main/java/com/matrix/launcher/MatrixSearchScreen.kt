@@ -15,13 +15,16 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -29,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -38,10 +42,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
@@ -543,55 +560,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         }
                     }
                     if (results.isNotEmpty()) {
-                        val aiSummary = repository.search.lastAiSummary
-                        if (provider == MatrixSearchProvider.AI && aiSummary.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(MatrixLayout.panelCorner))
-                                    .border(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                        shape = RoundedCornerShape(MatrixLayout.panelCorner)
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.search_ai_summary_title),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Text(
-                                        text = aiSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-                                    )
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${results.size} titles found · $providerLabel",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
+                        val summary = if (provider == MatrixSearchProvider.AI) repository.search.lastAiSummary else ""
+                        MatrixSearchResultsHeading("${results.size} titles found · $providerLabel", summary)
                         AnimatedVisibility(
                             visible = true,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -728,6 +698,171 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     }
     LaunchedEffect(provider == null) { if (provider != null) { withFrameNanos { }; field.requestFocus() } }
 }
+private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+private val summaryCompactPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+private val summaryInnerPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+private val summaryGap = 4.dp
+private val summaryMarkerSize = 7.dp
+private val summaryMarkerGap = 8.dp
+
+/**
+ * Compact search heading budget: the heading row (label + Read action) may take
+ * at most two thirds of the remaining results height, reserving at least a third
+ * for the media grid. A full-height Read control in a short viewport otherwise
+ * consumes the grid's whole height and D-pad can never reach the results.
+ * At the re-audit's 63 dp example the cap is 42 dp, leaving a 21 dp grid sliver
+ * that focus can enter and scroll.
+ */
+internal fun compactSearchHeadingCap(availableHeightPx: Int): Int = (availableHeightPx * 2L / 3).toInt()
+
+@Composable
+private fun MatrixSearchResultsHeading(label: String, summary: String) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val title = stringResource(R.string.search_ai_summary_title)
+        val typography = MaterialTheme.typography
+        val cap = maxHeight / 3
+        // Captured here: the nested Column scope cannot read BoxWithConstraintsScope.maxHeight.
+        val headingCap = with(LocalDensity.current) { compactSearchHeadingCap(constraints.maxHeight).toDp() }
+        val compact = if (summary.isBlank()) false else {
+            val textMeasurer = rememberTextMeasurer()
+            val layoutDirection = LocalLayoutDirection.current
+            with(LocalDensity.current) {
+                val textWidth = (maxWidth.roundToPx() - 2 * (summaryOuterPadding.calculateLeftPadding(layoutDirection).roundToPx() +
+                    summaryInnerPadding.calculateLeftPadding(layoutDirection).roundToPx()) -
+                    summaryMarkerSize.roundToPx() - summaryMarkerGap.roundToPx()).coerceAtLeast(0)
+                val titleHeight = textMeasurer.measure(title, typography.labelMedium,
+                    constraints = Constraints(maxWidth = textWidth)).size.height
+                val panelChrome = 2 * (summaryOuterPadding.calculateTopPadding().roundToPx() +
+                    summaryInnerPadding.calculateTopPadding().roundToPx()) + summaryGap.roundToPx()
+                // Use an action when the cap cannot leave room for two body lines.
+                cap.roundToPx() < panelChrome + maxOf(titleHeight, summaryMarkerSize.roundToPx()) +
+                    (typography.bodySmall.lineHeight.toDp() * 2).roundToPx()
+            }
+        }
+        var reading by remember(summary) { mutableStateOf(false) }
+        var restoreFocus by remember(summary) { mutableStateOf(false) }
+        val readButton = remember { FocusRequester() }
+        LaunchedEffect(compact, reading, restoreFocus) {
+            if (compact && !reading && restoreFocus) {
+                withFrameNanos { }
+                readButton.requestFocus()
+                restoreFocus = false
+            }
+        }
+        Column {
+            if (summary.isNotBlank() && !compact) {
+                MatrixAiResultSummary(title, summary, Modifier.heightIn(max = cap))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (compact) Modifier.heightIn(max = headingCap) else Modifier)
+                    .padding(if (compact) summaryCompactPadding else summaryOuterPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(label, Modifier.weight(1f), style = typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    maxLines = if (compact) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                if (compact) {
+                    MatrixButton(onClick = { reading = true }, modifier = Modifier.focusRequester(readButton),
+                        compact = true) {
+                        Text(stringResource(R.string.search_ai_summary_read), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (reading && compact) {
+            val close = {
+                reading = false
+                restoreFocus = true
+            }
+            Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                    val panelHeight = minOf(maxHeight * 0.85f, 720.dp)
+                    MatrixAiResultSummary(title, summary,
+                        Modifier.widthIn(max = 720.dp).height(panelHeight), onClose = close)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun searchCardTone(): HomeGlassPolicy.SolidTone {
+    val colors = MaterialTheme.colorScheme
+    return remember(colors.onSurface, colors.surfaceVariant, colors.background) {
+        HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surfaceVariant.toArgb(), colors.background.toArgb())
+    }
+}
+
+@Composable
+private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modifier, onClose: (() -> Unit)? = null) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val body = remember { FocusRequester() }
+    val closeButton = remember { FocusRequester() }
+    val expanded = onClose != null
+    LaunchedEffect(expanded) { if (expanded) body.requestFocus() }
+    var focused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(MatrixLayout.panelCorner)
+    val tone = searchCardTone()
+    val foreground = Color(tone.foreground)
+    val accent = GlassContrast.onBase(colors.primary.toArgb(), tone.fill)
+    val headingColor = if (GlassContrast.ratio(accent, tone.fill) >= GlassContrast.text) Color(accent) else foreground
+    Column(
+        modifier.fillMaxWidth()
+            .padding(summaryOuterPadding)
+            .background(Color(tone.fill), shape)
+            .border(1.dp, foreground.copy(alpha = if (focused) 1f else .12f), shape)
+            .padding(summaryInnerPadding),
+        verticalArrangement = Arrangement.spacedBy(summaryGap),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(summaryMarkerGap)) {
+            Box(Modifier.size(summaryMarkerSize).background(headingColor, CircleShape))
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = headingColor)
+            if (onClose != null) {
+                MaterialTheme(colorScheme = colors.copy(onSurface = foreground, primary = foreground, onPrimary = Color(tone.fill))) {
+                    MatrixButton(onClick = onClose, modifier = Modifier.focusRequester(closeButton)
+                        .focusProperties { down = body }) {
+                        Text(stringResource(R.string.search_ai_summary_close))
+                    }
+                }
+            }
+        }
+        Text(
+            summary,
+            modifier = (if (expanded) Modifier.weight(1f) else Modifier).fillMaxWidth()
+                .focusRequester(body)
+                .focusProperties { if (expanded) up = closeButton }
+                .onPreviewKeyEvent { event ->
+                    val direction = when (event.key) {
+                        Key.DirectionUp -> if (scroll.canScrollBackward) -1 else return@onPreviewKeyEvent false
+                        Key.DirectionDown -> when {
+                            scroll.canScrollForward -> 1
+                            onClose != null && event.type == KeyEventType.KeyDown -> {
+                                onClose()
+                                return@onPreviewKeyEvent true
+                            }
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) scope.launch {
+                        val step = (scroll.viewportSize / 2).coerceAtLeast(1)
+                        scroll.scrollTo((scroll.value + direction * step).coerceIn(0, scroll.maxValue))
+                    }
+                    true
+                }
+                .onFocusChanged { focused = it.isFocused }
+                .focusable(enabled = expanded || (scroll.viewportSize > 0 && scroll.maxValue > 0))
+                .verticalScroll(scroll),
+            style = MaterialTheme.typography.bodySmall,
+            color = foreground,
+        )
+    }
+}
+
 @Composable
 private fun MatrixSearchProgress(
     progress: String,
@@ -742,6 +877,8 @@ private fun MatrixSearchProgress(
     }
 
     val colors = MaterialTheme.colorScheme
+    val tone = searchCardTone()
+    val foreground = Color(tone.foreground)
     // Theme radius token (default 24dp), not the pill-shaped control shape:
     // MatrixControlStyle.shape is RoundedCornerShape(50) for buttons.
     val shape = RoundedCornerShape(MatrixLayout.panelCorner)
@@ -753,8 +890,8 @@ private fun MatrixSearchProgress(
             modifier = Modifier
                 .widthIn(max = 840.dp)
                 .fillMaxWidth(0.85f)
-                .background(colors.surfaceVariant, shape)
-                .border(1.dp, colors.onSurface.copy(alpha = 0.12f), shape)
+                .background(Color(tone.fill), shape)
+                .border(1.dp, foreground.copy(alpha = 0.12f), shape)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -773,14 +910,14 @@ private fun MatrixSearchProgress(
                             if (isAi) R.string.search_progress_ai_discovery else R.string.search_progress_searching
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurface
+                        color = foreground
                     )
                 }
                 if (isAi) {
                     Text(
                         text = "$aiModel · $aiProviderLabel",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurface.copy(alpha = 0.6f)
+                        color = foreground
                     )
                 }
             }
@@ -797,15 +934,18 @@ private fun MatrixSearchProgress(
                 Text(
                     text = msg,
                     style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface
+                    color = foreground
                 )
             }
 
             if (steps.size > 1) {
+                val historyFill = GlassContrast.over(tone.foreground, 0.06, tone.fill)
+                val history = HomeGlassPolicy.badge(tone.foreground, historyFill, tone.fill)
+                val latest = HomeGlassPolicy.badge(colors.primary.toArgb(), historyFill, tone.fill)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.onSurface.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                        .background(Color(history.fill), RoundedCornerShape(10.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -819,12 +959,12 @@ private fun MatrixSearchProgress(
                             Text(
                                 text = if (isLatest) "▶" else "✓",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isLatest) colors.primary else colors.onSurfaceVariant
+                                color = Color(if (isLatest) latest.foreground else history.foreground)
                             )
                             Text(
                                 text = step,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isLatest) colors.onSurface else colors.onSurface.copy(alpha = 0.65f),
+                                color = Color(history.foreground),
                                 maxLines = 1
                             )
                         }

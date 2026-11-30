@@ -14,9 +14,7 @@ import android.media.ImageReader
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import java.io.IOException
 import java.nio.ByteOrder
-import java.time.Duration
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -72,35 +70,45 @@ private suspend inline fun readAgslToolbarWarp(
             } finally {
                 node.endRecording()
             }
-            val deadline = System.nanoTime() + readbackWait.toNanos()
+            val deadline = ReadbackDeadline(toolbarReadbackNanos)
             val status = renderer.createRenderRequest().setWaitForPresent(false).syncAndDraw()
             coroutineContext.ensureActive()
-            if (status != HardwareRenderer.SYNC_OK || System.nanoTime() >= deadline) return
+            if (status != HardwareRenderer.SYNC_OK || !deadline.hasTime()) return
 
             var image = reader.acquireNextImage()
-            while (image == null && System.nanoTime() < deadline) {
+            while (image == null && deadline.hasTime()) {
                 delay(1)
+                if (!deadline.hasTime()) return
                 image = reader.acquireNextImage()
             }
             image?.use { output ->
-                if (output.width != width || output.height != height || output.format != PixelFormat.RGBA_8888 ||
-                    output.dataSpace != DataSpace.DATASPACE_SRGB || System.nanoTime() >= deadline) return
-                if (!toolbarFenceReady({ output.fence }, { it.isValid }) {
-                        it.await(Duration.ofNanos((deadline - System.nanoTime()).coerceAtLeast(0)))
+                if (!deadline.hasTime() || output.width != width || output.height != height ||
+                    output.format != PixelFormat.RGBA_8888 || output.dataSpace != DataSpace.DATASPACE_SRGB) return
+                if (!readbackFenceReady(deadline, { output.fence }, { it.isValid }) { fence, timeout ->
+                        fence.await(timeout)
                     }) return
                 coroutineContext.ensureActive()
-                val plane = output.planes.singleOrNull() ?: return
-                val buffer = plane.buffer.order(ByteOrder.BIG_ENDIAN)
-                val stride = plane.rowStride
-                if (plane.pixelStride != 4 || stride < width * 4 ||
-                    stride.toLong() * (height - 1) + width * 4 > buffer.limit()) return
-                keep(writeToolbarRaster(geometry) { y, row ->
-                    for (x in row.indices) {
-                        val rgba = buffer.getInt(y * stride + x * 4)
-                        check(rgba and 255 == 255)
-                        row[x] = Integer.rotateRight(rgba, 8)
-                    }
-                })
+                val bitmap = readbackRaster(deadline,
+                    mapPlane = {
+                        val plane = output.planes.singleOrNull() ?: return@readbackRaster null
+                        val buffer = plane.buffer.order(ByteOrder.BIG_ENDIAN)
+                        val stride = plane.rowStride
+                        if (plane.pixelStride != 4 || stride < width * 4 ||
+                            stride.toLong() * (height - 1) + width * 4 > buffer.limit()) return@readbackRaster null
+                        buffer to stride
+                    },
+                    copyRaster = { (buffer, stride) ->
+                        writeToolbarRaster(geometry) { y, row ->
+                            for (x in row.indices) {
+                                val rgba = buffer.getInt(y * stride + x * 4)
+                                check(rgba and 255 == 255)
+                                row[x] = Integer.rotateRight(rgba, 8)
+                            }
+                        }
+                    },
+                    recycle = Bitmap::recycle,
+                )
+                if (bitmap != null) keep(bitmap)
             }
         } finally {
             try {
@@ -112,16 +120,7 @@ private suspend inline fun readAgslToolbarWarp(
     }
 }
 
-/** AOSP API 33 and 34 return false from await on an empty fence. */
-internal inline fun <F : AutoCloseable> toolbarFenceReady(
-    acquire: () -> F, isValid: (F) -> Boolean, await: (F) -> Boolean,
-): Boolean = try {
-    acquire().use { fence -> !isValid(fence) || await(fence) }
-} catch (_: IOException) {
-    false
-}
-
-private val readbackWait = Duration.ofMillis(100)
+internal const val toolbarReadbackNanos = 100_000_000L
 
 // Pixel centers, rounded-box normal and rim profile match ToolbarWarpGeometry.
 private const val toolbarLensShader = """

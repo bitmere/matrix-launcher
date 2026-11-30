@@ -35,7 +35,9 @@ internal object MatrixLayout {
     val panelCorner: Dp get() = theme.radiusDp.dp
     /** Card corners keep the current 24:14 proportion to the radius token; default 14dp. */
     val cardCorner: Dp get() = (theme.radiusDp * 14f / 24f).dp
-    val playbackTrackHeight = 3.dp
+    val playbackTrackHeight = 4.dp
+    val posterCaptionHorizontalPadding = 8.dp
+    val posterCaptionVerticalPadding = 6.dp
     fun cardWidth(width: Dp, columns: Int, horizontalInset: Dp): Dp =
         ((width - horizontalInset * 2 - gap * (columns.coerceAtLeast(1) - 1)) / columns.coerceAtLeast(1)).coerceAtLeast(1.dp)
     fun portraitCeiling(columns: Int, windowWidth: Dp): Dp {

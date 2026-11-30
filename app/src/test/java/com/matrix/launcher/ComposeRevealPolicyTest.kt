@@ -38,6 +38,30 @@ class ComposeRevealPolicyTest {
             safeHeight = 380, titleHeight = 60, captionHeight = 118, minimumFrame = 32))
     }
 
+    @Test fun favoritesAnchorKeepsPlaybackOnlyWhenTheWholeFavoritesGroupFitsWithIt() {
+        assertEquals(null, HomePosterLayout.favoritesAnchor(200, 12, 0, 60))
+        assertEquals(null, HomePosterLayout.favoritesAnchor(151, 12, 140, 60))
+        assertEquals(1, HomePosterLayout.favoritesAnchor(152, 12, 140, 60))
+        assertEquals(1, HomePosterLayout.favoritesAnchor(211, 12, 140, 60))
+        assertEquals(0, HomePosterLayout.favoritesAnchor(212, 12, 140, 60))
+        assertEquals(0, HomePosterLayout.favoritesAnchor(152, 12, 140, 0))
+    }
+
+    @Test fun previewAdmitsTheMinimumFrameAndMeasuredCaptionAtTheSameBoundaryAsTheCard() {
+        val inset = 8
+        val scale = 1.015f
+        val measuredCaption = 52
+        val minimumFrame = 21
+        assertEquals(null, HomePosterLayout.previewHeight(90, inset, measuredCaption, minimumFrame, scale))
+        assertEquals(91, HomePosterLayout.previewHeight(91, inset, measuredCaption, minimumFrame, scale))
+        assertEquals(116, HomePosterLayout.previewHeight(116, inset, measuredCaption, minimumFrame, scale))
+        assertEquals(null, HomePosterLayout.previewHeight(116, inset, 80, minimumFrame, scale))
+        val safe = HomePosterLayout.safeHeight(116, inset, scale)
+        val aspect = 16f / 9f
+        val width = HomePosterLayout.artworkWidth(160, aspect, safe, measuredCaption, measuredCaption, minimumFrame)
+        assertTrue((width / aspect).roundToInt() + measuredCaption <= safe)
+    }
+
     @Test fun compactHomeFitsArtworkAndTheCompleteCaptionInsideBothRevealInsets() {
         val aspect = 2f / 3f
         val viewport = 300

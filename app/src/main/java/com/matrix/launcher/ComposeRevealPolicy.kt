@@ -20,6 +20,19 @@ internal object ComposeRevealPolicy {
 
 /** A Home card gets the safe list height, then measures its actual text before sizing its artwork. */
 internal object HomePosterLayout {
+    fun favoritesAnchor(viewport: Int, topInset: Int, favoritesHeight: Int, playbackHeight: Int): Int? {
+        val favoritesExtent = topInset + favoritesHeight
+        if (favoritesHeight <= 0 || favoritesExtent > viewport) return null
+        return if (favoritesExtent + playbackHeight <= viewport) 0 else 1
+    }
+
+    fun safeHeight(viewport: Int, rowInset: Int, focusScale: Float): Int =
+        ((viewport - 2 * rowInset) / focusScale).toInt()
+
+    fun previewHeight(
+        available: Int, rowInset: Int, captionHeight: Int, minimumFrame: Int, focusScale: Float,
+    ): Int? = available.takeIf { safeHeight(it, rowInset, focusScale) - captionHeight >= minimumFrame }
+
     fun artworkWidth(
         preferredWidth: Int, aspect: Float, safeHeight: Int, titleHeight: Int, captionHeight: Int, minimumFrame: Int,
     ): Int {

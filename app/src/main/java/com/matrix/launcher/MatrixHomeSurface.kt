@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
@@ -46,7 +47,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
 
 /** Read by Back's event handler; horizontal movement need not recompose the Home tree. */
 private class HomeCardPosition(var index: Int = 0)
@@ -55,7 +55,6 @@ private const val favoritesKey = "favorites"
 private const val editFavoritesKey = "edit-favorites"
 
 private fun LazyListState.shows(key: String) = layoutInfo.visibleItemsInfo.any { it.key == key }
-private fun LazyListState.atTop() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
 
 @Composable
 internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDateTime, repository: ComposeHomeRepository, active: Boolean,
@@ -137,16 +136,23 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
     var dockHeight by remember { mutableIntStateOf(0) }
     var firstHeadingHeight by remember { mutableIntStateOf(0) }
 
-    // Keep the top grouping visible when it fits. On short viewports the focused tile owns reveal.
+    // Restore the heading after focus reveal has settled. A preceding playback
+    // row can scroll away when the viewport only fits the Favorites group.
     LaunchedEffect(list, active, favoritesIndex, initialInset) {
         if (!active) return@LaunchedEffect
-        snapshotFlow { focusedRow to (focusMove != null) }.collectLatest { (row, moving) ->
-            val groupFits = favoritesHeight > 0 && (favoritesIndex == 0 || nowPlayingHeight > 0) &&
-                initialInset + favoritesHeight + (if (favoritesIndex == 0) 0 else nowPlayingHeight) <=
-                list.layoutInfo.viewportSize.height
-            if (!moving && !list.atTop() && (row == "header" || (row == favoritesKey && groupFits))) {
-                list.animateScrollToItem(0)
-            }
+        snapshotFlow {
+            if (focusMove != null || list.isScrollInProgress) return@snapshotFlow null
+            when (focusedRow) {
+                "header" -> 0
+                favoritesKey -> {
+                    if (favoritesIndex > 0 && nowPlayingHeight == 0) return@snapshotFlow null
+                    HomePosterLayout.favoritesAnchor(list.layoutInfo.viewportSize.height, initialInset, favoritesHeight,
+                        if (favoritesIndex == 0) 0 else nowPlayingHeight)
+                }
+                else -> null
+            }?.takeUnless { list.firstVisibleItemIndex == it && list.firstVisibleItemScrollOffset == 0 }
+        }.collect { anchor ->
+            if (anchor != null) list.requestScrollToItem(anchor)
         }
     }
 
@@ -271,15 +277,34 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                 val dockWidth = MatrixLayout.cardWidth(maxWidth, columns, MatrixLayout.channelInset)
                 val mediaWidth = MatrixLayout.cardWidth(maxWidth, mediaColumns, MatrixLayout.channelInset)
                 val typography = MaterialTheme.typography
-                val compactPreview = contentRows.isNotEmpty() && with(LocalDensity.current) {
-                    val labels = if (favoritesTextHeight > 0) favoritesTextHeight
-                        else typography.labelMedium.lineHeight.roundToPx() + typography.headlineLarge.lineHeight.roundToPx() + 6.dp.roundToPx()
-                    val dock = if (dockHeight > 0) dockHeight else (dockWidth * (9f / 16f) + MatrixLayout.dockInset * 2).roundToPx()
-                    val heading = if (firstHeadingHeight > 0) firstHeadingHeight else typography.titleLarge.lineHeight.roundToPx()
-                    val playback = if (nowPlaying == null) 0 else nowPlayingHeight
-                    viewportHeight.roundToPx() < initialInset + playback + labels + dock + heading +
-                        (20.dp + 30.dp + 12.dp + 72.dp).roundToPx()
+                val firstRow = contentRows.firstOrNull()
+                val captionLines = remember(firstRow) {
+                    firstRow?.cards?.maxOfOrNull { card ->
+                        (if (card.metadata.replace("\n", " · ").isNotBlank()) 1 else 0) +
+                            (if (card.mediaType.isNotBlank()) 2 else 0)
+                    } ?: 0
                 }
+                val density = LocalDensity.current
+                val normalLabels = with(density) { typography.labelMedium.lineHeight.toDp() + typography.headlineLarge.lineHeight.toDp() } + 6.dp
+                val heading = with(density) { if (firstHeadingHeight > 0) firstHeadingHeight.toDp() else typography.titleLarge.lineHeight.toDp() }
+                val dock = with(density) { if (dockHeight > 0) dockHeight.toDp() else dockWidth * (9f / 16f) + MatrixLayout.dockInset * 2 }
+                val estimatedCaptionHeight = with(density) {
+                    typography.bodyMedium.lineHeight.toDp() * 2 + typography.bodySmall.lineHeight.toDp() * captionLines
+                } + if (captionLines > 0) 17.dp else 14.dp
+                val playback = with(density) { if (nowPlaying == null) 0.dp else nowPlayingHeight.toDp() }
+                val compactPreview = firstRow != null && viewportHeight <
+                    12.dp + playback + normalLabels + dock + heading + estimatedCaptionHeight + 62.dp + 96.dp
+                val favoriteGap = if (compactPreview) 6.dp else 20.dp
+                val headingTop = if (compactPreview) 12.dp else 30.dp
+                val headingBottom = if (compactPreview) 6.dp else 12.dp
+                val favoriteTitle = if (compactPreview) typography.headlineSmall else typography.headlineLarge
+                val labels = with(density) {
+                    if (favoritesTextHeight > 0) favoritesTextHeight.toDp()
+                    else typography.labelMedium.lineHeight.toDp() + favoriteTitle.lineHeight.toDp() + 6.dp
+                }
+                val group = labels + dock + favoriteGap
+                val precedingPlayback = playback.takeIf { 12.dp + it + group <= viewportHeight } ?: 0.dp
+                val previewBudget = viewportHeight - (12.dp + precedingPlayback + group + headingTop + heading + headingBottom)
                 CompositionLocalProvider(LocalBringIntoViewSpec provides verticalReveal) {
                     LazyColumn(state = list, modifier = Modifier.fillMaxSize().onGloballyPositioned {
                         inspection?.homeViewportBounds = it
@@ -297,20 +322,20 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                         item(key = favoritesKey, contentType = favoritesKey) {
                             Column(Modifier.onSizeChanged { favoritesHeight = it.height }) {
                                 val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
-                                    listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary),
+                                    bandCount = 2,
                                     scrolling = { list.isScrollInProgress })
                                 Column(Modifier.onSizeChanged { favoritesTextHeight = it.height }
-                                    .padding(horizontal = MatrixLayout.homeArtworkEdge).then(text.background())) {
+                                    .padding(horizontal = MatrixLayout.homeArtworkEdge)) {
                                     Text("FAVORITES · HOLD OK TO EDIT", text.band(0), color = text.color,
                                         style = text.style(MaterialTheme.typography.labelMedium))
                                     Box(Modifier.padding(top = 6.dp)) {
                                         Text(if (focusedRow == favoritesKey) title else "Your favorites",
-                                            Modifier.fillMaxWidth().then(text.band(1)),
-                                            style = text.style(MaterialTheme.typography.headlineLarge), color = text.color,
+                                            text.band(1),
+                                            style = text.style(favoriteTitle), color = text.color,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                Spacer(Modifier.height(if (compactPreview) 8.dp else 20.dp))
+                                Spacer(Modifier.height(favoriteGap))
                                 HomeDockGlass(rowGlass,
                                     Modifier.padding(horizontal = MatrixLayout.dockTrayInset).onSizeChanged { dockHeight = it.height }) {
                                     MatrixFocusRow(dockState, MatrixLayout.dockInset, dockWidth, "favorites",
@@ -358,15 +383,17 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDa
                         if (contentRows.isEmpty()) item(key = "status", contentType = "status") {
                             val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
                                 scrolling = { list.isScrollInProgress })
-                            Text(snapshot.status, Modifier.padding(48.dp).then(text.band(0)).then(text.background()),
+                            Text(snapshot.status, Modifier.padding(48.dp).then(text.band(0)),
                                 color = text.color, style = text.style(MaterialTheme.typography.bodyMedium))
                         }
                         itemsIndexed(contentRows, key = { _, row -> row.id }, contentType = { _, _ -> "channel" }) { rowIndex, row ->
                             MatrixChannelRow(row, mediaWidth, availableWidth, viewportHeight, mediaColumns,
                                 "channel-${rowIndex + 1}", backRow, backToken,
                                 scrolling = { list.isScrollInProgress },
+                                previewBudget = previewBudget.takeIf { rowIndex == 0 && it > 0.dp },
                                 firstHeading = if (rowIndex == 0) { height -> firstHeadingHeight = height } else null,
-                                compactPreview = rowIndex == 0 && compactPreview,
+                                headingTop = if (rowIndex == 0) headingTop else 30.dp,
+                                headingBottom = if (rowIndex == 0) headingBottom else 12.dp,
                                 isLastRow = rowIndex == contentRows.lastIndex,
                                 onFocus = { index, card -> focusedRow = row.id; focusedCard.index = index; inspection?.homeRow = rowIndex + 1; inspection?.homeCard = index; focusArtwork(card.image) },
                                 click = mediaClick, hold = { mediaHold(row, it) }, backHandled = { backRow = "" })
@@ -399,7 +426,8 @@ private class HomeCaptionBounds {
 @Composable
 private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewportHeight: Dp, columns: Int,
                              rowKey: String, backRow: String, backToken: Int, scrolling: () -> Boolean,
-                             firstHeading: ((Int) -> Unit)?, compactPreview: Boolean, isLastRow: Boolean,
+                             previewBudget: Dp?,
+                             firstHeading: ((Int) -> Unit)?, headingTop: Dp, headingBottom: Dp, isLastRow: Boolean,
                              onFocus: (Int, MediaCard) -> Unit, click: (MediaCard) -> Unit, hold: (MediaCard) -> Unit, backHandled: () -> Unit) {
     val portraitOnly = remember(row.cards) { row.cards.isNotEmpty() && row.cards.all { it.portrait } }
     val preferred = MatrixLayout.mediaWidth(width, portraitOnly, availableWidth, columns)
@@ -412,29 +440,29 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     val retainedId = ids.getOrNull(matrixRestoreIndex(ids, focusedId))
     val inspection = LocalMatrixUiInspection.current
     val density = LocalDensity.current
-    val captionBounds = remember(row.cards, preferred, viewportHeight, density) { HomeCaptionBounds() }
+    val captionBounds = remember(row.cards, preferred, viewportHeight, previewBudget, density) { HomeCaptionBounds() }
     val inset = with(density) { MatrixLayout.focusInset.roundToPx() }
     val focusScale = MatrixLayout.cardFocusScale
     val captions = rememberHomeTextSection(MaterialTheme.colorScheme.onSurfaceVariant,
         scrolling = { scrolling() || state.isScrollInProgress }, measuredBand = { bounds ->
             if (captionBounds.bottom == 0) null else {
                 val scalePadding = bounds.height * (focusScale - 1f + MatrixFocusMotion.threshold) / 2 + 1f
-                HomeCrop(bounds.left, (bounds.top + inset + captionBounds.top - scalePadding).coerceAtLeast(bounds.top),
-                    bounds.right, (bounds.top + inset + captionBounds.bottom + scalePadding).coerceAtMost(bounds.bottom))
+                HomeCrop(bounds.left, bounds.top + inset + captionBounds.top - scalePadding,
+                    bounds.right, bounds.top + inset + captionBounds.bottom + scalePadding)
             }
         })
     Column {
         val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground, scrolling = scrolling)
         Box(Modifier.padding(horizontal = MatrixLayout.homeArtworkEdge)
-            .padding(top = if (compactPreview) 16.dp else 30.dp, bottom = if (compactPreview) 8.dp else 12.dp)) {
+            .padding(top = headingTop, bottom = headingBottom)) {
             val observe = if (firstHeading != null) Modifier.onGloballyPositioned {
                 inspection?.firstChannelHeading = it
                 firstHeading(it.size.height)
             } else Modifier
-            Text(row.title, text.band(0).then(text.background()).then(observe),
+            Text(row.title, text.band(0).then(observe),
                 style = text.style(MaterialTheme.typography.titleLarge), color = text.color)
         }
-        Box(captions.background()) {
+        Box(captions.measure()) {
             MatrixFocusRow(state, MatrixLayout.channelInset, preferred, rowKey, availableWidth, columns = if (portraitOnly) null else columns,
                 fallback = if (ids.isNotEmpty()) retained else FocusRequester.Default,
                 isLastRow = isLastRow) { slotWidth ->
@@ -455,7 +483,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                         .then(if (isRetained) Modifier.focusRequester(retained) else Modifier),
                         artworkWidth = if (portraitOnly) slotWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, availableWidth, columns),
                         onLongClick = { hold(card) },
-                        home = HomeMediaCardLayout(viewportHeight, captions, captionBounds::include, bounds)) { click(card) }
+                        home = HomeMediaCardLayout(viewportHeight, previewBudget, captions, captionBounds::include, bounds)) { click(card) }
                 }
             }
         }
@@ -480,9 +508,9 @@ private fun HomeHeader(clock: LocalDateTime, locale: Locale, timeFormat: DateTim
     Row(Modifier.fillMaxWidth().padding(top = 34.dp, start = 48.dp, end = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
-            listOf(GlassContrast.text, GlassContrast.largeTextAndBoundary, GlassContrast.text))
+            bandCount = 3)
         Box(Modifier.weight(1f)) {
-            Column(text.background()) {
+            Column {
                 Text("WELCOME HOME", text.band(0), color = text.color, style = text.style(MaterialTheme.typography.labelLarge),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(clock.format(timeFormat), text.band(1), color = text.color, style = text.style(MaterialTheme.typography.displayMedium),
@@ -527,7 +555,8 @@ private fun Tool(icon: Int, label: String, click: () -> Unit, dockEntry: FocusRe
                 if (it.isFocused) onFocus(requester, label)
             }, contentAlpha = if (connected || focused) 1f else HomeGlassPolicy.glyphAlpha, chrome = chrome)
         Box(Modifier.fillMaxWidth().height(labelHeight).padding(top = 5.dp), contentAlignment = Alignment.TopCenter) {
-            if (focused) Text(label, color = Color(chrome.foreground), style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(label, Modifier.clearAndSetSemantics {}, color = Color(chrome.foreground), style = labelStyle,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }

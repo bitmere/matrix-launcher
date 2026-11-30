@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MatrixSearchTest {
+    @Test fun compactSearchHeadingReservesAThirdOfTheResultsHeightForTheGrid() {
+        assertEquals(42, compactSearchHeadingCap(63))
+        assertEquals(21, 63 - compactSearchHeadingCap(63))
+        assertEquals(90, compactSearchHeadingCap(135))
+        assertEquals(45, 135 - compactSearchHeadingCap(135))
+        assertEquals(14, 40 - compactSearchHeadingCap(40))
+    }
+
     /** Read-only SharedPreferences returning zero-values by return type,
      * for tests where production code only reads config (MatrixAiClient). */
     private fun dummyPrefs(): SharedPreferences =
