@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -307,9 +306,9 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                 PosterStateMark(posterState, Modifier.fillMaxSize())
             }
             if (card.mediaType.isNotBlank()) Text(card.mediaType, Modifier.align(Alignment.TopStart).padding(8.dp)
-                .background(if (home != null) badgeSurface else colors.surface.copy(alpha = .94f), MatrixControlStyle.shape)
+                .background(badgeSurface, MatrixControlStyle.shape)
                 .padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
-                color = if (home != null) badgeText else colors.onSurface, maxLines = 1)
+                color = badgeText, maxLines = 1)
             val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
             val isUpcoming = remember(card.metadata, ratingBadge) {
                 ratingBadge == null && (
@@ -402,6 +401,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
 
 internal data class HomeMediaCardLayout(
     val viewportHeight: Dp,
+    val previewBudget: Dp?,
     val captions: HomeTextSection,
     val onCaptionBounds: (Int, Int) -> Unit,
     val bounds: MatrixHomeCardBounds? = null,
@@ -420,12 +420,15 @@ private fun HomeMediaCardContent(
     val inspect = home.bounds?.let { bounds -> Modifier.onGloballyPositioned { bounds.card = it } } ?: Modifier
     Layout(modifier = inspect, content = {
         Box { artwork(Modifier.fillMaxWidth()) }
-        Box(Modifier.onGloballyPositioned {
-            home.bounds?.title = it
-            val height = it.parentLayoutCoordinates?.size?.height ?: return@onGloballyPositioned
-            home.onCaptionBounds(it.positionInParent().y.roundToInt(), height)
-        }.padding(start = 8.dp, end = 8.dp, top = 6.dp)) { title() }
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp)) { details() }
+        Box(Modifier.onGloballyPositioned { home.bounds?.title = it }
+            .padding(horizontal = MatrixLayout.posterCaptionHorizontalPadding)
+            .padding(top = MatrixLayout.posterCaptionVerticalPadding)) { title() }
+        Column(Modifier.padding(horizontal = MatrixLayout.posterCaptionHorizontalPadding)
+            .padding(bottom = MatrixLayout.posterCaptionVerticalPadding)) { details() }
+        Spacer(home.captions.captionBackground().onGloballyPositioned {
+            val top = it.parentLayoutCoordinates?.localPositionOf(it, Offset.Zero)?.y ?: return@onGloballyPositioned
+            home.onCaptionBounds(top.toInt(), kotlin.math.ceil(top + it.size.height).toInt())
+        })
     }) { measurables, constraints ->
         val width = constraints.maxWidth
         val textConstraints = Constraints.fixedWidth(width)
@@ -433,13 +436,19 @@ private fun HomeMediaCardContent(
         val captionDetails = measurables[2].measure(textConstraints)
         val captionHeight = captionTitle.height + captionDetails.height
         val minimumFrame = ((MatrixLayout.artworkInset * 2 + 1.dp).toPx() / aspect.coerceAtMost(1f)).roundToInt()
-        val safeHeight = ((home.viewportHeight.roundToPx() - MatrixLayout.focusInset.roundToPx() * 2) /
-            MatrixLayout.cardFocusScale).toInt()
+        val inset = MatrixLayout.focusInset.roundToPx()
+        val scale = MatrixLayout.cardFocusScale
+        val preview = home.previewBudget?.let {
+            HomePosterLayout.previewHeight(it.roundToPx(), inset, captionHeight, minimumFrame, scale)
+        }
+        val safeHeight = HomePosterLayout.safeHeight(preview ?: home.viewportHeight.roundToPx(), inset, scale)
         val imageWidth = HomePosterLayout.artworkWidth(preferredWidth.roundToPx().coerceIn(1, width),
             aspect, safeHeight, captionTitle.height, captionHeight, minimumFrame)
         val image = measurables[0].measure(Constraints.fixedWidth(imageWidth))
+        val captionBacking = measurables[3].measure(Constraints.fixed(width, captionHeight))
         layout(width, image.height + captionHeight) {
             image.placeRelative((width - image.width) / 2, 0)
+            captionBacking.placeRelative(0, image.height)
             captionTitle.placeRelative(0, image.height)
             captionDetails.placeRelative(0, image.height + captionTitle.height)
         }
@@ -498,16 +507,16 @@ private fun PosterStateMark(state: PosterState, modifier: Modifier = Modifier) {
     })
 }
 
-/** A quiet translucent track keeps the artwork visible without a second outline. */
+/** The neutral track and marker stay distinct over both bright and dark artwork. */
 @Composable
 private fun MatrixPlaybackProgress(progress: Float, modifier: Modifier = Modifier) {
-    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = .22f)
-    val indicator = MaterialTheme.colorScheme.onSurface.copy(alpha = .94f)
+    val track = Color.DarkGray.copy(alpha = .80f)
     Canvas(modifier.height(MatrixLayout.playbackTrackHeight).progressSemantics(progress)) {
         val radius = CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = radius)
-        if (progress > 0f) drawRoundRect(indicator,
-            size = Size(size.width * progress, size.height), cornerRadius = radius)
+        if (progress > 0f) drawRoundRect(Color.White,
+            size = Size((size.width * progress).coerceIn(size.height.coerceAtMost(size.width), size.width), size.height),
+            cornerRadius = radius)
     }
 }
 

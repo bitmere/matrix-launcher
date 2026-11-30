@@ -66,17 +66,18 @@ internal fun HomeChrome(
     val tint = HomeGlassPolicy.neutralTint(colors.primary.toArgb())
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val toolbar = role == MatrixGlass.Role.Toolbar
+    val tintStrength = if (toolbar) HomeGlassPolicy.toolbarTintAlpha else HomeGlassPolicy.tintAlpha
     val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
     val cornerPx = with(LocalDensity.current) { corner.toPx() }
     val fallbackTone = remember(preferred, tint, fallback) {
         HomeGlassPolicy.chrome(emptyList(), preferred, tint, fallback)
     }
     val scrollingNow by rememberUpdatedState(scrolling)
-    val frostTone = rememberChromeTone(frost?.map?.chrome, crop, scrollingNow, preferred, tint, fallback)
+    val frostTone = rememberChromeTone(frost?.map?.chrome, crop, scrollingNow, preferred, tint, fallback, tintStrength)
     val warp = if (toolbar) {
         rememberToolbarWarp(source, crop, warpBackend.takeIf { frost != null }, cornerPx, active)
     } else null
-    val warpTone = rememberChromeTone(warp?.samples, crop, scrollingNow, preferred, tint, fallback)
+    val warpTone = rememberChromeTone(warp?.samples, crop, scrollingNow, preferred, tint, fallback, tintStrength)
     // Keep the image and its own tone paired. Keep the settled colors while drawing a solid scroll frame.
     val warped = warp?.takeIf { warpTone?.first == it.request.crop }
     val treatment = homeChromeTreatment(warped?.request?.backend, frostTone != null, active)
@@ -106,10 +107,10 @@ internal fun HomeChrome(
 @Composable
 private fun rememberChromeTone(
     map: HomeChromeSamples?, crop: State<HomeCrop?>, scrolling: () -> Boolean,
-    preferred: Int, tint: Int, fallback: Int,
+    preferred: Int, tint: Int, fallback: Int, tintStrength: Double,
 ): Pair<HomeCrop, HomeGlassPolicy.ChromeTone>? {
     if (map == null) return null
-    val solution = remember(map, preferred, tint, fallback) {
+    val solution = remember(map, preferred, tint, fallback, tintStrength) {
         mutableStateOf<Pair<HomeCrop, HomeGlassPolicy.ChromeTone>?>(null)
     }
     val scrollingNow by rememberUpdatedState(scrolling)
@@ -117,7 +118,7 @@ private fun rememberChromeTone(
         snapshotFlow { crop.value.takeUnless { scrollingNow() } }.collectLatest { bounds ->
             if (bounds != null && solution.value?.first != bounds) {
                 solution.value = withContext(Dispatchers.Default) {
-                    map.chromeTone(bounds, preferred, tint, fallback)?.let { bounds to it }
+                    map.chromeTone(bounds, preferred, tint, fallback, tintStrength)?.let { bounds to it }
                 }
             }
         }
@@ -159,10 +160,14 @@ internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier,
     val backdrop = LocalMatrixBackdrop.current
     val colors = MaterialTheme.colorScheme
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
+    val fill = if (path == HeaderTreatment.FROST) {
+        Color(HomeGlassPolicy.neutralTint(colors.surface.toArgb())).copy(alpha = HomeGlassPolicy.dockTintAlpha)
+    } else {
+        Color(HomeGlassPolicy.neutralTint(colors.primary.toArgb())).copy(alpha = .06f)
+    }
     Box(modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
-        .homeGlass(path, crop, MatrixGlass.toolbarCorner,
-            Color(HomeGlassPolicy.neutralTint(colors.primary.toArgb())).copy(alpha = .06f),
-            colors.onSurface.copy(alpha = .11f)), content = content)
+        .homeGlass(path, crop, MatrixGlass.toolbarCorner, fill, colors.onSurface.copy(alpha = .11f)),
+        content = content)
 }
 
 @Composable

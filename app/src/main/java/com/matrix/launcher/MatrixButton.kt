@@ -58,6 +58,11 @@ internal object MatrixControlStyle {
     val shape = RoundedCornerShape(50)
     val minHeight = 52.dp
     val padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+    /** One-line heading actions (e.g. the compact AI summary Read action): a full
+     * 52 dp control can consume a short results viewport, so the compact form
+     * keeps one labelLarge line plus its focus border and leaves the grid room. */
+    val compactMinHeight = 32.dp
+    val compactPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
     val iconSize = 24.dp
     val inlineIconSize = 20.dp
     val toolbarButtonSize = 54.dp
@@ -236,16 +241,19 @@ internal class MatrixGlassBorderHolder {
 @Composable
 internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null, role: MatrixControlRole = MatrixControlRole.Action,
+    compact: Boolean = false,
     content: @Composable RowScope.() -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val minHeight = if (compact) MatrixControlStyle.compactMinHeight else MatrixControlStyle.minHeight
+    val padding = if (compact) MatrixControlStyle.compactPadding else MatrixControlStyle.padding
     Button(onClick = onClick, onLongClick = onLongClick, interactionSource = interaction,
-        modifier = modifier.matrixFocusScale(interaction).heightIn(min = MatrixControlStyle.minHeight),
+        modifier = modifier.matrixFocusScale(interaction).heightIn(min = minHeight),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
         shape = ButtonDefaults.shape(MatrixControlStyle.shape),
         colors = matrixControlColors(role), border = matrixControlBorder(role),
-        contentPadding = MatrixControlStyle.padding) {
+        contentPadding = padding) {
         androidx.tv.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge) {
-            Spacer(Modifier.height(MatrixControlStyle.minHeight - MatrixControlStyle.padding.calculateTopPadding() - MatrixControlStyle.padding.calculateBottomPadding()))
+            Spacer(Modifier.height(minHeight - padding.calculateTopPadding() - padding.calculateBottomPadding()))
             if (role == MatrixControlRole.Commit) {
                 Icon(painterResource(R.drawable.ic_matrix_check), null, Modifier.size(MatrixControlStyle.inlineIconSize))
                 Spacer(Modifier.width(8.dp))

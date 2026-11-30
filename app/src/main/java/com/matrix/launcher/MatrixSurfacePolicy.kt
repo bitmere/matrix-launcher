@@ -5,11 +5,12 @@ internal enum class ToolbarWarpBackend(val treatment: HeaderTreatment) {
     CPU(HeaderTreatment.CPU_WARP), AGSL(HeaderTreatment.AGSL_WARP),
 }
 
-/** Reuses the existing device probe and pressure tier. No allocations or device work. */
+/** The bounded CPU lens needs held frost. AGSL also requires GPU qualification. */
 internal fun toolbarWarpBackend(tier: MatrixMaterialQuality, sdkInt: Int): ToolbarWarpBackend? = when {
-    tier != MatrixMaterialQuality.FULL || sdkInt < 31 -> null
-    sdkInt >= 33 -> ToolbarWarpBackend.AGSL
-    else -> ToolbarWarpBackend.CPU
+    tier == MatrixMaterialQuality.CHEAP -> null
+    sdkInt in 31..32 -> ToolbarWarpBackend.CPU
+    sdkInt >= 33 && tier == MatrixMaterialQuality.FULL -> ToolbarWarpBackend.AGSL
+    else -> null
 }
 
 /** Callers supply only crops whose bitmap, geometry and contrast solution still match. */

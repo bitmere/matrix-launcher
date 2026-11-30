@@ -61,7 +61,7 @@ internal class HomeWallpaperBounds private constructor(
         }
     }
 
-    internal inline fun visit(area: HomeCrop, crop: HomeCrop, sample: (Int, Float, Float, Float, Float) -> Unit) {
+    internal inline fun visit(area: HomeCrop, crop: HomeCrop, sample: (Int, Float, Float) -> Unit) {
         val (left, top, right, bottom) = crop
         if (!area.contains(crop)) return
         val firstX = floor((left - area.left) * columns / area.width).toInt()
@@ -69,9 +69,7 @@ internal class HomeWallpaperBounds private constructor(
         val endX = ceil((right - area.left) * columns / area.width).toInt().coerceAtMost(columns)
         val endY = ceil((bottom - area.top) * rows / area.height).toInt().coerceAtMost(rows)
         for (y in firstY until endY) for (x in firstX until endX) {
-            sample(y * columns + x, maxOf(left, area.left + x.toFloat() * area.width / columns),
-                maxOf(top, area.top + y.toFloat() * area.height / rows),
-                minOf(right, area.left + (x + 1f) * area.width / columns),
+            sample(y * columns + x, maxOf(top, area.top + y.toFloat() * area.height / rows),
                 minOf(bottom, area.top + (y + 1f) * area.height / rows))
         }
     }
@@ -90,7 +88,7 @@ internal class HomeChromeSamples(
     private val bounds: HomeWallpaperBounds,
 ) {
     fun samples(crop: HomeCrop): List<HomeWallpaperRange> = buildList {
-        bounds.visit(area, crop) { index, _, top, _, bottom ->
+        bounds.visit(area, crop) { index, top, bottom ->
             val range = bounds.dimmed(index, top, bottom, displayHeight, dim)
             // Bitmap filtering and the dim composite can round independently.
             add(HomeWallpaperRange(GlassContrast.shiftChannels(range.darkest, -2),
@@ -99,11 +97,12 @@ internal class HomeChromeSamples(
     }
 
     /** Supplies the same solver and rim region for frost and warped pixels. */
-    fun chromeTone(crop: HomeCrop, preferred: Int, tint: Int, fallback: Int): HomeGlassPolicy.ChromeTone? {
+    fun chromeTone(crop: HomeCrop, preferred: Int, tint: Int, fallback: Int,
+                   tintStrength: Double = HomeGlassPolicy.tintAlpha): HomeGlassPolicy.ChromeTone? {
         val samples = samples(crop)
         if (samples.isEmpty()) return null
         val rim = HomeCrop(crop.left, crop.top, crop.left + crop.width * .35f, crop.top + crop.height * .25f)
-        return HomeGlassPolicy.chrome(samples, preferred, tint, fallback, samples(rim))
+        return HomeGlassPolicy.chrome(samples, preferred, tint, fallback, samples(rim), tintStrength)
     }
 }
 
@@ -118,11 +117,10 @@ internal class HomeWallpaperMap(
     private val area = HomeCrop(0f, 0f, width.toFloat(), height.toFloat())
     val chrome = HomeChromeSamples(area, height, dim, frostBounds)
 
-    fun textSamples(crop: HomeCrop, target: Double, feather: HomeTextFeather) = buildList {
-        sharpBounds.visit(area, crop) { index, left, top, right, bottom ->
+    fun textSamples(crop: HomeCrop, target: Double) = buildList {
+        sharpBounds.visit(area, crop) { index, top, bottom ->
             val range = sharpBounds.dimmed(index, top, bottom, height, dim)
-            add(HomeGlassPolicy.TextSample(range.darkest, target,
-                feather.minimumWeight(HomeCrop(left, top, right, bottom)), range.brightest))
+            add(HomeGlassPolicy.TextSample(range.darkest, target, range.brightest))
         }
     }
 }

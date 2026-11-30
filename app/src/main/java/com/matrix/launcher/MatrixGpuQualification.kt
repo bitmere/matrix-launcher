@@ -28,7 +28,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
-import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -204,6 +203,7 @@ internal class MatrixGpuQualification(
                 currentCoroutineContext().ensureActive()
                 check(!foreground.get() && !power.isInteractive)
                 val begin = System.nanoTime()
+                val deadline = ReadbackDeadline(MatrixGpuEvidence.probeLimit) { System.nanoTime() - begin }
                 val canvas = node.beginRecording()
                 try {
                     canvas.drawColor(Color.BLACK)
@@ -217,15 +217,15 @@ internal class MatrixGpuQualification(
                 } finally { node.endRecording() }
                 check(renderer.createRenderRequest().setWaitForPresent(false).syncAndDraw() == HardwareRenderer.SYNC_OK)
                 var image = reader.acquireLatestImage()
-                while (image == null && System.nanoTime() - begin < MatrixGpuEvidence.probeLimit) {
+                while (image == null && deadline.hasTime()) {
                     delay(1)
-                    image = reader.acquireLatestImage()
+                    if (deadline.hasTime()) image = reader.acquireLatestImage()
                 }
                 checkNotNull(image).use { output ->
                     if (Build.VERSION.SDK_INT >= 33) {
-                        output.fence.use { fence ->
-                            check(fence.isValid && fence.await(Duration.ofMillis(4)))
-                        }
+                        check(readbackFenceReady(deadline, { output.fence }, { it.isValid }, acceptEmpty = false) { fence, timeout ->
+                            fence.await(timeout)
+                        })
                     } else {
                         // No public fence API before API 33. Touching the planes
                         // waits on the buffer's acquire fence inside the native

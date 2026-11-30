@@ -17,6 +17,7 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Test
 import java.awt.image.BufferedImage
+import java.time.Duration
 import kotlin.math.sqrt
 
 class ToolbarWarpTest {
@@ -25,32 +26,98 @@ class ToolbarWarpTest {
     private val crop = HomeCrop(20f, 36f, 116f, 84f)
     private val request = ToolbarWarpRequest(HomeFrostPublication(key), crop, 12f, ToolbarWarpBackend.CPU)
 
-    @Test fun emptyFenceSkipsWaitingAndCloses() {
+    @Test fun emptyFenceSkipsWaitingAndCloses() = runBlocking {
         var closed = false
         val fence = AutoCloseable { closed = true }
-        assertTrue(toolbarFenceReady({ fence }, { false }) { error("An empty fence must never be awaited") })
+        assertTrue(readbackFenceReady(ReadbackDeadline(toolbarReadbackNanos) { 0L }, { fence }, { false }) { _, _ ->
+            error("An empty fence must never be awaited")
+        })
         assertTrue(closed)
     }
 
-    @Test fun validFenceMustSignalBeforeReadback() {
-        for (signalled in listOf(true, false)) {
+    @Test fun qualificationRejectsAnEmptyFenceWithoutWaitingAndClosesIt() = runBlocking {
+        var closed = false
+        val fence = AutoCloseable { closed = true }
+        assertFalse(readbackFenceReady(ReadbackDeadline(toolbarReadbackNanos) { 0L }, { fence }, { false },
+            acceptEmpty = false) { _, _ -> error("An empty fence must never be awaited") })
+        assertTrue(closed)
+    }
+
+    @Test fun planeMappingThatUsesTheRemainingBudgetSkipsTheRasterCopy() {
+        var clock = 0L
+        val deadline = ReadbackDeadline(toolbarReadbackNanos) { clock }
+        assertNull(readbackRaster(deadline,
+            mapPlane = { clock = toolbarReadbackNanos; Unit },
+            copyRaster = { error("Late plane should never be copied") },
+            recycle = { _: Unit -> error("No raster was allocated") },
+        ))
+    }
+
+    @Test fun aLateRasterIsRecycledAndAnOnTimeRasterIsReturned() {
+        for (elapsed in listOf(toolbarReadbackNanos - 1, toolbarReadbackNanos)) {
+            var clock = 0L
+            val deadline = ReadbackDeadline(toolbarReadbackNanos) { clock }
+            val raster = Any()
+            val recycled = mutableListOf<Any>()
+            val result = readbackRaster(deadline,
+                mapPlane = { Unit },
+                copyRaster = { clock = elapsed; raster },
+                recycle = { recycled.add(it) },
+            )
+            if (elapsed < toolbarReadbackNanos) {
+                assertSame(raster, result)
+                assertTrue(recycled.isEmpty())
+            } else {
+                assertNull(result)
+                assertSame(raster, recycled.single())
+            }
+        }
+    }
+
+    @Test fun validFenceMustSignalBeforeReadback() = runBlocking {
+        for (signalTime in listOf(99_000_000L, toolbarReadbackNanos)) {
+            var clock = 0L
             var closed = false
-            var waited = false
             val fence = AutoCloseable { closed = true }
-            assertEquals(signalled, toolbarFenceReady({ fence }, { true }) {
-                waited = true
-                signalled
-            })
-            assertTrue(waited)
+            val ready = readbackFenceReady(ReadbackDeadline(toolbarReadbackNanos) { clock }, { fence }, { true }) { _, timeout ->
+                assertEquals(Duration.ZERO, timeout)
+                clock = signalTime
+                true
+            }
+            assertEquals(signalTime < toolbarReadbackNanos, ready)
             assertTrue(closed)
         }
     }
 
-    @Test fun fenceCancellationPropagates() {
+    @Test fun fenceCancellationPropagates() = runBlocking {
         val cancelled = CancellationException("Superseded toolbar")
-        assertSame(cancelled, assertThrows(CancellationException::class.java) {
-            toolbarFenceReady<AutoCloseable>({ throw cancelled }, { true }, { true })
+        var closed = false
+        val fence = AutoCloseable { closed = true }
+        val failure = runCatching {
+            readbackFenceReady(ReadbackDeadline(toolbarReadbackNanos) { 0L }, { fence }, { true }, pause = { throw cancelled }) { _, _ -> false }
+        }.exceptionOrNull()
+        assertSame(cancelled, failure)
+        assertTrue(closed)
+    }
+
+    @Test fun unsignaledAgslFenceStopsAtTheReadbackDeadlineAndReleasesTheSlot() = runBlocking {
+        val worker = ToolbarAgslWorker<Int>(waitMillis = 4_000) { error("Unexpected output $it") }
+        var clock = 0L
+        var polls = 0
+        var closed = false
+        val fence = AutoCloseable { closed = true }
+        assertNull(worker.prepare {
+            if (readbackFenceReady(ReadbackDeadline(toolbarReadbackNanos) { clock }, { fence }, { true }, pause = { clock += 1_000_000L }) { _, timeout ->
+                    assertEquals(Duration.ZERO, timeout)
+                    assertTrue(clock < toolbarReadbackNanos)
+                    polls++
+                    false
+                }) 1 else null
         })
+        assertEquals(toolbarReadbackNanos, clock)
+        assertEquals(100, polls)
+        assertTrue(closed)
+        assertEquals(2, worker.prepare { 2 })
     }
 
     @Test fun flatRimDisplacementFadesQuadraticallyAndLeavesTheCentreUnchanged() {
