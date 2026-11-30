@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -34,15 +33,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
-/** Shared resource owner, not a window-coordinate owner. Panel fades retain their local coordinates. */
+/**
+ * Owns the held wallpaper rasters, analysis and pressure epoch. Publishes only
+ * completed source work and releases the rasters when wallpaper work is parked.
+ */
 @Stable
 internal class MatrixGlassSource {
     private val worker = Mutex()
+    private val toolbarCpuWorker = Mutex()
     var size by mutableStateOf(IntSize.Zero)
     var key by mutableStateOf<GlassSourceKey?>(null)
     var analysis by mutableStateOf(WallpaperAnalysis.Empty)
     var decoded by mutableStateOf<Bitmap?>(null)
-    var homeWallpaper by mutableStateOf<HomeWallpaperMap?>(null)
+    var homeFrost by mutableStateOf<HomeFrost?>(null)
+        private set
+    val homeWallpaper get() = homeFrost?.map
     var blurred by mutableStateOf<BackdropFrame?>(null)
     val fraction = Animatable(1f)
     var work by mutableStateOf(WallpaperWorkState.Stopped)
@@ -64,7 +69,7 @@ internal class MatrixGlassSource {
     }
     fun clear() {
         decoded = null; blurred = null; key = null; analysis = WallpaperAnalysis.Empty
-        homeWallpaper = null
+        homeFrost = null
     }
 
     fun changeWork(next: WallpaperWorkState) {
@@ -100,14 +105,44 @@ internal class MatrixGlassSource {
         if (frame.previous != null) blurred = BackdropFrame(null, frame.current)
     }
 
+    /** Runs off main, independently of wallpaper decode and dialog fades. */
+    suspend fun prepareToolbar(request: ToolbarWarpRequest): ToolbarWarpFrame? {
+        if (request.backend == ToolbarWarpBackend.AGSL) {
+            val bitmap = toolbarFrost(request)?.bitmap ?: return null
+            return toolbarAgslWorker.prepare { prepareToolbarWarp(bitmap, request) }
+        }
+        return toolbarCpuWorker.withLock {
+            val frost = toolbarFrost(request) ?: return@withLock null
+            var prepared: ToolbarWarpFrame? = null
+            try {
+                // Keep ownership outside withContext in case cancellation drops its return value.
+                withContext(Dispatchers.Default) { prepared = prepareToolbarWarp(frost.bitmap, request) }
+                prepared.also { prepared = null }
+            } finally {
+                prepared?.bitmap?.recycle()
+            }
+        }
+    }
+
+    private fun toolbarFrost(request: ToolbarWarpRequest): HomeFrost? =
+        homeFrost?.takeIf { work.allowed && it.publication === request.publication }
+
     fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis,
                 wallpaper: HomeWallpaperMap, fade: Boolean) {
         val previous = if (fade) blurred?.current else null
         check(blur.allocationByteCount + (previous?.allocationByteCount ?: 0) <= GlassBudget.outputBytes)
         this.key = key; this.decoded = decoded; this.analysis = analysis
         blurred = BackdropFrame(previous, blur)
-        homeWallpaper = wallpaper
+        homeFrost = HomeFrost(HomeFrostPublication(key), blur, wallpaper)
     }
+}
+
+// The 100 ms readback budget leaves some room here for setup, measurement and teardown.
+private val toolbarAgslWorker = ToolbarAgslWorker<ToolbarWarpFrame>(waitMillis = 250) { it.bitmap.recycle() }
+
+/** Associates the exact current frost bitmap with the extrema measured from its pixels. */
+internal class HomeFrost(val publication: HomeFrostPublication, val bitmap: Bitmap, val map: HomeWallpaperMap) {
+    val key get() = publication.key
 }
 internal val LocalMatrixGlassSource = staticCompositionLocalOf<MatrixGlassSource?> { null }
 
@@ -204,47 +239,3 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
 private data class DecodedWallpaper(
     val bitmap: Bitmap, val blur: Bitmap, val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap,
 )
-
-private suspend fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSourceKey): HomeWallpaperMap {
-    val (columns, rows) = GlassBudget.size(key.width, key.height).let { (w, h) ->
-        (w / 8).coerceAtLeast(1) to (h / 8).coerceAtLeast(1)
-    }
-    val worker = coroutineContext
-    fun collect(bitmap: Bitmap): HomeWallpaperBounds =
-        HomeWallpaperBounds.collect(bitmap.width, bitmap.height, columns, rows) { y, line ->
-            worker.ensureActive()
-            bitmap.getPixels(line, 0, bitmap.width, 0, y, bitmap.width, 1)
-        }
-    return HomeWallpaperMap(columns, rows, key.displayWidth, key.displayHeight, key.dim, collect(sharp), collect(frost))
-}
-
-/** Separable, edge-clamped box blur, one worker per owner. No frame or focus-path work.
- * Edge extension supplies radius padding without allocating an expanded bitmap. */
-private suspend fun wallpaperBlur(source: Bitmap, width: Int, height: Int, radius: Float): Bitmap {
-    require(width * height <= GlassBudget.maxPixels)
-    val bitmap = createBitmap(width, height)
-    Canvas(bitmap).drawBitmap(source, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-    val pixels = IntArray(width * height)
-    val scratch = IntArray(pixels.size)
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-    val r = radius.roundToInt().coerceIn(1, 24)
-    suspend fun pass(input: IntArray, output: IntArray, horizontal: Boolean) {
-        val lines = if (horizontal) height else width
-        val length = if (horizontal) width else height
-        val divisor = r * 2 + 1
-        for (line in 0 until lines) {
-            coroutineContext.ensureActive()
-            fun index(position: Int) = if (horizontal) line * width + position.coerceIn(0, length - 1) else position.coerceIn(0, length - 1) * width + line
-            var red = 0; var green = 0; var blue = 0
-            fun add(pixel: Int, sign: Int) { red += (pixel ushr 16 and 255) * sign; green += (pixel ushr 8 and 255) * sign; blue += (pixel and 255) * sign }
-            for (offset in -r..r) add(input[index(offset)], 1)
-            for (position in 0 until length) {
-                output[index(position)] = 0xff000000.toInt() or ((red / divisor) shl 16) or ((green / divisor) shl 8) or (blue / divisor)
-                add(input[index(position - r)], -1); add(input[index(position + r + 1)], 1)
-            }
-        }
-    }
-    pass(pixels, scratch, true); pass(scratch, pixels, false)
-    bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-    return bitmap
-}

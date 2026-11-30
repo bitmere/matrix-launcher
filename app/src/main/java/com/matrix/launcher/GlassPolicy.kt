@@ -5,7 +5,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /** Pure policy: sampled colours describe tint, never a bound on local wallpaper brightness. */
 internal data class WallpaperAnalysis(val tint: Int, val luminance: Double) {
@@ -16,6 +15,7 @@ internal data class WallpaperAnalysis(val tint: Int, val luminance: Double) {
     }
 }
 
+/** Shared sRGB contrast and compositing math, with one process-wide luminance lookup. */
 internal object GlassContrast {
     const val text = 4.5
     const val largeTextAndBoundary = 3.0
@@ -103,6 +103,10 @@ internal fun artworkBackdropLimit(base: Int, extreme: Int): Int =
         GlassContrast.over(extreme, (alpha + 1) / 255.0, pixel)
     }
 
+/**
+ * Solves Home chrome and text colors from measured bounds off the draw path. Uses
+ * small color candidates and returns a solid pair when chrome bounds are unavailable.
+ */
 internal object HomeGlassPolicy {
     const val black = 0xff000000.toInt()
     const val white = -1
@@ -278,43 +282,3 @@ internal data class HomeTextSolution(val layout: HomeTextLayout, val treatment: 
 
 internal fun homeTextTreatment(layout: HomeTextLayout?, solution: HomeTextSolution?, fallback: HomeTextTreatment) =
     solution?.takeIf { it.layout == layout }?.treatment ?: fallback
-
-internal data class GlassCrop(val x: Float = .5f, val y: Float = .5f)
-internal data class GlassSourceKey(
-    val identity: String, val generation: Long, val width: Int, val height: Int,
-    val displayWidth: Int, val displayHeight: Int, val density: Float,
-    val crop: GlassCrop, val radiusDp: Float, val theme: Int, val dim: GlassDim,
-) {
-    val sourceRadiusPx get() = radiusDp.coerceIn(0f, 24f) * density * width / displayWidth.coerceAtLeast(1)
-}
-internal object GlassBudget {
-    const val decodedBytes = 1920 * 1080 * 4
-    const val decodeScratchBytes = decodedBytes * 2
-    const val outputBytes = 4 * 1024 * 1024
-    const val maxPixels = 854 * 480
-    // Two pixel arrays plus one working bitmap, separate from current/previous outputs.
-    const val scratchBytes = maxPixels * 12
-    fun size(width: Int, height: Int): Pair<Int, Int> {
-        val scale = min(1.0, min(854.0 / width.coerceAtLeast(1), 480.0 / height.coerceAtLeast(1)))
-        return max(1, (width * scale).toInt()) to max(1, (height * scale).toInt())
-    }
-
-    fun decodeSize(width: Int, height: Int, bytesPerPixel: Int): Pair<Int, Int> {
-        val scale = minOf(1.0, 1920.0 / width, 1080.0 / height)
-        val fitWidth = (width * scale).toInt().coerceAtLeast(1)
-        val fitHeight = (height * scale).toInt().coerceAtLeast(1)
-        val budgetScale = sqrt(decodedBytes.toDouble() / (fitWidth * fitHeight * bytesPerPixel)).coerceAtMost(1.0)
-        return (fitWidth * budgetScale).toInt().coerceAtLeast(1) to (fitHeight * budgetScale).toInt().coerceAtLeast(1)
-    }
-
-    fun sampleSize(width: Int, height: Int, bytesPerPixel: Int, targetWidth: Int, targetHeight: Int): Int {
-        require(width > 0 && height > 0)
-        // Start at the usual FIT sample, then bound the native raster before any scaling.
-        var sample = Integer.highestOneBit(maxOf(width / targetWidth, height / targetHeight)).coerceAtLeast(1)
-        val pixelBudget = decodedBytes / bytesPerPixel
-        while (((width - 1L) / sample + 1) * ((height - 1L) / sample + 1) > pixelBudget) {
-            sample *= 2
-        }
-        return sample
-    }
-}

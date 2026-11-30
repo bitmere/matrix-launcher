@@ -141,8 +141,8 @@ class GlassPolicyTest {
             for (x in line.indices) line[x] = if (x in stripe) white else black
         }
         val frost = HomeWallpaperBounds.collect(frostWidth, frostHeight, columns, rows) { _, line -> blurred.copyInto(line) }
-        val map = HomeWallpaperMap(columns, rows, width, height, dim, sharp, frost)
-        val samples = map.chromeSamples(crop)
+        val map = HomeWallpaperMap(width, height, dim, sharp, frost)
+        val samples = map.chrome.samples(crop)
         assertTrue(samples.maxOf { it.brightest } >= filtered(1430.5, 126.5f))
         val tone = HomeGlassPolicy.chrome(samples, white, white, ThemeState.DEFAULT_PANEL)
         for (y in 126 until 144) for (x in 1370 until 1538) {
@@ -150,7 +150,7 @@ class GlassPolicyTest {
             assertTrue(GlassContrast.ratio(tone.foreground, panel) >= GlassContrast.text)
             assertTrue(idleGlyphRatio(tone.foreground, panel) >= GlassContrast.largeTextAndBoundary)
         }
-        assertTrue(map.chromeSamples(crop.copy(top = -1f)).isEmpty())
+        assertTrue(map.chrome.samples(crop.copy(top = -1f)).isEmpty())
     }
 
     private fun idleGlyphRatio(foreground: Int, panel: Int): Double {
@@ -168,7 +168,7 @@ class GlassPolicyTest {
         val bounds = HomeWallpaperBounds.collect(width, height, 8, 2) { _, line ->
             for (x in line.indices) line[x] = if (x == 2 || (x >= 32 && x != 34)) white else black
         }
-        val map = HomeWallpaperMap(8, 2, width, height, dim, bounds, bounds)
+        val map = HomeWallpaperMap(width, height, dim, bounds, bounds)
         val feather = HomeTextFeather(32f, 8f, 64f, 32f)
         val stripe = HomeCrop(1f, 8f, 4f, 10f)
         val gap = HomeCrop(33f, 8f, 36f, 10f)
@@ -195,7 +195,7 @@ class GlassPolicyTest {
                 line.fill(black)
                 line[stripe] = white
             }
-            val map = HomeWallpaperMap(2, 2, 16, 16, dim, bounds, bounds)
+            val map = HomeWallpaperMap(16, 16, dim, bounds, bounds)
             val adjacentCell = if (stripe == 7) HomeCrop(8f, 8f, 8.5f, 9f) else HomeCrop(7.5f, 8f, 8f, 9f)
             val samples = map.textSamples(adjacentCell, GlassContrast.text, feather)
             assertEquals(GlassContrast.over(black, dim.alphaAt(.5f) - 1.0 / 255, white), samples.single().brightest)
@@ -208,7 +208,7 @@ class GlassPolicyTest {
         val black = HomeGlassPolicy.black
         val dim = GlassDim()
         val bounds = HomeWallpaperBounds.collect(10, 10, 1, 1) { _, line -> line.fill(white) }
-        val map = HomeWallpaperMap(1, 1, 10, 10, dim, bounds, bounds)
+        val map = HomeWallpaperMap(10, 10, dim, bounds, bounds)
         val feather = HomeTextFeather(2f, 8f, 10f, 10f)
         val crop = HomeCrop(2f, 3f, 9f, 8f)
         val sample = map.textSamples(crop, GlassContrast.text, feather).single()

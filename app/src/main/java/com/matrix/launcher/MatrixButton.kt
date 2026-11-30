@@ -71,32 +71,6 @@ internal object MatrixControlStyle {
         colors.onSurface.copy(alpha = .36f))))
 }
 
-/** Wallpaper-aware material recipes. Surface adoption remains a separate step from tokens.
- * Fill includes the strongest edge highlight when solving contrast; draw edge light only at the rim.
- * Geometry continues to come from MatrixLayout.panelCorner/cardCorner. */
-internal object MatrixGlass {
-    enum class Role { Toolbar, NowPlaying }
-    val blurRadius = 18.dp // Never exceed 24dp; raising this requires device measurement. Used by dialog blur-behind.
-    val edgeWidth = .75.dp
-    val toolbarCorner = 28.dp
-    data class Material(val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
-    fun panelMaterial(analysis: WallpaperAnalysis, foreground: Color): Material {
-        val light = analysis.luminance.toFloat().coerceIn(0f, 1f)
-        val scrim = GlassContrast.scrim(foreground.toArgb(), analysis.tint, .04, .15, .85 + .10 * light)
-        // Collapse base + tint into one translucent fill with equivalent source-over composition.
-        val alpha = scrim.tintAlpha + scrim.alpha * (1 - scrim.tintAlpha)
-        val mix = if (alpha == 0.0) 0.0 else scrim.tintAlpha / alpha
-        val fill = Color(GlassContrast.over(analysis.tint, mix, scrim.base)).copy(alpha = alpha.toFloat())
-        val edge = Brush.linearGradient(listOf(
-            Color(analysis.tint).copy(alpha = scrim.highlightAlpha.toFloat()),
-            Color.Transparent, Color(analysis.tint).copy(alpha = (scrim.highlightAlpha * .5).toFloat())))
-        val litAlpha = alpha + scrim.highlightAlpha * (1 - alpha)
-        val litMix = if (litAlpha == 0.0) 0.0 else scrim.highlightAlpha / litAlpha
-        val lit = Color(GlassContrast.over(analysis.tint, litMix, fill.toArgb())).copy(alpha = litAlpha.toFloat())
-        return Material(edge, scrim, listOf(lit, fill, fill))
-    }
-}
-
 /** Sweep for 12 s (three 4 s revolutions) when focus lands, then hold still: the
  * angle at 1080 equals the angle at 0 for the glow shader (sin/cos periodic),
  * so the held frame looks identical to the sweep start and Home draws 0 frames
