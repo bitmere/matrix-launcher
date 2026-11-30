@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.22 — stable
+
+- Home toolbar now refracts the held wallpaper instead of sitting on flat frost or solid chrome: Android 12/12L uses a CPU lens, Android 13 and newer uses an AGSL lens, with contrast re-solved on the warped pixels so toolbar text stays readable on any wallpaper.
+- If the lens is unavailable or the backdrop is unverified, the toolbar falls back to verified frost, then solid chrome; scrolling stays solid and inactive Home stays on verified frost.
+- Favorites dock and Now Playing keep their cached frost treatment, unchanged.
+- Panels now use the same base gradient as other surfaces plus the panel material — their distinct dark frosted texture is gone, so check panels on the TV.
+- Glass code is split into small modules (frost capture, warp, contrast, tiers/probe, theme roles); dead code removed (unused decode helper, unreachable panel texture branch).
+
 ## 2.7.21 — stable
 
 - Home text is now readable on any wallpaper: the contrast solver keeps the darkest and brightest value in each wallpaper cell, so a bright stripe behind a letter can no longer slip through, and text falls back to a safe colour while scrolling or before it is solved.
