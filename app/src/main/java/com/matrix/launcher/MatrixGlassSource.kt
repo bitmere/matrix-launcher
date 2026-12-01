@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -143,6 +144,11 @@ internal class MatrixGlassSource {
     private fun toolbarFrost(request: ToolbarWarpRequest): HomeFrost? =
         homeFrost?.takeIf { work.allowed && it.publication === request.publication }
 
+    fun publishDecoded(bitmap: Bitmap, analysis: WallpaperAnalysis = this.analysis) {
+        this.decoded = bitmap
+        this.analysis = analysis
+    }
+
     fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis,
                 wallpaper: HomeWallpaperMap, fade: Boolean) {
         val previous = if (fade) blurred?.current else null
@@ -216,20 +222,25 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
         }
     }
     val work = source.work
+    var pressureRecoveries by remember(source) { mutableIntStateOf(0) }
+    var lastPressureRecoveryMs by remember(source) { mutableLongStateOf(0L) }
     LaunchedEffect(source, work) {
         if (!work.pressured) return@LaunchedEffect
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastPressureRecoveryMs > 15_000L) pressureRecoveries = 0
         val am = context.getSystemService(ActivityManager::class.java)
         val info = ActivityManager.MemoryInfo()
-        repeat(3) { attempt ->
-            delay(10_000L * (attempt + 1))
+        var attempt = 0
+        while (isActive && source.work.pressured) {
+            val waitMs = pressureRecoveryWaitMs(attempt, pressureRecoveries)
+            attempt++
+            delay(waitMs)
             if (!source.work.pressured) return@LaunchedEffect
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@repeat
-            if (am == null) {
-                source.changeWork(source.work.recoverFromPressure())
-                return@LaunchedEffect
-            }
-            am.getMemoryInfo(info)
-            if (!info.lowMemory) {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) continue
+            if (am != null) am.getMemoryInfo(info)
+            if (am == null || !info.lowMemory) {
+                lastPressureRecoveryMs = android.os.SystemClock.uptimeMillis()
+                pressureRecoveries++
                 source.changeWork(source.work.recoverFromPressure())
                 return@LaunchedEffect
             }
@@ -246,9 +257,12 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
         val (width, height) = GlassBudget.size(source.size.width, source.size.height)
         val key = GlassSourceKey(uri, generation, width, height, source.size.width, source.size.height,
             density, GlassCrop(), 18f, base, GlassDim())
-        if (key == source.key) return@LaunchedEffect
+        if (key == source.key && source.homeFrost != null) return@LaunchedEffect
         source.loadWallpaper(work, load = {
             val bitmap = withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
+            withContext(Dispatchers.Main) {
+                if (source.work.accepts(work)) source.publishDecoded(bitmap)
+            }
             withContext(Dispatchers.Default) {
                 val colors = ArtworkColor.ambientColors(bitmap.toDrawable(context.resources))
                 val analysis = WallpaperAnalysis.from(ArtworkPalette(colors[0], colors[1]))
@@ -269,6 +283,15 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
     }
     return source
 }
+
+internal fun pressureRecoveryWaitMs(attempt: Int, recentRecoveries: Int): Long =
+    when (attempt + recentRecoveries) {
+        0 -> 800L
+        1 -> 2_000L
+        2 -> 4_000L
+        3 -> 8_000L
+        else -> 15_000L
+    }
 
 private data class DecodedWallpaper(
     val bitmap: Bitmap, val blur: Bitmap, val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap,

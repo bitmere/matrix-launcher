@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.25 — stable
+
+- Removed rectangular dark text backings across Home clock, row headings, and card titles: replaced feathered box shaders with crisp shadow-backed typography and focused card title highlighting so bright wallpapers stay free of uneven dark blocks.
+- Eliminated multi-second black wallpaper delays on TV cold start: recovered quickly from transient startup `TRIM_MEMORY_RUNNING_CRITICAL` events when `ActivityManager.MemoryInfo.lowMemory` is false with exponential thrash-safe backoff instead of sleeping 10 seconds, resolved the cached wallpaper path eagerly in `onCreate`, published the decoded bitmap before blur/grid generation completes, fast-pathed unexpired `PersonalWallpapers.current()` lookups without directory scans, checked cancellation once per blur scanline, and stopped holding the wallpaper lock across Commons network refreshes.
+
 ## 2.7.24 — stable
 
 - Fixed Liquid Glass qualification and memory recovery on Android 12 and Android 14 TVs: removed the 1080p display cap on GPU probes so 4K Android 14 panels qualify, restored wallpaper work cleanly after memory trim or pressure, accepted `USAGE_GPU_COLOR_OUTPUT` and `DATASPACE_UNKNOWN` during AGSL toolbar readback, and skipped cross-window blur listener registration below `FULL` tier.

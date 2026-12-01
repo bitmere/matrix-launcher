@@ -304,9 +304,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         else ImageRequest.Builder(context).data(card.image).size(imageWidth, imageHeight).crossfade(false).allowRgb565(true).build()
     }
     val colors = MaterialTheme.colorScheme
-    val captions = if (home != null) {
-        rememberHomeTextSection(colors.onSurfaceVariant, bandCount = 1, scrolling = home.scrolling)
-    } else null
+    val captions = if (home != null) rememberHomeTextSection(colors.onSurfaceVariant) else null
     val badge = remember(colors.surface, colors.onSurface, colors.background) {
         HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
     }
@@ -412,7 +410,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             if (home == null || captions == null) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { artwork(Modifier.width(artworkWidth)) }
             } else {
-                HomeMediaCardContent(home, captions, artworkWidth, frameAspect, artwork, title, details)
+                HomeMediaCardContent(home, artworkWidth, frameAspect, artwork, title, details)
             }
         },
         title = {
@@ -444,7 +442,7 @@ private fun FocusAwareMediaTitle(
         title,
         Modifier.fillMaxWidth(),
         style = style,
-        color = fixedColor ?: cardTitleColor(isFocused, colors.onSurface, colors.onSurfaceVariant),
+        color = if (isFocused) colors.onSurface else (fixedColor ?: cardTitleColor(false, colors.onSurface, colors.onSurfaceVariant)),
         fontWeight = cardTitleWeight(isFocused),
         textAlign = TextAlign.Center,
         minLines = 2,
@@ -456,7 +454,6 @@ private fun FocusAwareMediaTitle(
 @Composable
 private fun HomeMediaCardContent(
     home: HomeMediaCardLayout,
-    captions: HomeTextSection,
     preferredWidth: Dp,
     aspect: Float,
     artwork: @Composable (Modifier) -> Unit,
@@ -472,7 +469,6 @@ private fun HomeMediaCardContent(
             .padding(top = MatrixLayout.posterCaptionVerticalPadding)) { title() }
         Column(Modifier.padding(horizontal = MatrixLayout.posterCaptionHorizontalPadding)
             .padding(bottom = MatrixLayout.posterCaptionVerticalPadding)) { details() }
-        Spacer(captions.captionBackground(0))
     }) { measurables, constraints ->
         val width = constraints.maxWidth
         val textConstraints = Constraints.fixedWidth(width)
@@ -491,10 +487,8 @@ private fun HomeMediaCardContent(
         val imageWidth = HomePosterLayout.artworkWidth(targetWidth,
             aspect, safeHeight, captionTitle.height, captionHeight, minimumFrame)
         val image = measurables[0].measure(Constraints.fixedWidth(imageWidth))
-        val captionBacking = measurables[3].measure(Constraints.fixed(width, captionHeight))
         layout(width, image.height + captionHeight) {
             image.placeRelative((width - image.width) / 2, 0)
-            captionBacking.placeRelative(0, image.height)
             captionTitle.placeRelative(0, image.height)
             captionDetails.placeRelative(0, image.height + captionTitle.height)
         }

@@ -325,13 +325,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                         }
                         item(key = favoritesKey, contentType = favoritesKey) {
                             Column(Modifier.onSizeChanged { favoritesHeight = it.height }) {
-                                val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
-                                    bandCount = 1,
-                                    scrolling = { list.isScrollInProgress })
+                                val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
                                 Column(Modifier.onSizeChanged { favoritesTextHeight = it.height }
                                     .padding(horizontal = MatrixLayout.homeArtworkEdge)
-                                    .width(IntrinsicSize.Max)
-                                    .then(text.band(0))) {
+                                    .width(IntrinsicSize.Max)) {
                                     Text("FAVORITES · HOLD OK TO EDIT", color = text.color,
                                         style = text.style(MaterialTheme.typography.labelMedium))
                                     Box(Modifier.padding(top = 6.dp)) {
@@ -394,9 +391,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                             }
                         }
                         if (contentRows.isEmpty()) item(key = "status", contentType = "status") {
-                            val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
-                                scrolling = { list.isScrollInProgress })
-                            Text(snapshot.status, Modifier.padding(48.dp).then(text.band(0)),
+                            val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
+                            Text(snapshot.status, Modifier.padding(48.dp),
                                 color = text.color, style = text.style(MaterialTheme.typography.bodyMedium))
                         }
                         itemsIndexed(contentRows, key = { _, row -> row.id }, contentType = { _, _ -> "channel" }) { rowIndex, row ->
@@ -464,14 +460,14 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     val inspection = LocalMatrixUiInspection.current
     val rowScrolling = remember(scrolling, state) { { scrolling() || state.isScrollInProgress } }
     Column {
-        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground, scrolling = scrolling)
+        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
         Box(Modifier.padding(horizontal = MatrixLayout.homeArtworkEdge)
             .padding(top = headingTop, bottom = headingBottom)) {
             val observe = if (firstHeading != null) Modifier.onGloballyPositioned {
                 inspection?.firstChannelHeading = it
                 firstHeading(it.size.height)
             } else Modifier
-            Text(row.title, text.band(0).then(observe),
+            Text(row.title, observe,
                 style = text.style(MaterialTheme.typography.titleLarge), color = text.color)
         }
         MatrixFocusRow(state, MatrixLayout.channelInset, preferred, rowKey, availableWidth, columns = if (portraitOnly) null else columns,
@@ -520,10 +516,9 @@ private fun HomeHeader(clockProvider: () -> LocalDateTime, locale: Locale, timeF
                        onToolFocus: (FocusRequester, String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 34.dp, start = 48.dp, end = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground,
-            bandCount = 1)
+        val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
         Box(Modifier.weight(1f)) {
-            Column(Modifier.width(IntrinsicSize.Max).then(text.band(0))) {
+            Column(Modifier.width(IntrinsicSize.Max)) {
                 Text("WELCOME HOME", color = text.color, style = text.style(MaterialTheme.typography.labelLarge),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 HomeClockText(clockProvider, timeFormat, dateFormat, locale, text)
