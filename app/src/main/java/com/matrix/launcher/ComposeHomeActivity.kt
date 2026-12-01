@@ -32,6 +32,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 
@@ -201,6 +203,7 @@ class ComposeHomeActivity : ComponentActivity() {
             }
             MatrixTheme.apply(theme)
         }
+        if (capabilities.wallpaper) lifecycleScope.launch { updateWallpaperSource(verifyHash = false) }
         // Wire the SAF launchers for the settings pages (backup + theme import).
         MatrixSaf.owner = this
         MatrixSaf.cancelPending = { documentResult.cancel() }
@@ -222,8 +225,9 @@ class ComposeHomeActivity : ComponentActivity() {
             launch { while (isActive) {
                 // Cheap variant: no wallpaper (plain background).
                 if (capabilities.wallpaper) {
-                    repository.wallpapers.refresh(false)
-                    updateWallpaperSource()
+                    updateWallpaperSource(verifyHash = false)
+                    val refreshed = repository.wallpapers.refresh(false)
+                    if (refreshed != null || wallpaper != null) updateWallpaperSource(verifyHash = true)
                 }
                 delay(60_000)
             } }
@@ -277,13 +281,34 @@ class ComposeHomeActivity : ComponentActivity() {
         }
         activeInstance = WeakReference(this)
     }
-    private suspend fun updateWallpaperSource() {
+    private val wallpaperMutex = Mutex()
+    private var wallpaperFastStamp: String? = null
+
+    private suspend fun updateWallpaperSource(verifyHash: Boolean = true) = wallpaperMutex.withLock {
         val path = repository.wallpapers.current()
-        val identity = repository.wallpapers.contentIdentity(path)
-        if (path != wallpaper || identity != wallpaperContentIdentity) {
+        if (path == null) {
+            if (wallpaper != null) {
+                wallpaper = null
+                wallpaperFastStamp = null
+                wallpaperContentIdentity = null
+                wallpaperGeneration++
+            }
+            return@withLock
+        }
+        val stamp = repository.wallpapers.fastIdentity(path)
+        if (path != wallpaper || stamp != wallpaperFastStamp) {
             wallpaper = path
-            wallpaperContentIdentity = identity
+            wallpaperFastStamp = stamp
+            wallpaperContentIdentity = null
             wallpaperGeneration++
+            if (verifyHash) wallpaperContentIdentity = repository.wallpapers.contentIdentity(path)
+            return@withLock
+        }
+        if (verifyHash) {
+            val identity = repository.wallpapers.contentIdentity(path)
+            val previous = wallpaperContentIdentity
+            wallpaperContentIdentity = identity
+            if (previous != null && identity != previous) wallpaperGeneration++
         }
     }
 

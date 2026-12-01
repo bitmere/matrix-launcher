@@ -63,11 +63,22 @@ final class PersonalWallpapers {
         if (files != null) { Arrays.sort(files); list.addAll(Arrays.asList(files)); }
     }
     synchronized File current(boolean next) {
+        String old = prefs.getString("wallpaper_current", "");
+        long due = prefs.getLong("wallpaper_changed", 0) + prefs.getInt("rotation_minutes", 30) * 60000L;
+        if (!next && System.currentTimeMillis() < due && !old.isEmpty() && old.endsWith(".jpg")
+                && prefs.getBoolean("wallpaper_reddit_removed", false)) {
+            String mode = prefs.getString("wallpaper_mode", "both");
+            if (!"off".equals(mode)) {
+                File cached = new File(old);
+                File parent = cached.getParentFile();
+                boolean allowed = (!"downloaded".equals(mode) && (local.equals(parent) || legacy.equals(parent)))
+                        || (!"local".equals(mode) && downloaded.equals(parent));
+                if (allowed && cached.isFile()) return cached;
+            }
+        }
         List<File> files = images();
         if (files.isEmpty()) return null;
-        String old = prefs.getString("wallpaper_current", "");
         File selected = null; for (File f : files) if (f.getAbsolutePath().equals(old)) selected = f;
-        long due = prefs.getLong("wallpaper_changed", 0) + prefs.getInt("rotation_minutes", 30) * 60000L;
         if (selected != null && !next && System.currentTimeMillis() < due) return selected;
         List<File> choices = new ArrayList<>(files); if (choices.size() > 1) choices.remove(selected);
         selected = choices.get(new Random().nextInt(choices.size()));

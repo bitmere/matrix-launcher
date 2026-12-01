@@ -90,4 +90,12 @@ class MatrixGlassSourceTest {
         source.loadWallpaper(source.work, load = { 1 }, publish = { published++ })
         assertEquals(1, published)
     }
+
+    @Test fun pressureRecoveryStartsFastAndBacksOffOnRepeatedTrims() {
+        assertEquals(800L, pressureRecoveryWaitMs(attempt = 0, recentRecoveries = 0))
+        assertEquals(2_000L, pressureRecoveryWaitMs(attempt = 1, recentRecoveries = 0))
+        assertEquals(2_000L, pressureRecoveryWaitMs(attempt = 0, recentRecoveries = 1))
+        assertEquals(4_000L, pressureRecoveryWaitMs(attempt = 1, recentRecoveries = 1))
+        assertEquals(15_000L, pressureRecoveryWaitMs(attempt = 5, recentRecoveries = 2))
+    }
 }
