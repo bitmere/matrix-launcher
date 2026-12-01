@@ -28,6 +28,7 @@ internal fun MatrixMediaGrid(cards: List<MediaCard>, windowWidth: androidx.compo
                 state = state,
                 modifier = Modifier
                     .fillMaxSize()
+                    .matrixScrollEdges({ state.canScrollBackward }, { state.canScrollForward })
                     .onPreviewKeyEvent { event ->
                         val isNav = event.key == Key.DirectionDown || event.key == Key.DirectionUp ||
                                     event.key == Key.DirectionLeft || event.key == Key.DirectionRight

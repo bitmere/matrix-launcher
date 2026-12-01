@@ -95,18 +95,30 @@ class GlassPolicyTest {
         val black = HomeGlassPolicy.black
         val text = HomeCrop(40f, 50f, 140f, 100f)
         val feather = HomeTextFeather.textBand(text, 1f)
-        // 12 dp horizontal and 3 dp vertical fades around the text at unit density.
-        assertEquals(HomeCrop(28f, 47f, 152f, 103f), feather.bounds)
+        // 18 dp horizontal and 14 dp vertical fades around the text at unit density.
+        assertEquals(HomeCrop(22f, 36f, 158f, 114f), feather.bounds)
         val horizontal = feather.horizontalStops()
         assertEquals(0f, horizontal[0], .001f)
-        assertEquals(12f / 124f, horizontal[1], .001f)
-        assertEquals(1f - 12f / 124f, horizontal[2], .001f)
+        assertEquals(18f / 136f, horizontal[1], .001f)
+        assertEquals(1f - 18f / 136f, horizontal[2], .001f)
         assertEquals(1f, horizontal[3], .001f)
         val vertical = feather.verticalStops()
         assertEquals(0f, vertical[0], .001f)
-        assertEquals(3f / 56f, vertical[1], .001f)
-        assertEquals(1f - 3f / 56f, vertical[2], .001f)
+        assertEquals(14f / 78f, vertical[1], .001f)
+        assertEquals(1f - 14f / 78f, vertical[2], .001f)
         assertEquals(1f, vertical[3], .001f)
+
+        val caption = HomeTextFeather.captionBand(text, 1f)
+        assertEquals(HomeCrop(28f, 42f, 152f, 108f), caption.bounds)
+        val inset = HomeTextFeather.insetBand(HomeCrop(0f, 0f, 100f, 50f), 8f, 6f)
+        assertEquals(HomeCrop(0f, 0f, 100f, 50f), inset.bounds)
+        assertEquals(0.08f, inset.horizontalStops()[1], .001f)
+        assertEquals(0.12f, inset.verticalStops()[1], .001f)
+        val tiny = HomeTextFeather.captionBand(HomeCrop(0f, 0f, 2f, 2f), 1f)
+        assertTrue(tiny.horizontalStops()[1] <= 0.45f)
+        assertTrue(tiny.verticalStops()[1] <= 0.45f)
+        assertTrue(tiny.horizontalStops()[1] < tiny.horizontalStops()[2])
+        assertTrue(tiny.verticalStops()[1] < tiny.verticalStops()[2])
         val samples = listOf(
             HomeGlassPolicy.TextSample(black, GlassContrast.text),
             HomeGlassPolicy.TextSample(white, GlassContrast.text),
@@ -124,6 +136,24 @@ class GlassPolicyTest {
                     GlassContrast.ratio(tone.foreground, composite) >= sample.target)
             }
         }
+    }
+
+    @Test fun artworkBackdropBoundsTrackActualPaletteWithoutWhiteBoxInflation() {
+        val black = HomeGlassPolicy.black
+        val white = HomeGlassPolicy.white
+        val dark = ArtworkPalette(0xff4a180a.toInt(), 0xff2c1008.toInt())
+        val (darkest, brightest) = artworkBackdropBounds(black, dark)
+        assertEquals(black, darkest)
+        val darkTone = HomeGlassPolicy.text(
+            listOf(HomeGlassPolicy.TextSample(darkest, GlassContrast.text, brightest)),
+            white, fixedForeground = true,
+        )
+        assertEquals(0.0, darkTone.opacity, .0001)
+
+        val bright = ArtworkPalette(white, white)
+        val (brightMin, brightMax) = artworkBackdropBounds(black, bright)
+        assertEquals(black, brightMin)
+        assertEquals(artworkBackdropLimit(black, white), brightMax)
     }
 
     @Test fun chromeStripeMissedByCoarseSamplingUsesTheRenderedFrostBounds() {

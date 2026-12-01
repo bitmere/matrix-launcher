@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Immutable
 import java.time.LocalDateTime
 import kotlinx.coroutines.launch
@@ -145,9 +144,11 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     val inheritedCapabilities = LocalMatrixCapabilities.current
     val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)
+    val latestClock by rememberUpdatedState(clock)
+    val clockProvider = remember { { latestClock } }
     CompositionLocalProvider(LocalMatrixGlassSource provides glassSource, LocalMatrixCapabilities provides glassCapabilities) {
     CompositionLocalProvider(LocalMatrixSurfaceVisible provides (page == "home")) {
-    MatrixHome(snapshot, loading, clock, repository, page == "home", if (glassCapabilities.wallpaper) wallpaper else null, network, request.focusReset,
+    MatrixHome(snapshot, loading, clockProvider, repository, page == "home", if (glassCapabilities.wallpaper) wallpaper else null, network, request.focusReset,
         settings = { push("settings") }, apps = { push("apps") }, refresh = { refresh(true) },
         inputs = { push("inputs") }, wifi = { open(SystemSettings.intent(context, Settings.ACTION_WIFI_SETTINGS)) }, search = { push("search") },
         appClick = { repository.appIntent(it.id)?.let(open) }, favoritesEdit = { push("favorites") },
@@ -157,10 +158,9 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
 
     if (page != "home") {
         val wide = page in listOf("apps", "favorites", "sources", "list", "search", "wallpaper-gallery") || page.startsWith("wallpaper-device:")
-        Dialog(onDismissRequest = { if (page != "order") back() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = page != "order")) {
-            MatrixDialogBlur()
+        Dialog(onDismissRequest = { if (page != "order") back() }, properties = rememberMatrixDialogProperties(dismissOnBackPress = page != "order")) {
             var sawFreshDown by remember(page) { mutableStateOf(false) }
-            BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .42f)).onPreviewKeyEvent { event ->
+            BoxWithConstraints(Modifier.fillMaxSize().background(matrixDialogScrimColor()).onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
                 val isSelect = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
                     native.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
@@ -246,7 +246,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         }
                         "data-credits" -> MatrixDataCredits(::back)
                         "licenses" -> MatrixLicenseScreen(::back)
-                        "inputs" -> MatrixMenu("Inputs", inputs.map { MatrixMenuItem(it.title, id = it.id) }, ::back, inputError) { open(inputs[it].intent) }
+                        "inputs" -> MatrixMenu("Inputs", inputs.map { MatrixMenuItem(it.title, id = it.id) }, ::back, inputError) { inputs.getOrNull(it)?.intent?.let(open) }
                         "order" -> orderPage?.let { MatrixOrder(it, repository, refresh, ::back) }
                         "list" -> MatrixList(listData, listError, listPage, windowWidth, MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode), repository,
                             ::back, ::goHome, { listPage++; listAtFirst = true }, listReset, { listAtFirst = it }, destination, ::toggleListPin, ::activate)

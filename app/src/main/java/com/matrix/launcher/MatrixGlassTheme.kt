@@ -22,9 +22,12 @@ internal object MatrixGlass {
         val alpha = scrim.tintAlpha + scrim.alpha * (1 - scrim.tintAlpha)
         val mix = if (alpha == 0.0) 0.0 else scrim.tintAlpha / alpha
         val fill = Color(GlassContrast.over(analysis.tint, mix, scrim.base)).copy(alpha = alpha.toFloat())
+        val scrimRim = if (GlassContrast.luminance(foreground.toArgb()) > .179) {
+            Color(GlassContrast.over(HomeGlassPolicy.white, .55, analysis.tint))
+        } else Color(analysis.tint)
         val edge = Brush.linearGradient(listOf(
-            Color(analysis.tint).copy(alpha = scrim.highlightAlpha.toFloat()),
-            Color.Transparent, Color(analysis.tint).copy(alpha = (scrim.highlightAlpha * .5).toFloat())))
+            scrimRim.copy(alpha = scrim.highlightAlpha.toFloat()),
+            Color.Transparent, scrimRim.copy(alpha = (scrim.highlightAlpha * .5).toFloat())))
         val litAlpha = alpha + scrim.highlightAlpha * (1 - alpha)
         val litMix = if (litAlpha == 0.0) 0.0 else scrim.highlightAlpha / litAlpha
         val lit = Color(GlassContrast.over(analysis.tint, litMix, fill.toArgb())).copy(alpha = litAlpha.toFloat())

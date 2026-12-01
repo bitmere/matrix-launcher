@@ -64,14 +64,20 @@ internal object GlassContrast {
     fun scrim(foreground: Int, tint: Int, tintAlpha: Double, highlightAlpha: Double,
               minimum: Double, target: Double = text): GlassScrim {
         val base = contrastingBase(foreground)
+        val black = 0xff000000.toInt()
+        val white = -1
         for (step in (minimum * 1000).roundToInt()..1000) {
             val alpha = step / 1000.0
-            fun composite(bg: Int, highlight: Int, edge: Double) = over(highlight, edge, over(tint, tintAlpha, over(base, alpha, bg)))
-            val extremes = listOf(0xff000000.toInt(), -1)
-            if (extremes.all { bg -> extremes.all { highlight ->
-                    listOf(0.0, highlightAlpha).all { edge -> ratio(foreground, composite(bg, highlight, edge)) >= target }
-                } })
+            val tintedBlack = over(tint, tintAlpha, over(base, alpha, black))
+            val tintedWhite = over(tint, tintAlpha, over(base, alpha, white))
+            if (ratio(foreground, tintedBlack) >= target &&
+                ratio(foreground, tintedWhite) >= target &&
+                ratio(foreground, over(black, highlightAlpha, tintedBlack)) >= target &&
+                ratio(foreground, over(white, highlightAlpha, tintedBlack)) >= target &&
+                ratio(foreground, over(black, highlightAlpha, tintedWhite)) >= target &&
+                ratio(foreground, over(white, highlightAlpha, tintedWhite)) >= target) {
                 return GlassScrim(base, alpha, tintAlpha, highlightAlpha)
+            }
         }
         return GlassScrim(base, 1.0, 0.0, 0.0)
     }
@@ -97,10 +103,32 @@ internal const val artworkPrimaryAlpha = 84
 internal const val artworkSecondaryAlpha = 65
 internal const val artworkEdgeAlpha = 30
 
+private val artworkLobeAlphas = intArrayOf(artworkPrimaryAlpha, artworkSecondaryAlpha, artworkEdgeAlpha)
+
 internal fun artworkBackdropLimit(base: Int, extreme: Int): Int =
     listOf(artworkPrimaryAlpha, artworkSecondaryAlpha, artworkEdgeAlpha).fold(base) { pixel, alpha ->
         GlassContrast.over(extreme, (alpha + 1) / 255.0, pixel)
     }
+
+/** Tight per-channel [darkest, brightest] bounds across BackdropTextures lobes for [palette] over [base]. */
+internal fun artworkBackdropBounds(base: Int, palette: ArtworkPalette): Pair<Int, Int> {
+    fun bound(channel: Int, pickMax: Boolean): Int {
+        var cur = base ushr channel and 255
+        val p = palette.primary ushr channel and 255
+        val s = palette.secondary ushr channel and 255
+        val ext = if (pickMax) maxOf(cur, p, s) else minOf(cur, p, s)
+        for (alpha in artworkLobeAlphas) {
+            val a = (alpha + 1) / 255.0
+            if ((pickMax && ext > cur) || (!pickMax && ext < cur)) {
+                cur = (ext * a + cur * (1.0 - a)).roundToInt().coerceIn(0, 255)
+            }
+        }
+        return cur
+    }
+    fun pack(pickMax: Boolean) = 0xff000000.toInt() or
+        (bound(16, pickMax) shl 16) or (bound(8, pickMax) shl 8) or bound(0, pickMax)
+    return pack(pickMax = false) to pack(pickMax = true)
+}
 
 /**
  * Solves Home chrome and text colors from measured bounds off the draw path. Uses
@@ -260,20 +288,24 @@ internal object HomeGlassPolicy {
 
 /** A full-strength text region with a transparent edge on each axis. */
 internal class HomeTextFeather private constructor(val bounds: HomeCrop, private val x: Float, private val y: Float) {
-    private fun stops(edge: Float) = floatArrayOf(0f, edge, 1f - edge, 1f)
+    private fun stops(edge: Float): FloatArray {
+        val clamped = edge.coerceIn(0f, 0.45f)
+        return floatArrayOf(0f, clamped, 1f - clamped, 1f)
+    }
 
-    fun horizontalStops() = stops(x / bounds.width)
-    fun verticalStops() = stops(y / bounds.height)
+    fun horizontalStops() = stops(if (bounds.width > 0f) x / bounds.width else 0f)
+    fun verticalStops() = stops(if (bounds.height > 0f) y / bounds.height else 0f)
 
     companion object {
-        fun textBand(text: HomeCrop, density: Float) = around(text, 12 * density, 3 * density)
-        fun captionBand(band: HomeCrop, density: Float) = inside(band, 6 * density, 4 * density)
+        fun textBand(text: HomeCrop, density: Float) = around(text, 18 * density, 14 * density)
+        fun captionBand(band: HomeCrop, density: Float) = around(band, 12 * density, 8 * density)
+
+        /** Keeps feathered margins inside a clipped container such as a card caption slot. */
+        fun insetBand(band: HomeCrop, x: Float, y: Float) =
+            HomeTextFeather(band, x.coerceAtMost(band.width * 0.45f), y.coerceAtMost(band.height * 0.45f))
 
         private fun around(text: HomeCrop, x: Float, y: Float) =
             HomeTextFeather(HomeCrop(text.left - x, text.top - y, text.right + x, text.bottom + y), x, y)
-
-        private fun inside(band: HomeCrop, x: Float, y: Float) =
-            HomeTextFeather(band, x.coerceAtMost(band.width / 4), y.coerceAtMost(band.height / 4))
     }
 }
 

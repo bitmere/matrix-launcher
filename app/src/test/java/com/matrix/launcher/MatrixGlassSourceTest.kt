@@ -1,5 +1,6 @@
 package com.matrix.launcher
 
+import android.content.ComponentCallbacks2
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -41,6 +42,52 @@ class MatrixGlassSourceTest {
         val recovered = source.work
         assertTrue(recovered.allowed)
         source.loadWallpaper(recovered, load = { 1 }, publish = { published++ })
+        assertEquals(1, published)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun trimLevelsDistinguishModerateLowUiHiddenBackgroundAndCritical() = runBlocking {
+        val source = MatrixGlassSource()
+        val ready = WallpaperWorkState.Stopped.resume()
+        source.changeWork(ready)
+
+        // Moderate and foreground running-low trim do not park into pressure.
+        source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE, foreground = true)
+        assertEquals(ready, source.work)
+        source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, foreground = true)
+        assertEquals(ready, source.work)
+
+        // UI-hidden and background trims stop work so ON_RESUME restores READY.
+        source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, foreground = true)
+        assertFalse(source.work.allowed)
+        assertFalse(source.work.pressured)
+        source.changeWork(source.work.resume())
+        assertTrue(source.work.allowed)
+
+        source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, foreground = false)
+        assertFalse(source.work.allowed)
+        assertFalse(source.work.pressured)
+        source.changeWork(source.work.resume())
+        assertTrue(source.work.allowed)
+
+        // Running-critical in foreground enters PRESSURE and can recover cleanly.
+        val beforeCritical = source.work
+        var published = 0
+        val job = launch {
+            source.loadWallpaper(beforeCritical, load = { delay(10_000); 1 }, publish = { published++ })
+        }
+        delay(100)
+        source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, foreground = true)
+        runCatching { job.join() }
+        assertTrue(job.isCancelled)
+        assertTrue(source.work.pressured)
+        assertFalse(source.work.allowed)
+        assertEquals(0, published)
+
+        source.changeWork(source.work.recoverFromPressure())
+        assertTrue(source.work.allowed)
+        assertFalse(source.work.pressured)
+        source.loadWallpaper(source.work, load = { 1 }, publish = { published++ })
         assertEquals(1, published)
     }
 }

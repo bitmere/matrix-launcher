@@ -31,7 +31,7 @@ internal fun MatrixClockScreen() {
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM", locale) }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val wallpapers = remember { MatrixWallpaperRepository(context, context.getSharedPreferences("personal_home", 0)) }
+    val wallpapers = remember { MatrixWallpaperRepository(context, context.getSharedPreferences(MatrixPrefs.FILE, 0)) }
     var image by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (isActive) { now = LocalDateTime.now(); image = wallpapers.current(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
@@ -40,8 +40,8 @@ internal fun MatrixClockScreen() {
         image?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .7f)))
         Column(Modifier.offset { IntOffset(((now.minute % 7 - 3) * 12).dp.roundToPx(), ((now.minute % 5 - 2) * 10).dp.roundToPx()) }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(now.format(timeFormat), style = MaterialTheme.typography.displayLarge)
-            Text(now.format(dateFormat), style = MaterialTheme.typography.bodyLarge)
+            Text(now.format(timeFormat), style = MaterialTheme.typography.displayLarge, color = Color.White)
+            Text(now.format(dateFormat), style = MaterialTheme.typography.bodyLarge, color = Color.White)
         }
     }
 }

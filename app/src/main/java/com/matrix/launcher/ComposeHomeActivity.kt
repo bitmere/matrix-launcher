@@ -18,6 +18,7 @@ import java.io.FileDescriptor
 import java.io.PrintWriter
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
@@ -25,6 +26,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import java.lang.ref.WeakReference
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,7 +50,7 @@ class ComposeHomeActivity : ComponentActivity() {
     private val remoteConfig = RemoteConfig.Loader()
     private var request by mutableStateOf(HomeNavigationRequest())
     private var wallpaperContentIdentity: String? = null
-    private var wallpaperGeneration by mutableStateOf(0L)
+    private var wallpaperGeneration by mutableLongStateOf(0L)
     private var wallpaper by mutableStateOf<String?>(null)
     private var network by mutableStateOf(NetworkState())
     private var wallpaperJob: Job? = null
@@ -229,7 +231,9 @@ class ComposeHomeActivity : ComponentActivity() {
         } }
     }
     override fun onStart() {
-        super.onStart(); listingsAllowed = checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED
+        super.onStart()
+        claimActiveInstance()
+        listingsAllowed = checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED
         HomeRecovery.verifyWhenVisible(this); refresh(); scheduleIdle()
         observeListings()
         nowPlayingJob = lifecycleScope.launch {
@@ -247,7 +251,7 @@ class ComposeHomeActivity : ComponentActivity() {
         }
     }
     override fun onResume() {
-        super.onResume(); stoppedSinceResume = false
+        super.onResume(); claimActiveInstance(); stoppedSinceResume = false
     }
     override fun onStop() {
         nowPlayingJob?.cancel(); nowPlayingJob = null
@@ -255,11 +259,23 @@ class ComposeHomeActivity : ComponentActivity() {
         idleHandler.removeCallbacks(idleClock)
         if (observing) { contentResolver.unregisterContentObserver(observer); observing = false }
         refreshJob?.cancel(); super.onStop()
+        val active = activeInstance?.get()
+        if (active != null && active !== this && !isFinishing && !isDestroyed) finishAndRemoveTask()
     }
     override fun onDestroy() {
+        if (activeInstance?.get() === this) activeInstance = null
         MatrixSaf.release(this)
         documentResult.cancel()
         noticeToast?.cancel(); remoteConfig.cancel(); unregisterReceiver(packages); repository.clear(); super.onDestroy()
+    }
+    private fun claimActiveInstance() {
+        val previous = activeInstance?.get()
+        if (previous != null && previous !== this && !previous.isFinishing && !previous.isDestroyed &&
+            !previous.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            previous.finishAndRemoveTask()
+        }
+        activeInstance = WeakReference(this)
     }
     private suspend fun updateWallpaperSource() {
         val path = repository.wallpapers.current()
@@ -332,6 +348,10 @@ class ComposeHomeActivity : ComponentActivity() {
     private fun notice(message: String) {
         noticeToast?.cancel()
         noticeToast = Toast.makeText(this, message, Toast.LENGTH_LONG).also { it.show() }
+    }
+
+    companion object {
+        private var activeInstance: WeakReference<ComposeHomeActivity>? = null
     }
 }
 

@@ -46,7 +46,9 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
     val palette = remember(ambient) { ArtworkPalette.app(ambient) }
     var focused by remember { mutableStateOf(false) }
     var focusedCommand by remember { mutableStateOf<NowPlayingCommand?>(null) }
-    val rotation = rememberMatrixFocusRotation(focused, LocalMatrixCapabilities.current.animations)
+    val capabilities = LocalMatrixCapabilities.current
+    val showGlow = capabilities.material != MatrixMaterialQuality.CHEAP
+    val rotation = rememberMatrixFocusRotation(focused, capabilities.animations)
     val borderHolder = remember { MatrixGlassBorderHolder() }
     val radius = MatrixLayout.panelCorner
     val spread = MatrixLayout.focusHaloSpread
@@ -63,11 +65,13 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
         .focusProperties { onExit = {
             if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
         } }.focusGroup()) {
-        Spacer(Modifier.matchParentSize().drawBehind {
-            if (!focused) return@drawBehind
-            borderHolder.resolve(size.width, size.height, 0f, radius.toPx(), .75.dp.toPx(), spread.toPx(), palette)
-                ?.let { border -> drawIntoCanvas { border.drawGlow(it.nativeCanvas, rotation.value) } }
-        })
+        if (showGlow) {
+            Spacer(Modifier.matchParentSize().drawBehind {
+                if (!focused) return@drawBehind
+                borderHolder.resolve(size.width, size.height, 0f, radius.toPx(), .75.dp.toPx(), spread.toPx(), palette)
+                    ?.let { border -> drawIntoCanvas { border.drawGlow(it.nativeCanvas, rotation.value) } }
+            })
+        }
         HomeChrome(path, role = MatrixGlass.Role.NowPlaying, scrolling = scrolling) { chrome ->
             val foreground = Color(chrome.foreground)
             Row(Modifier.fillMaxWidth()
@@ -81,7 +85,7 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
                     horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap)) {
                     val context = LocalContext.current
                     val artworkRequest = remember(context, item.artwork) {
-                        item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).build() }
+                        item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).crossfade(false).allowRgb565(true).build() }
                     }
                     Box(Modifier.size(76.dp).clip(RoundedCornerShape(MatrixLayout.cardCorner))
                         .background(foreground.copy(alpha = matrixButtonFaceAlpha)), contentAlignment = Alignment.Center) {

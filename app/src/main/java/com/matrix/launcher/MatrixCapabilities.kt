@@ -6,10 +6,12 @@ import androidx.compose.runtime.compositionLocalOf
 internal enum class MatrixMaterialQuality { FULL, STATIC, CHEAP }
 internal enum class MatrixMotionPolicy { NORMAL, REDUCED }
 
+@ConsistentCopyVisibility
 internal data class WallpaperWorkState private constructor(private val mode: Mode, private val epoch: Long) {
     private enum class Mode { READY, PRESSURE, STOPPED, FAILED }
 
     val allowed get() = mode == Mode.READY
+    val pressured get() = mode == Mode.PRESSURE
 
     fun trim(foreground: Boolean) = when {
         mode == Mode.FAILED -> this
@@ -19,6 +21,7 @@ internal data class WallpaperWorkState private constructor(private val mode: Mod
 
     fun stop() = if (mode == Mode.FAILED) this else moveTo(Mode.STOPPED)
     fun resume() = if (mode == Mode.STOPPED) moveTo(Mode.READY) else this
+    fun recoverFromPressure() = if (mode == Mode.PRESSURE) moveTo(Mode.READY) else this
     fun fail() = moveTo(Mode.FAILED)
     fun accepts(started: WallpaperWorkState) = allowed && this == started
 

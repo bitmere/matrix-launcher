@@ -25,7 +25,7 @@ internal fun MatrixHomeControlScreen(page: String, repository: ComposeHomeReposi
         notice("Enable this app's Home control in Accessibility and turn off other launcher overrides first.")
         open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
-    val config by produceState<RemoteConfig?>(null, revision) {
+    val config by produceState<RemoteConfig?>(null, Unit) {
         value = withContext(Dispatchers.IO) { RemoteConfig.load(context.applicationContext) }
     }
     if (config == null) { MatrixStatusPage("Home controls", "Reading remote configuration...", true, back); return }

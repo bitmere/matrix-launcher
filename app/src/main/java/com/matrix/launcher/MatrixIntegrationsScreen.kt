@@ -121,7 +121,7 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
             }
 
             val choices = models.map { model ->
-                SettingAction(model.label, model.description + " · " + model.id, selected = current == model.id) {
+                SettingAction(model.label, model.description + " · " + model.id, selected = current == model.id, id = model.id) {
                     search.ai.selectedModel = model.id; search.clearCache(); revision++; back()
                 }
             } + listOf(

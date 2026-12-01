@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 private data class BackdropKey(val palette: ArtworkPalette, val base: Int, val width: Int, val height: Int)
@@ -148,7 +149,6 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
     val cheap = LocalMatrixCapabilities.current.material == MatrixMaterialQuality.CHEAP
     val base = if (panel) colorResource(R.color.home_panel).toArgb() else MaterialTheme.colorScheme.background.toArgb()
     val fallback = colorResource(R.color.home_surface).toArgb()
-    val palette = if (cheap || panel) null else if (artworkBackdrop) MatrixAppearance.palette ?: ArtworkPalette.app(fallback) else null
     val source = LocalMatrixGlassSource.current
     val state = remember(base) { MatrixBackdropState(base) }
     // Menu/grid edge fades sample panel pixels, never activity coordinates across a Dialog window.
@@ -163,23 +163,32 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
     }
     val view = LocalView.current
     val transitions = LocalMatrixCapabilities.current.transitions
-    LaunchedEffect(state, palette, state.size, transitions) {
-        if (palette == null) { state.frame = null; state.fraction.snapTo(1f); return@LaunchedEffect }
-        if (state.size == IntSize.Zero) return@LaunchedEffect
-        delay(35)
-        val old = state.frame
-        val progress = state.fraction.value
-        val (previous, target) = withContext(Dispatchers.Default) {
-            val next = BackdropTextures.get(palette, base, state.size)
-            // Only snapshot the blended transition frame when mid-animation; skip the allocation at rest.
-            val snap = if (old != null && progress < .999f) BackdropTextures.snapshot(old, progress) else old?.current
-            snap to next
+    LaunchedEffect(state, cheap, panel, artworkBackdrop, base, transitions) {
+        if (cheap || panel || !artworkBackdrop) {
+            state.frame = null
+            state.fraction.snapTo(1f)
+            return@LaunchedEffect
         }
-        if (old?.current === target && progress >= .999f) return@LaunchedEffect
-        state.fraction.snapTo(if (previous == null) 1f else 0f)
-        state.frame = BackdropFrame(previous, target)
-        if (previous != null && transitions) state.fraction.animateTo(1f, tween(320))
-        state.frame = BackdropFrame(null, target)
+        snapshotFlow {
+            val palette = MatrixAppearance.palette ?: ArtworkPalette.app(fallback)
+            palette to state.size
+        }.collectLatest { (palette, size) ->
+            if (size == IntSize.Zero) return@collectLatest
+            delay(35)
+            val old = state.frame
+            val progress = state.fraction.value
+            val (previous, target) = withContext(Dispatchers.Default) {
+                val next = BackdropTextures.get(palette, base, size)
+                // Only snapshot the blended transition frame when mid-animation; skip the allocation at rest.
+                val snap = if (old != null && progress < .999f) BackdropTextures.snapshot(old, progress) else old?.current
+                snap to next
+            }
+            if (old?.current === target && progress >= .999f) return@collectLatest
+            state.fraction.snapTo(if (previous == null) 1f else 0f)
+            state.frame = BackdropFrame(previous, target)
+            if (previous != null && transitions) state.fraction.animateTo(1f, tween(320))
+            state.frame = BackdropFrame(null, target)
+        }
     }
     val backdropDraw = Modifier.drawBehind { drawIntoCanvas { state.draw(it.nativeCanvas) } }
     Box(modifier.fillMaxSize().onSizeChanged { state.size = it; if (!panel) source?.size = it }.onGloballyPositioned {

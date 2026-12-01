@@ -7,9 +7,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -21,8 +27,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.tv.material3.Border
@@ -52,10 +56,45 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+    val textState = rememberTextFieldState(value)
+    val latestValue by rememberUpdatedState(value)
+    val latestChanged by rememberUpdatedState(changed)
+    LaunchedEffect(value) {
+        if (textState.text.toString() != value) textState.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect { current ->
+            if (current != latestValue) latestChanged(current)
+        }
+    }
     var editing by remember { mutableStateOf(false) }
     fun finish(action: () -> Unit) { keyboard?.hide(); editing = false; action() }
     fun stopEditing() { finish { scope.launch { withFrameNanos { }; focus.requestFocus() } } }
     BackHandler(editing) { stopEditing() }
+    val fieldStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
+    val cursor = SolidColor(colors.onSurface)
+    val actionHandler = KeyboardActionHandler {
+        when (imeAction) {
+            ImeAction.Done, ImeAction.Search -> finish(submit)
+            else -> finish(next)
+        }
+    }
+    val decorator = TextFieldDecorator { inner ->
+        Box(contentAlignment = Alignment.CenterStart) {
+            if (textState.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+            inner()
+        }
+    }
+    val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 16.dp)
+        .focusRequester(textFocus)
+        .semantics { contentDescription = label }.onFocusChanged { if (it.isFocused) editing = true }
+        .onPreviewKeyEvent { event ->
+            when (event.key) {
+                Key.Back, Key.Escape -> { if (event.type == KeyEventType.KeyUp) stopEditing(); true }
+                Key.DirectionDown -> { if (event.type == KeyEventType.KeyDown) finish(next); true }
+                else -> false
+            }
+        }
     Column(modifier) {
         if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 8.dp))
         Surface(onClick = { editing = true; textFocus.requestFocus(); keyboard?.show() },
@@ -65,24 +104,29 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
             colors = ClickableSurfaceDefaults.colors(containerColor = MatrixControlStyle.fill(colors), contentColor = colors.onSurface,
                 focusedContainerColor = MatrixControlStyle.fill(colors), focusedContentColor = colors.onSurface),
             border = ClickableSurfaceDefaults.border(border = Border(MatrixControlStyle.stroke(colors)), focusedBorder = Border(BorderStroke(1.5.dp, colors.onSurface)))) {
-            BasicTextField(value = value, onValueChange = changed, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.onSurface),
-                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(imeAction = imeAction),
-                keyboardActions = KeyboardActions(onNext = { finish(next) }, onDone = { finish(submit) }, onSearch = { finish(submit) }),
-                decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-                    inner()
-                } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 16.dp).focusRequester(textFocus)
-                    .semantics { contentDescription = label }.onFocusChanged { if (it.isFocused) editing = true }
-                    .onPreviewKeyEvent { event ->
-                        when (event.key) {
-                            Key.Back, Key.Escape -> { if (event.type == KeyEventType.KeyUp) stopEditing(); true }
-                            Key.DirectionDown -> { if (event.type == KeyEventType.KeyDown) finish(next); true }
-                            else -> false
-                        }
-                    })
+            if (secret) {
+                BasicSecureTextField(
+                    state = textState,
+                    textStyle = fieldStyle,
+                    cursorBrush = cursor,
+                    textObfuscationMode = TextObfuscationMode.Hidden,
+                    keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                    onKeyboardAction = actionHandler,
+                    decorator = decorator,
+                    modifier = fieldModifier,
+                )
+            } else {
+                BasicTextField(
+                    state = textState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = fieldStyle,
+                    cursorBrush = cursor,
+                    keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                    onKeyboardAction = actionHandler,
+                    decorator = decorator,
+                    modifier = fieldModifier,
+                )
+            }
         }
     }
 }

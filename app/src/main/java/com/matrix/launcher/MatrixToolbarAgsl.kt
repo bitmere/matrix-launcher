@@ -44,7 +44,7 @@ private suspend inline fun readAgslToolbarWarp(
         .setDefaultHardwareBufferFormat(HardwareBuffer.RGBA_8888)
         .setDefaultDataSpace(DataSpace.DATASPACE_SRGB)
         .setMaxImages(1)
-        .setUsage(HardwareBuffer.USAGE_CPU_READ_OFTEN)
+        .setUsage(HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_OFTEN)
         .build()
     reader.use {
         val node = RenderNode("Matrix toolbar lens")
@@ -83,7 +83,8 @@ private suspend inline fun readAgslToolbarWarp(
             }
             image?.use { output ->
                 if (!deadline.hasTime() || output.width != width || output.height != height ||
-                    output.format != PixelFormat.RGBA_8888 || output.dataSpace != DataSpace.DATASPACE_SRGB) return
+                    output.format != PixelFormat.RGBA_8888 ||
+                    (output.dataSpace != DataSpace.DATASPACE_SRGB && output.dataSpace != DataSpace.DATASPACE_UNKNOWN)) return
                 if (!readbackFenceReady(deadline, { output.fence }, { it.isValid }) { fence, timeout ->
                         fence.await(timeout)
                     }) return
@@ -101,8 +102,7 @@ private suspend inline fun readAgslToolbarWarp(
                         writeToolbarRaster(geometry) { y, row ->
                             for (x in row.indices) {
                                 val rgba = buffer.getInt(y * stride + x * 4)
-                                check(rgba and 255 == 255)
-                                row[x] = Integer.rotateRight(rgba, 8)
+                                row[x] = HomeGlassPolicy.black or Integer.rotateRight(rgba, 8)
                             }
                         }
                     },

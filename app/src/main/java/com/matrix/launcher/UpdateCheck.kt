@@ -65,9 +65,11 @@ internal object UpdateCheck {
         val selected = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
         fun asset(name: String, max: Long): Pair<String, Long> {
             val match = selected.singleOrNull { it.opt("name") == name } ?: throw InvalidAssets()
-            val size = when (val raw = match.opt("size")) {
+            val raw: Any? = match.opt("size")
+            val size = when (raw) {
                 is Int -> raw.toLong()
                 is Long -> raw
+                null -> throw InvalidAssets()
                 else -> throw InvalidAssets()
             }
             val url = match.opt("browser_download_url") as? String ?: throw InvalidAssets()

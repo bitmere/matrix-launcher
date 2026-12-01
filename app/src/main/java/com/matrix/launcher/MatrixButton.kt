@@ -168,12 +168,12 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
         plume.setLocalMatrix(matrix)
         paint.shader = plume
         paint.style = android.graphics.Paint.Style.STROKE
-        // Eight overlapping low-alpha bands soften the edge; angular peaks form moving plumes.
+        // Four overlapping low-alpha bands soften the edge with half the GPU stroke overdraw on API 31/32.
         val breath = .88f + .12f * kotlin.math.sin(degrees * Math.PI / 60).toFloat()
-        for (band in 8 downTo 1) {
-            val distance = band / 8f
+        for (band in 4 downTo 1) {
+            val distance = band / 4f
             paint.strokeWidth = stroke + spread * distance * breath * 2
-            paint.alpha = (255 * alpha * .22f * (1f - distance * .85f)).toInt().coerceIn(0, 255)
+            paint.alpha = (255 * alpha * .34f * (1f - distance * .75f)).toInt().coerceIn(0, 255)
             canvas.drawRoundRect(bounds, radius, radius, paint)
         }
     }
