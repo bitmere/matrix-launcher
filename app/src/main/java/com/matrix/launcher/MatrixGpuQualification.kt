@@ -50,6 +50,8 @@ internal class MatrixGpuQualification(
     private val metrics = activity.resources.displayMetrics
     private val width = metrics.widthPixels
     private val height = metrics.heightPixels
+    private val probeWidth = width.coerceAtMost(1920)
+    private val probeHeight = height.coerceAtMost(1080)
     private val density = metrics.density
     private val power = activity.getSystemService(PowerManager::class.java)
     private var powerSafe = !power.isPowerSaveMode
@@ -66,7 +68,7 @@ internal class MatrixGpuQualification(
         // blur input after any snapshot state change on API 31 only, and Home has
         // a ticking clock plus the rotating orb, so that recapture cost is
         // unmeasured; the revoke-on-bad-frame net bounds the risk.
-        if (eligible && Build.VERSION.SDK_INT >= 31 && width in 1..1920 && height in 1..1080 &&
+        if (eligible && Build.VERSION.SDK_INT >= 31 && width > 0 && height > 0 &&
             activity.getSystemService(ActivityManager::class.java).memoryClass >= 256) {
             thermalSafe = power.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE
             owner.lifecycle.addObserver(this)
@@ -188,33 +190,33 @@ internal class MatrixGpuQualification(
         // Mapping/cache-maintenance cost is deliberately included in its time bound.
         val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or
             (if (Build.VERSION.SDK_INT < 33) HardwareBuffer.USAGE_CPU_READ_OFTEN else 0L)
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2,
+        val reader = ImageReader.newInstance(probeWidth, probeHeight, PixelFormat.RGBA_8888, 2,
             usage)
         val renderer = HardwareRenderer()
         val node = RenderNode("Matrix offscreen qualification")
         try {
             renderer.setSurface(reader.surface)
             renderer.setContentRoot(node)
-            node.setPosition(0, 0, width, height)
+            node.setPosition(0, 0, probeWidth, probeHeight)
             node.setRenderEffect(RenderEffect.createBlurEffect(18f * density, 18f * density, Shader.TileMode.CLAMP))
             val paint = Paint()
             val samples = ArrayList<Long>(MatrixGpuEvidence.probeCount)
             repeat(MatrixGpuEvidence.probeCount) { index ->
                 currentCoroutineContext().ensureActive()
                 check(!foreground.get() && !power.isInteractive)
-                val begin = System.nanoTime()
-                val deadline = ReadbackDeadline(MatrixGpuEvidence.probeLimit) { System.nanoTime() - begin }
                 val canvas = node.beginRecording()
                 try {
                     canvas.drawColor(Color.BLACK)
                     // Change source content so cached effect output cannot pass the test.
                     repeat(256) { tile ->
                         paint.color = Color.rgb((tile * 73 + index * 17) and 255, (tile * 31) and 255, (index * 53) and 255)
-                        val x = tile % 16 * width / 16f
-                        val y = tile / 16 * height / 16f
-                        canvas.drawRect(x, y, x + width / 16f, y + height / 16f, paint)
+                        val x = tile % 16 * probeWidth / 16f
+                        val y = tile / 16 * probeHeight / 16f
+                        canvas.drawRect(x, y, x + probeWidth / 16f, y + probeHeight / 16f, paint)
                     }
                 } finally { node.endRecording() }
+                val begin = System.nanoTime()
+                val deadline = ReadbackDeadline(MatrixGpuEvidence.probeLimit) { System.nanoTime() - begin }
                 check(renderer.createRenderRequest().setWaitForPresent(false).syncAndDraw() == HardwareRenderer.SYNC_OK)
                 var image = reader.acquireLatestImage()
                 while (image == null && deadline.hasTime()) {

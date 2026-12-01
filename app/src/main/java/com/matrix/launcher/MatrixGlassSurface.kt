@@ -87,7 +87,7 @@ internal fun HomeChrome(
         HeaderTreatment.SOLID -> null
     }
     val current = solved?.second ?: fallbackTone
-    fun verified() = solved != null && frost != null && source != null && source.homeFrost === frost &&
+    fun verified() = solved != null && source != null && frost != null && source.homeFrost === frost &&
         crop.value == solved.first && source.size.width == frost.key.displayWidth &&
         source.size.height == frost.key.displayHeight
     val paintedWarp = warped?.takeIf { treatment == it.request.backend.treatment }
@@ -186,25 +186,35 @@ private fun Modifier.homeGlass(
     val shape = remember(corner) { RoundedCornerShape(corner) }
     val shadowModifier = if (shadow) Modifier.dropShadow(shape, Shadow(radius = 6.dp,
         color = Color.Black.copy(alpha = .12f), offset = DpOffset(0.dp, 2.dp))) else Modifier
-    return then(shadowModifier).clip(shape).drawWithCache {
-        val display = if (path != HeaderTreatment.SOLID) source?.size ?: IntSize.Zero else IntSize.Zero
-        val window = RectF()
-        val panel = warp?.let { RectF(0f, 0f, size.width, size.height) }
-        val warpPaint = warp?.let { Paint(Paint.FILTER_BITMAP_FLAG) }
-        val dim = if (display.height > 0) {
-            val stops = (source?.key?.dim ?: GlassDim()).stops
-            ShaderBrush(LinearGradient(0f, 0f, 0f, display.height.toFloat(), stops, null, Shader.TileMode.CLAMP))
+    val currentFill by rememberUpdatedState(fill)
+    val currentWarp by rememberUpdatedState(warp)
+    val currentOnTreatment by rememberUpdatedState(onTreatment)
+    val currentFillForFrame by rememberUpdatedState(fillForFrame)
+    val window = remember { RectF() }
+    val panel = remember { RectF() }
+    val warpPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+    val display = if (path != HeaderTreatment.SOLID) source?.size ?: IntSize.Zero else IntSize.Zero
+    val dimSpec = if (display.height > 0) source?.key?.dim ?: GlassDim() else null
+    val dim = remember(display.height, dimSpec) {
+        if (display.height > 0 && dimSpec != null) {
+            ShaderBrush(LinearGradient(0f, 0f, 0f, display.height.toFloat(), dimSpec.stops, null, Shader.TileMode.CLAMP))
         } else null
+    }
+    return then(shadowModifier).clip(shape).drawWithCache {
+        panel.set(0f, 0f, size.width, size.height)
         val edge = Brush.linearGradient(0f to rim, .60f to rim.copy(alpha = 0f),
             end = Offset(size.width * .38f, size.height))
+        val cornerRadius = CornerRadius(corner.toPx())
+        val strokeWidth = MatrixGlass.edgeWidth.toPx() * 2
         onDrawWithContent {
-            val frameFill = fillForFrame?.invoke(size) ?: fill
+            val activeWarp = currentWarp
+            val frameFill = currentFillForFrame?.invoke(size) ?: currentFill
             val bounds = crop.value
             val frame = if (dim != null && source != null && bounds != null) {
-                val ready = if (path == HeaderTreatment.FROST) source.blurred != null else warp != null
+                val ready = if (path == HeaderTreatment.FROST) source.blurred != null else activeWarp != null
                 drawHomeGlassFrame(path, ready, frameFill, drawFill = { drawRect(it) }) { displayed ->
-                    if (displayed != HeaderTreatment.FROST && warp != null && panel != null) {
-                        drawIntoCanvas { it.nativeCanvas.drawBitmap(warp.bitmap, null, panel, warpPaint) }
+                    if (displayed != HeaderTreatment.FROST && activeWarp != null) {
+                        drawIntoCanvas { it.nativeCanvas.drawBitmap(activeWarp.bitmap, null, panel, warpPaint) }
                     } else {
                         window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
                         drawIntoCanvas { source.drawFrost(it.nativeCanvas, window, transition = false) }
@@ -218,10 +228,9 @@ private fun Modifier.homeGlass(
                 HeaderTreatment.SOLID
             }
             drawContent()
-            val stroke = MatrixGlass.edgeWidth.toPx()
             // The clip retains the inside half of the perimeter stroke.
-            drawRoundRect(edge, cornerRadius = CornerRadius(corner.toPx()), style = Stroke(stroke * 2))
-            onTreatment?.invoke(frame)
+            drawRoundRect(edge, cornerRadius = cornerRadius, style = Stroke(strokeWidth))
+            currentOnTreatment?.invoke(frame)
         }
     }
 }
@@ -236,7 +245,7 @@ internal fun homeChromeFrameFill(fill: Color, solid: Color, solvedCrop: HomeCrop
 internal inline fun DrawScope.drawHomeGlassFrame(
     path: HeaderTreatment, ready: Boolean, fill: Color, drawFill: (Color) -> Unit, drawBackdrop: (HeaderTreatment) -> Unit,
 ): HeaderTreatment {
-    val displayed = if (ready && fill.alpha < 1f) path else HeaderTreatment.SOLID
+    val displayed = if (path != HeaderTreatment.SOLID && ready && fill.alpha < 1f) path else HeaderTreatment.SOLID
     if (displayed != HeaderTreatment.SOLID) clipRect { drawBackdrop(displayed) }
     drawFill(fill)
     return displayed

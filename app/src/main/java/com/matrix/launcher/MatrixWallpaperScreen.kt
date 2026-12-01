@@ -65,6 +65,7 @@ private fun MatrixSavedWallpapers(repository: ComposeHomeRepository, windowWidth
     val current = repository.prefs.getString("wallpaper_current", "")
     val cards = remember(files, current) { files.orEmpty().mapIndexed { index, file -> MediaCard(file.absolutePath, "Picture ${index + 1}", file.toURI().toString(), file.absolutePath,
         "matrix.wallpaper", false, 0, 0, if (file.absolutePath == current) "Current wallpaper" else "") } }
+    val cardIds = remember(cards) { cards.map { it.id } }
     androidx.compose.foundation.layout.Column {
         MatrixPageHeader("Saved wallpapers", back, if (cards.isEmpty()) initial else null)
         when {
@@ -78,7 +79,7 @@ private fun MatrixSavedWallpapers(repository: ComposeHomeRepository, windowWidth
                 } }, modifier = androidx.compose.ui.Modifier.weight(1f))
         }
     }
-    LaunchedEffect(cards.map { it.id }) {
+    LaunchedEffect(cardIds) {
         if (cards.isNotEmpty()) {
             val index = cards.indexOfFirst { it.id == repository.prefs.getString("wallpaper_current", "") }.coerceAtLeast(0)
             grid.scrollToItem(index)

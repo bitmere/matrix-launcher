@@ -152,7 +152,9 @@ internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContex
         val (pCode, pResponse) = postJson(endpoint, "Bearer $key", perpBody)
         if (pCode in 200..299) {
             val json = runCatching { JSONObject(pResponse) }.getOrNull()
-            val text = json?.optString("output") ?: json?.optString("output_text") ?: pResponse
+            val text = json?.optString("output")?.takeIf { it.isNotBlank() }
+                ?: json?.optString("output_text")?.takeIf { it.isNotBlank() }
+                ?: pResponse
             val recs = parseRecommendations(text, explicitYear)
             updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
             return@withContext recs

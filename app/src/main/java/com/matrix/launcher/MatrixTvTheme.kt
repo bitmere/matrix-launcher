@@ -38,7 +38,8 @@ private fun matrixText(size: Int, height: Int, weight: FontWeight = FontWeight.N
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.Both
+            trim = LineHeightStyle.Trim.Both,
+            mode = LineHeightStyle.Mode.PerLine,
         )
     )
 

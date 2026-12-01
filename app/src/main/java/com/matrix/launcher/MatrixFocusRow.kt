@@ -3,14 +3,17 @@ package com.matrix.launcher
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.lazy.LazyListDefaults
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
@@ -23,7 +26,10 @@ import androidx.compose.ui.platform.LocalDensity
 internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferredWidth: Dp, rowKey: String,
     availableWidth: Dp,
     columns: Int? = null, verticalInset: Dp = MatrixLayout.focusInset, fallback: FocusRequester = FocusRequester.Default,
+    resolveFallback: (() -> FocusRequester)? = null,
+    rowRequester: FocusRequester? = null,
     isLastRow: Boolean = false, restoreChild: Boolean = true,
+    cacheWindow: LazyLayoutCacheWindow? = null,
     content: LazyListScope.(Dp) -> Unit) {
     val density = LocalDensity.current
     val inset = with(density) { MatrixLayout.focusInset.roundToPx() }
@@ -45,12 +51,15 @@ internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferred
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides reveal) {
             LazyRow(state = state,
+                cacheWindow = cacheWindow ?: LazyListDefaults.cacheWindow(state),
                 modifier = Modifier.width(with(density) { fit.viewport.toDp() })
+                    .then(if (rowRequester != null) Modifier.focusRequester(rowRequester) else Modifier)
                     .then(if (restoreChild) Modifier.focusRestorer(fallback) else Modifier)
                     .focusProperties {
                         onEnter = {
-                            if (fallback != FocusRequester.Default && (restoreChild || requestedFocusDirection != FocusDirection.Enter)) {
-                                fallback.requestFocus()
+                            val target = resolveFallback?.invoke() ?: fallback
+                            if (target != FocusRequester.Default && (restoreChild || requestedFocusDirection != FocusDirection.Enter)) {
+                                target.requestFocus()
                             }
                         }
                         onExit = {

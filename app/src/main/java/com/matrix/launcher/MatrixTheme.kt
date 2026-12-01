@@ -81,10 +81,11 @@ internal object MatrixTheme {
         val numbers = mutableMapOf<String, Double>()
         for (name in listOf("radius", "gap", "focusScale", "tileSize")) {
             if (!json.has(name) || json.isNull(name)) continue
-            val raw = json.opt(name)
+            val raw: Any? = json.opt(name)
             numbers[name] = when (raw) {
                 is Number -> raw.toDouble()
                 is String -> raw.toDoubleOrNull()
+                null -> null
                 else -> null
             } ?: return fail("'$name' must be a number")
         }

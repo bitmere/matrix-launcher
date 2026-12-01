@@ -1,5 +1,6 @@
 package com.matrix.launcher
 
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -25,6 +26,7 @@ import androidx.tv.material3.MaterialTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -93,7 +95,8 @@ internal class MatrixGlassSource {
             throw cancelled
         } catch (_: OutOfMemoryError) {
             changeWork(work.fail())
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            runCatching { android.util.Log.w("MatrixGlassSource", "Wallpaper glass failed", failure) }
             if (work.accepts(started) && job.isActive) clear()
         } finally {
             if (workJob === job) workJob = null
@@ -103,6 +106,19 @@ internal class MatrixGlassSource {
     fun dropPreviousFrost() {
         val frame = blurred ?: return
         if (frame.previous != null) blurred = BackdropFrame(null, frame.current)
+    }
+
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int, foreground: Boolean) {
+        when {
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> Unit
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                if (foreground) dropPreviousFrost() else changeWork(work.stop())
+            }
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> changeWork(work.trim(foreground))
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> changeWork(work.stop())
+        }
     }
 
     /** Runs off main, independently of wallpaper decode and dialog fades. */
@@ -176,11 +192,10 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
     DisposableEffect(source, lifecycle) {
         val callbacks = object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
-            private fun trim() {
-                source.changeWork(source.work.trim(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)))
-            }
-            override fun onLowMemory() = trim()
-            override fun onTrimMemory(level: Int) = trim()
+            private fun foreground() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            @Deprecated("Deprecated in ComponentCallbacks")
+            override fun onLowMemory() = source.changeWork(source.work.trim(foreground()))
+            override fun onTrimMemory(level: Int) = source.trimMemory(level, foreground())
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -201,6 +216,25 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
         }
     }
     val work = source.work
+    LaunchedEffect(source, work) {
+        if (!work.pressured) return@LaunchedEffect
+        val am = context.getSystemService(ActivityManager::class.java)
+        val info = ActivityManager.MemoryInfo()
+        repeat(3) { attempt ->
+            delay(10_000L * (attempt + 1))
+            if (!source.work.pressured) return@LaunchedEffect
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@repeat
+            if (am == null) {
+                source.changeWork(source.work.recoverFromPressure())
+                return@LaunchedEffect
+            }
+            am.getMemoryInfo(info)
+            if (!info.lowMemory) {
+                source.changeWork(source.work.recoverFromPressure())
+                return@LaunchedEffect
+            }
+        }
+    }
     LaunchedEffect(uri, generation, source.size, density, base, capabilities.wallpaper, work) {
         if (!source.work.accepts(work)) return@LaunchedEffect
         if (!capabilities.wallpaper || uri == null) {

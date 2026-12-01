@@ -199,7 +199,7 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                 MatrixMenuItem(it.title, pluralStringResource(R.plurals.settings_limits_detail, limit, limit), id = it.id)
             },
             onSelect = { index ->
-                val app = sourceApps[index]
+                val app = sourceApps.getOrNull(index) ?: return@Menu
                 val old = scope.repository.prefs.getInt(MatrixPrefs.rowLimit(app.id), MatrixPrefs.ROW_LIMIT_DEFAULT)
                 scope.repository.prefs.edit { putInt(MatrixPrefs.rowLimit(app.id), if (old >= MatrixPrefs.ROW_LIMIT_DEFAULT) 4 else old + 4) }
                 scope.refresh(false)

@@ -6,11 +6,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -144,85 +146,100 @@ fun MatrixSearchOrb(
 ) {
     // The one motion in this component: a single constant-speed rotation
     // of the sweep-gradient swirl. Nothing else moves.
-    val rotation by if (LocalMatrixCapabilities.current.animations) {
-    val transition = rememberInfiniteTransition(label = "searchOrb")
-    transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(ORB_ROTATION_PERIOD_MS.toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "searchOrbRotation"
-    )
-    } else androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0f) }
-    Canvas(modifier = modifier.size(ORB_SIZE_DP)) {
+    val rotationState = if (LocalMatrixCapabilities.current.animations) {
+        val transition = rememberInfiniteTransition(label = "searchOrb")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(ORB_ROTATION_PERIOD_MS.toInt(), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "searchOrbRotation"
+        )
+    } else remember { mutableFloatStateOf(0f) }
+    Spacer(modifier = modifier.size(ORB_SIZE_DP).drawWithCache {
         val radius = size.minDimension / 2f
+        if (radius <= 0f) return@drawWithCache onDrawBehind {}
         val center = Offset(size.width / 2f, size.height / 2f)
         val circle = Path().apply {
             addOval(Rect(center = center, radius = radius))
         }
-        // Every layer is clipped to the orb circle: the swirl and the
-        // inner glow live inside the orb's bounds only.
-        clipPath(circle) {
-            // 1. Dark base disc.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = orbBaseColors(),
-                    center = center,
-                    radius = radius
-                ),
-                radius = radius,
-                center = center
-            )
-            // 2. The swirl: a sweep gradient of the Siri palette,
-            // rotating once per turn. This is the only moving layer.
-            rotate(degrees = rotation, pivot = center) {
+        val baseBrush = Brush.radialGradient(
+            colors = orbBaseColors(),
+            center = center,
+            radius = radius
+        )
+        val swirlBrush = Brush.sweepGradient(
+            colors = orbSwirlColors(),
+            center = center
+        )
+        val coreCenter = orbCoreCenter(center, radius)
+        val coreRadius = orbCoreRadius(radius)
+        val coreBrush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = ORB_CORE_ALPHA),
+                Color.Transparent
+            ),
+            center = coreCenter,
+            radius = coreRadius
+        )
+        val edgeRadius = radius * ORB_GLOW_RADIUS_FRACTION
+        val edgeBrush = Brush.radialGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = ORB_EDGE_GLOW_ALPHA)
+            ),
+            center = center,
+            radius = edgeRadius
+        )
+        val rimStrokePx = ORB_RIM_DP.toPx()
+        val rimRadius = radius - rimStrokePx / 2f
+        val rimStroke = Stroke(width = rimStrokePx)
+        val rimColor = Color.White.copy(alpha = ORB_RIM_ALPHA)
+
+        onDrawBehind {
+            val rotation = rotationState.value
+            // Every layer is clipped to the orb circle: the swirl and the
+            // inner glow live inside the orb's bounds only.
+            clipPath(circle) {
+                // 1. Dark base disc.
                 drawCircle(
-                    brush = Brush.sweepGradient(
-                        colors = orbSwirlColors(),
-                        center = center
-                    ),
+                    brush = baseBrush,
                     radius = radius,
-                    center = center,
-                    alpha = 0.9f
+                    center = center
+                )
+                // 2. The swirl: a sweep gradient of the Siri palette,
+                // rotating once per turn. This is the only moving layer.
+                rotate(degrees = rotation, pivot = center) {
+                    drawCircle(
+                        brush = swirlBrush,
+                        radius = radius,
+                        center = center,
+                        alpha = 0.9f
+                    )
+                }
+                // 3. Bright core: a soft white bloom, offset up-left.
+                drawCircle(
+                    brush = coreBrush,
+                    radius = coreRadius,
+                    center = coreCenter
+                )
+                // 4. Soft inner wash towards the edge: the gentle glow,
+                // kept inside the orb.
+                drawCircle(
+                    brush = edgeBrush,
+                    radius = edgeRadius,
+                    center = center
                 )
             }
-            // 3. Bright core: a soft white bloom, offset up-left.
-            val coreCenter = orbCoreCenter(center, radius)
+            // 5. Thin rim, on the clipped edge, for definition on the card.
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = ORB_CORE_ALPHA),
-                        Color.Transparent
-                    ),
-                    center = coreCenter,
-                    radius = orbCoreRadius(radius)
-                ),
-                radius = orbCoreRadius(radius),
-                center = coreCenter
-            )
-            // 4. Soft inner wash towards the edge: the gentle glow,
-            // kept inside the orb.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = ORB_EDGE_GLOW_ALPHA)
-                    ),
-                    center = center,
-                    radius = radius * ORB_GLOW_RADIUS_FRACTION
-                ),
-                radius = radius * ORB_GLOW_RADIUS_FRACTION,
-                center = center
+                color = rimColor,
+                radius = rimRadius,
+                center = center,
+                style = rimStroke
             )
         }
-        // 5. Thin rim, on the clipped edge, for definition on the card.
-        drawCircle(
-            color = Color.White.copy(alpha = ORB_RIM_ALPHA),
-            radius = radius - ORB_RIM_DP.toPx() / 2f,
-            center = center,
-            style = Stroke(width = ORB_RIM_DP.toPx())
-        )
-    }
+    })
 }

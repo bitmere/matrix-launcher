@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.24 — stable
+
+- Fixed Liquid Glass qualification and memory recovery on Android 12 and Android 14 TVs: removed the 1080p display cap on GPU probes so 4K Android 14 panels qualify, restored wallpaper work cleanly after memory trim or pressure, accepted `USAGE_GPU_COLOR_OUTPUT` and `DATASPACE_UNKNOWN` during AGSL toolbar readback, and skipped cross-window blur listener registration below `FULL` tier.
+- Fixed clipped poster caption boxes and ambient-mode dark halo patches: inset poster caption feathering inside card boundaries, bounded ambient artwork text contrast to the active palette, kept portrait poster artwork at 70% or more of preferred height, and improved dark glass drawer rim contrast.
+- Upgraded to Gradle 9.5.0, AGP 9.3.3, compileSdk 37.1, and Compose BOM `2026.11.01` (Compose `1.13.0`), adopting native `DialogProperties` window blur with `LocalWindowInfo.isCrossWindowBlurEnabled`, `computedStateOf`, `LineHeightStyle.Mode.PerLine`, state-based text fields, and `CacheWindow` list APIs with zero compiler or lint warnings.
+- Isolated D-pad focus recomposition on Home Favorites and media cards and halved API 31/32 focus glow stroke overdraw.
+
 ## 2.7.23 — stable
 
 - Fixed the toolbar lens stalling on Android 13 and newer: the readback now polls the graphics fence with zero-duration waits against its deadline, so a fence that never signals can no longer strand the lens for hours. The TV (Android 12, CPU lens) was never affected.

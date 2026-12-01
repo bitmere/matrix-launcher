@@ -30,7 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
@@ -58,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
@@ -328,24 +328,6 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     }
     val voiceAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) || voiceIntent.resolveActivity(context.packageManager) != null }
     val ornamentalMotion = LocalMatrixCapabilities.current.animations
-    val pulseAlpha by if (ornamentalMotion) {
-        rememberInfiniteTransition(label = "pulseAlpha").animateFloat(
-            initialValue = .35f, targetValue = .95f,
-            animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "pulseAlpha")
-    } else remember { mutableStateOf(.35f) }
-    val pulseScale by if (ornamentalMotion) {
-        rememberInfiniteTransition(label = "pulseScale").animateFloat(
-            initialValue = 1f, targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "pulseScale")
-    } else remember { mutableStateOf(1f) }
-    val voiceRotation by if (ornamentalMotion) {
-        rememberInfiniteTransition(label = "voiceRotation").animateFloat(
-            initialValue = 0f, targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(2500, easing = LinearEasing), RepeatMode.Restart),
-            label = "voiceRotation")
-    } else remember { mutableStateOf(0f) }
     fun navigateBack() {
         if (isListening || recognizer != null) {
             stopListeningHardware()
@@ -401,89 +383,13 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     { submit(forceRefresh = true) }, compact = true)
             }
             if (voiceAvailable) {
-                if (isListening) {
+                if (isListening && ornamentalMotion) {
                     // Single theme accent for the listening glow; no hard-coded palette.
-                    val voiceAccent = MaterialTheme.colorScheme.primary
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = pulseScale
-                                scaleY = pulseScale
-                            }
-                            .drawBehind {
-                                val cx = size.width / 2f
-                                val cy = size.height / 2f
-                                val radius = size.minDimension / 2f
-                                val rad = Math.toRadians(voiceRotation.toDouble())
-
-                                // 1. Ethereal Ambient Voice Glow (Soft ChatGPT / Gemini Live bloom)
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            voiceAccent.copy(alpha = 0.35f * pulseAlpha),
-                                            voiceAccent.copy(alpha = 0.20f * pulseAlpha),
-                                            voiceAccent.copy(alpha = 0.10f),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(cx, cy),
-                                        radius = radius * 1.50f
-                                    ),
-                                    radius = radius * 1.50f,
-                                    center = Offset(cx, cy)
-                                )
-
-                                // 2. Luminous Organic Floating Orbit Blob (seamless k=1 integer orbit)
-                                val orbitOffset = Offset(
-                                    x = cx + (cos(rad) * radius * 0.14f).toFloat(),
-                                    y = cy + (sin(rad) * radius * 0.14f).toFloat()
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            voiceAccent.copy(alpha = 0.30f * pulseAlpha),
-                                            voiceAccent.copy(alpha = 0.15f),
-                                            Color.Transparent
-                                        ),
-                                        center = orbitOffset,
-                                        radius = radius * 1.20f
-                                    ),
-                                    radius = radius * 1.20f,
-                                    center = orbitOffset
-                                )
-
-                                // 3. Micro-thin Shimmer Accent Ring (1dp, soft 35% alpha, seamless 360 loop)
-                                rotate(degrees = voiceRotation, pivot = Offset(cx, cy)) {
-                                    drawCircle(
-                                        brush = Brush.sweepGradient(
-                                            colors = listOf(
-                                                voiceAccent.copy(alpha = 0.31f),
-                                                voiceAccent.copy(alpha = 0.19f),
-                                                voiceAccent.copy(alpha = 0.31f),
-                                                voiceAccent.copy(alpha = 0.19f),
-                                                voiceAccent.copy(alpha = 0.31f)
-                                            ),
-                                            center = Offset(cx, cy)
-                                        ),
-                                        radius = radius * 0.98f,
-                                        center = Offset(cx, cy),
-                                        style = Stroke(width = 1.dp.toPx())
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MatrixIconButton(
-                            icon = R.drawable.ic_voice,
-                            label = "Listening (click to stop)",
-                            onClick = ::toggleVoice,
-                            compact = true,
-                            role = MatrixControlRole.Action
-                        )
-                    }
+                    AnimatedListeningVoiceButton(MaterialTheme.colorScheme.primary, ::toggleVoice)
                 } else {
                     MatrixIconButton(
                         icon = R.drawable.ic_voice,
-                        label = "Voice search",
+                        label = if (isListening) "Listening (click to stop)" else "Voice search",
                         onClick = ::toggleVoice,
                         compact = true,
                         role = MatrixControlRole.Action
@@ -776,14 +682,128 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
                 reading = false
                 restoreFocus = true
             }
-            Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+            Dialog(
+                onDismissRequest = close,
+                properties = rememberMatrixDialogProperties(
+                    backgroundBlurRadius = MatrixGlass.blurRadius,
+                    windowShape = RoundedCornerShape(MatrixLayout.panelCorner),
+                )
+            ) {
+                BoxWithConstraints(
+                    Modifier.fillMaxSize().background(matrixDialogScrimColor()).padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     val panelHeight = minOf(maxHeight * 0.85f, 720.dp)
                     MatrixAiResultSummary(title, summary,
                         Modifier.widthIn(max = 720.dp).height(panelHeight), onClose = close)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AnimatedListeningVoiceButton(voiceAccent: Color, onClick: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "voiceListening")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = .35f, targetValue = .95f,
+        animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulseAlpha"
+    )
+    val pulseScale by transition.animateFloat(
+        initialValue = 1f, targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulseScale"
+    )
+    val voiceRotation by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2500, easing = LinearEasing), RepeatMode.Restart),
+        label = "voiceRotation"
+    )
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = pulseScale
+                scaleY = pulseScale
+            }
+            .drawWithCache {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val radius = size.minDimension / 2f
+                if (radius <= 0f) return@drawWithCache onDrawBehind {}
+                val center = Offset(cx, cy)
+                val glowRadius = radius * 1.50f
+                val orbitRadius = radius * 1.20f
+                val ringRadius = radius * 0.98f
+                val ringStroke = Stroke(width = 1.dp.toPx())
+                val ambientBrush = Brush.radialGradient(
+                    colors = listOf(
+                        voiceAccent.copy(alpha = 0.35f),
+                        voiceAccent.copy(alpha = 0.20f),
+                        voiceAccent.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = glowRadius
+                )
+                val orbitBrush = Brush.radialGradient(
+                    colors = listOf(
+                        voiceAccent.copy(alpha = 0.30f),
+                        voiceAccent.copy(alpha = 0.15f),
+                        Color.Transparent
+                    ),
+                    center = Offset.Zero,
+                    radius = orbitRadius
+                )
+                val ringBrush = Brush.sweepGradient(
+                    colors = listOf(
+                        voiceAccent.copy(alpha = 0.31f),
+                        voiceAccent.copy(alpha = 0.19f),
+                        voiceAccent.copy(alpha = 0.31f),
+                        voiceAccent.copy(alpha = 0.19f),
+                        voiceAccent.copy(alpha = 0.31f)
+                    ),
+                    center = center
+                )
+                onDrawBehind {
+                    val alpha = pulseAlpha
+                    val rotation = voiceRotation
+                    val rad = Math.toRadians(rotation.toDouble())
+                    drawCircle(
+                        brush = ambientBrush,
+                        radius = glowRadius,
+                        center = center,
+                        alpha = alpha
+                    )
+                    val dx = cx + (cos(rad) * radius * 0.14f).toFloat()
+                    val dy = cy + (sin(rad) * radius * 0.14f).toFloat()
+                    translate(left = dx, top = dy) {
+                        drawCircle(
+                            brush = orbitBrush,
+                            radius = orbitRadius,
+                            center = Offset.Zero,
+                            alpha = alpha
+                        )
+                    }
+                    rotate(degrees = rotation, pivot = center) {
+                        drawCircle(
+                            brush = ringBrush,
+                            radius = ringRadius,
+                            center = center,
+                            style = ringStroke
+                        )
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        MatrixIconButton(
+            icon = R.drawable.ic_voice,
+            label = "Listening (click to stop)",
+            onClick = onClick,
+            compact = true,
+            role = MatrixControlRole.Action
+        )
     }
 }
 

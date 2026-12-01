@@ -3,6 +3,7 @@ package com.matrix.launcher
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageInstaller
+import androidx.core.content.edit
 import java.io.File
 
 internal interface SessionStore {
@@ -20,7 +21,7 @@ internal object PendingUpdateSession {
     fun save(context: Context, id: Int, version: Long, file: File) = save(prefs(context), id, version, file)
 
     @Synchronized
-    @android.annotation.SuppressLint("ApplySharedPref") // Install starts on IO and requires persisted session state.
+    @android.annotation.SuppressLint("ApplySharedPref", "UseKtx") // Install starts on IO and requires persisted session state.
     internal fun save(state: SharedPreferences, id: Int, version: Long, file: File) {
         check(state.edit().putInt("id", id).putLong("version", version)
             .putString("path", file.absolutePath).commit()) { "Couldn’t save install session" }
@@ -35,9 +36,9 @@ internal object PendingUpdateSession {
     fun clear(context: Context, id: Int) = clear(prefs(context), id)
 
     @Synchronized
-    @android.annotation.SuppressLint("ApplySharedPref") // Session cleanup runs on IO.
+    // Session cleanup runs on IO.
     private fun clear(state: SharedPreferences, id: Int) {
-        if (state.getInt("id", -1) == id) state.edit().clear().commit()
+        if (state.getInt("id", -1) == id) state.edit(commit = true) { clear() }
     }
 
     fun settle(store: SessionStore, id: Int): Boolean = try {

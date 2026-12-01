@@ -7,7 +7,7 @@ import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,11 +51,21 @@ internal class HomeTextSection(
     private val bands = mutableStateListOf(*arrayOfNulls<HomeCrop>(bandCount))
     private var origin by mutableStateOf<HomeCrop?>(null)
     internal var solution by mutableStateOf<HomeTextSolution?>(null)
-    private val tone by derivedStateOf(structuralEqualityPolicy()) {
+    private val tone by computedStateOf(structuralEqualityPolicy()) {
         if (solid != null && matchesBackdrop()) solid else homeTextTone(currentLayout(), solution, fallback)
     }
     // A stable foreground lets draw switch the backing in the same frame as scrolling or placement.
     val color = Color(fallback.foreground)
+
+    private val textBacking = backing(HomeTextFeather.Companion::textBand)
+    private val captionBacking = backing { rect, density ->
+        // Feather inside the card's existing caption padding so ClassicCard clipping never crops edges sharp.
+        HomeTextFeather.insetBand(
+            rect,
+            MatrixLayout.posterCaptionHorizontalPadding.value * density,
+            MatrixLayout.posterCaptionVerticalPadding.value * density,
+        )
+    }
 
     fun style(base: TextStyle): TextStyle {
         val shadow = fallback.backdrop
@@ -65,7 +75,7 @@ internal class HomeTextSection(
 
     fun band(index: Int): Modifier = Modifier
         .onGloballyPositioned { bands[index] = it.homeCrop(backdrop) }
-        .then(backing(HomeTextFeather.Companion::textBand))
+        .then(textBacking)
 
     private fun matchesBackdrop(): Boolean {
         if (source?.homeWallpaper !== map || (backdrop?.artworkEnabled == true) != artworkBackdrop) return false
@@ -83,19 +93,35 @@ internal class HomeTextSection(
     fun measure(): Modifier = Modifier.onGloballyPositioned { origin = it.homeCrop(backdrop) }
 
     // The caption layout reserves 8 dp at the sides and 6 dp above and below the text.
-    fun captionBackground(): Modifier = backing(HomeTextFeather.Companion::captionBand)
+    fun captionBackground(index: Int? = null): Modifier =
+        if (index != null) Modifier.onGloballyPositioned { bands[index] = it.homeCrop(backdrop) }.then(captionBacking)
+        else captionBacking
 
     private fun backing(featherFor: (HomeCrop, Float) -> HomeTextFeather): Modifier = Modifier.drawWithCache {
         val tone = tone
         if (tone.opacity == 0.0 || size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
         val feather = featherFor(HomeCrop(0f, 0f, size.width, size.height), density)
         val bounds = feather.bounds
-        val color = Color(tone.backdrop).copy(alpha = tone.opacity.toFloat()).toArgb()
-        val clear = color and 0x00ffffff
-        val horizontal = LinearGradient(bounds.left, 0f, bounds.right, 0f,
-            intArrayOf(clear, color, color, clear), feather.horizontalStops(), Shader.TileMode.CLAMP)
-        val vertical = LinearGradient(0f, bounds.top, 0f, bounds.bottom,
-            intArrayOf(0x00ffffff, -1, -1, 0x00ffffff), feather.verticalStops(), Shader.TileMode.CLAMP)
+        val baseColor = Color(tone.backdrop)
+        val alpha = tone.opacity.toFloat()
+        val clear = baseColor.copy(alpha = 0f).toArgb()
+        val low = baseColor.copy(alpha = alpha * 0.25f).toArgb()
+        val high = baseColor.copy(alpha = alpha * 0.72f).toArgb()
+        val full = baseColor.copy(alpha = alpha).toArgb()
+        val hEdge = feather.horizontalStops()[1]
+        val vEdge = feather.verticalStops()[1]
+        val horizontal = LinearGradient(
+            bounds.left, 0f, bounds.right, 0f,
+            intArrayOf(clear, low, high, full, full, high, low, clear),
+            floatArrayOf(0f, hEdge * 0.35f, hEdge * 0.70f, hEdge, 1f - hEdge, 1f - hEdge * 0.70f, 1f - hEdge * 0.35f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        val vertical = LinearGradient(
+            0f, bounds.top, 0f, bounds.bottom,
+            intArrayOf(0x00ffffff, 0x40ffffff, 0xb8ffffff.toInt(), -1, -1, 0xb8ffffff.toInt(), 0x40ffffff, 0x00ffffff),
+            floatArrayOf(0f, vEdge * 0.35f, vEdge * 0.70f, vEdge, 1f - vEdge, 1f - vEdge * 0.70f, 1f - vEdge * 0.35f, 1f),
+            Shader.TileMode.CLAMP
+        )
         val brush = ShaderBrush(ComposeShader(horizontal, vertical, PorterDuff.Mode.DST_IN))
         onDrawBehind {
             drawRect(brush, topLeft = Offset(bounds.left, bounds.top), size = Size(bounds.width, bounds.height))
@@ -119,6 +145,7 @@ internal fun rememberHomeTextSection(
     val scrollingNow by rememberUpdatedState(scrolling)
     val measuredBandNow by rememberUpdatedState(measuredBand)
     val base = backdrop?.base ?: HomeGlassPolicy.black
+    val ambientFallbackArgb = androidx.compose.ui.res.colorResource(R.color.home_surface).toArgb()
     val fallback = remember(preferredArgb, base) {
         HomeGlassPolicy.textFallback(preferredArgb, base, GlassContrast.text)
     }
@@ -132,11 +159,15 @@ internal fun rememberHomeTextSection(
                 bandCount, 2.5.dp.toPx(), 1.dp.toPx(), fallback, solid)
         }
     }
-    LaunchedEffect(section) {
-        val darkest = if (artworkBackdrop) artworkBackdropLimit(base, HomeGlassPolicy.black) else base
-        val brightest = if (artworkBackdrop) artworkBackdropLimit(base, HomeGlassPolicy.white) else base
-        snapshotFlow { section.currentLayout() }.collectLatest { layout ->
+    LaunchedEffect(section, ambientFallbackArgb) {
+        snapshotFlow {
+            val palette = if (map == null && artworkBackdrop) {
+                MatrixAppearance.palette ?: ArtworkPalette.app(ambientFallbackArgb)
+            } else null
+            section.currentLayout() to palette
+        }.collectLatest { (layout, palette) ->
             if (layout == null) return@collectLatest
+            val (darkest, brightest) = if (palette != null) artworkBackdropBounds(base, palette) else base to base
             section.solution = withContext(Dispatchers.Default) {
                 // These layout bands enclose only full-strength text regions. The
                 // caption rail supplies an envelope that includes card focus scale.

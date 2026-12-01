@@ -46,7 +46,7 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
             if (page != "apps") MatrixButton(onClick = { save(); back() }, role = MatrixControlRole.Commit) { Text("Save") }
         }
         MatrixScrollViewport(Modifier.weight(1f)) {
-        LazyVerticalGrid(GridCells.Fixed(HomeCardSizing.APP_COLUMNS), state = grid, modifier = Modifier.fillMaxSize().matrixScrollEdges({ grid.canScrollBackward }, { grid.canScrollForward }), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(HomeCardSizing.APP_COLUMNS), state = grid, modifier = Modifier.fillMaxSize().matrixScrollEdges({ grid.canScrollBackward }, { grid.canScrollForward }), horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
             itemsIndexed(snapshot.apps, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 MatrixAppCard(app, repository, appWidth, { _, color -> MatrixAppearance.focusApp(color) }, modifier = (if (app.id == restoreId) Modifier.focusRequester(first) else Modifier).matrixChoice(checked = if (page == "apps") null else app.id in selected)
                     .onFocusChanged { if (it.isFocused) { focusedApp = app.id; inspection?.focusedOption = index; inspection?.focusedState = "app" }

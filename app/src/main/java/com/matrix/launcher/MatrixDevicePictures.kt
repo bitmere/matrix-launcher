@@ -94,6 +94,7 @@ internal fun MatrixDevicePictures(page: String, repository: ComposeHomeRepositor
     val album = page.substringAfter(':')
     val visible = remember(pictures, album) { pictures.orEmpty().filter { album == "all" || it.albumId == album } }
     val cards = remember(visible) { visible.map { MediaCard(it.uri, it.name, it.uri, it.uri, "matrix.wallpaper", false, 0, 0, "OK to import") } }
+    val cardIds = remember(cards) { cards.map { it.id } }
     val initial = remember(page) { FocusRequester() }
     val grid = rememberLazyGridState()
     Column {
@@ -115,5 +116,5 @@ internal fun MatrixDevicePictures(page: String, repository: ComposeHomeRepositor
             }, Modifier.weight(1f))
         }
     }
-    LaunchedEffect(cards.map { it.id }) { withFrameNanos { }; initial.requestFocus() }
+    LaunchedEffect(cardIds) { withFrameNanos { }; initial.requestFocus() }
 }

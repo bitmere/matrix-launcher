@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 import kotlin.math.floor
@@ -115,10 +116,12 @@ internal suspend fun prepareToolbarWarp(frost: Bitmap, request: ToolbarWarpReque
             ToolbarWarpBackend.AGSL -> if (Build.VERSION.SDK_INT >= 33) renderAgslToolbarWarp(frost, geometry) else null
         } ?: return null
         try {
-            val worker = coroutineContext
-            val samples = measureToolbarWarp(request, bitmap.width, bitmap.height) { y, row ->
-                worker.ensureActive()
-                bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+            val samples = withContext(Dispatchers.Default) {
+                val worker = coroutineContext
+                measureToolbarWarp(request, bitmap.width, bitmap.height) { y, row ->
+                    worker.ensureActive()
+                    bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+                }
             }
             return ToolbarWarpFrame(request, bitmap, samples)
         } catch (failure: Throwable) {

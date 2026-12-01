@@ -75,6 +75,27 @@ class MatrixCapabilitiesTest {
         assertEquals(failed, failed.stop())
         assertEquals(failed, failed.trim(true))
         assertEquals(failed, failed.trim(false))
+        assertEquals(failed, failed.recoverFromPressure())
+    }
+
+    @Test fun recoverFromPressureRestoresOnlyPressuredWork() {
+        val stopped = WallpaperWorkState.Stopped
+        assertFalse(stopped.pressured)
+        assertEquals(stopped, stopped.recoverFromPressure())
+
+        val ready = stopped.resume()
+        assertFalse(ready.pressured)
+        assertEquals(ready, ready.recoverFromPressure())
+
+        val pressured = ready.trim(true)
+        assertTrue(pressured.pressured)
+        assertFalse(pressured.allowed)
+
+        val recovered = pressured.recoverFromPressure()
+        assertTrue(recovered.allowed)
+        assertFalse(recovered.pressured)
+        assertTrue(recovered.accepts(recovered))
+        assertFalse(recovered.accepts(ready))
     }
 
     @Test fun wallpaperWorkAcceptsOnlyItsOwnEpoch() {
