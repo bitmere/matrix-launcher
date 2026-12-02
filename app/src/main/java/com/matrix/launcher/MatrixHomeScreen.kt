@@ -54,6 +54,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     var listAtFirst by remember { mutableStateOf(true) }
     var listData by remember { mutableStateOf<Pair<MediaRow, Boolean>?>(null) }
     var listError by remember { mutableStateOf("") }
+    var listRetry by remember { mutableIntStateOf(0) }
     var inputs by remember { mutableStateOf<List<InputTarget>>(emptyList()) }
     var inputError by remember { mutableStateOf("") }
     var managedApp by remember { mutableStateOf<LaunchApp?>(null) }
@@ -61,9 +62,6 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     // exposes a StateFlow snapshot, so no SharedPreferences listener is needed here.
     val settingsSnapshot by repository.settingsState.snapshot.collectAsState()
     settingsSnapshot.revision
-    LaunchedEffect(settingsSnapshot.revision) {
-        MatrixSettingsDiag.log("parent-revision") { "rev=${settingsSnapshot.revision}" } // DIAG-BUG2
-    }
     LaunchedEffect(page, orderPage, managedApp) {
         // A killed process can restore navigation, but not an in-memory movement/app context.
         // Return to its parent rather than presenting an empty panel.
@@ -93,13 +91,30 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         push = ::push, back = ::back, refresh = refresh, open = open,
         openOrderPage = { orderPage = it }, context = context
     )
+    fun openList(target: String) {
+        destination = target
+        listPage = 1
+        listAtFirst = true
+        listData = null
+        listError = ""
+        listReset++
+        push("list")
+    }
     fun toggleListPin(id: String) {
         val current = repository.prefs.getStringSet(MatrixPrefs.SIMKL_PINS, emptySet()).orEmpty().toMutableSet()
-        val added = current.add(id)
-        if (!added) current.remove(id)
-        repository.saveSimklRows(MatrixPrefs.SIMKL_PINS, current, "simkl-list:")
-        notice(if (added) "List pinned to Home." else "List removed from Home.")
-        refresh(false)
+        if (id in current) {
+            current.remove(id)
+            repository.saveSimklRows(MatrixPrefs.SIMKL_PINS, current, "simkl-list:")
+            notice("List removed from Home.")
+            refresh(false)
+        } else if (current.size >= 4) {
+            notice("You can pin up to 4 custom lists on Home. Unpin another list first.")
+        } else {
+            current.add(id)
+            repository.saveSimklRows(MatrixPrefs.SIMKL_PINS, current, "simkl-list:")
+            notice("List pinned to Home.")
+            refresh(false)
+        }
     }
     fun favoritesOrder(ids: List<String>) {
         orderPage = OrderPage("Favorites · order", MatrixPrefs.FAVORITES, ids.mapNotNull { id ->
@@ -107,13 +122,14 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         }); push("order")
     }
     fun mediaOrder(row: MediaRow, card: MediaCard) {
+        if (card.isSeeAllCard()) return
         orderPage = OrderPage(row.title + " · card order", MatrixPrefs.itemOrder(row.id),
-            row.cards.filterNot { it.link.startsWith("simkl-") }.map { OrderEntry(it.link, it.title, media = it) }, card.link)
+            row.cards.filterNot { it.isSeeAllCard() }.map { OrderEntry(it.link, it.title, media = it) }, card.link)
         push("order")
     }
     fun activate(card: MediaCard) {
-        if (card.link.startsWith("simkl-list:") || card.link.startsWith("simkl-library:")) {
-            destination = card.link; listPage = 1; listAtFirst = true; listReset++; push("list")
+        if (card.isSeeAllCard()) {
+            openList(card.link)
         } else {
             mediaJob?.cancel()
             mediaJob = scope.launch {
@@ -126,7 +142,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
             }
         }
     }
-    LaunchedEffect(page, destination, listPage) {
+    LaunchedEffect(page, destination, listPage, listRetry) {
         if (page == "list") { listData = null; listError = ""; try { listData = repository.list(destination, listPage) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) { listError = "List unavailable. Check the connected account in Settings → Integrations → SIMKL." } }
@@ -190,7 +206,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                     CompositionLocalProvider(LocalMatrixPagePath provides matrixPagePath(history.dropLast(1))) {
                     pageState.SaveableStateProvider(page) {
                     key(page) { when {
-                        page.startsWith("simkl") -> MatrixAccountScreen(page, repository, ::push, ::back, refresh, ::accountConnected) { destination = it; listPage = 1; listAtFirst = true; listReset++; push("list") }
+                        page.startsWith("simkl") -> MatrixAccountScreen(page, repository, ::push, ::back, refresh, ::accountConnected, ::openList)
                         page == "wallpapers" || page.startsWith("wallpaper-") -> MatrixWallpaperScreen(page, repository, windowWidth, ::push, ::back, wallpaperChanged, notice)
                         page.startsWith("home-") -> MatrixHomeControlScreen(page, repository, ::push, ::back, open, notice)
                         page == "search" -> MatrixSearchScreen(repository, windowWidth, ::back, { push("integrations") }, ::activate)
@@ -248,8 +264,24 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         "licenses" -> MatrixLicenseScreen(::back)
                         "inputs" -> MatrixMenu("Inputs", inputs.map { MatrixMenuItem(it.title, id = it.id) }, ::back, inputError) { inputs.getOrNull(it)?.intent?.let(open) }
                         "order" -> orderPage?.let { MatrixOrder(it, repository, refresh, ::back) }
-                        "list" -> MatrixList(listData, listError, listPage, windowWidth, MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode), repository,
-                            ::back, ::goHome, { listPage++; listAtFirst = true }, listReset, { listAtFirst = it }, destination, ::toggleListPin, ::activate)
+                        "list" -> MatrixList(
+                            data = listData,
+                            error = listError,
+                            page = listPage,
+                            windowWidth = windowWidth,
+                            columns = MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode),
+                            repository = repository,
+                            back = ::back,
+                            home = ::goHome,
+                            next = { listPage++; listAtFirst = true },
+                            resetToken = listReset,
+                            atFirst = { listAtFirst = it },
+                            destination = destination,
+                            togglePin = ::toggleListPin,
+                            previous = { if (listPage > 1) { listPage--; listAtFirst = true } },
+                            retry = { listRetry++ },
+                            open = ::activate,
+                        )
                     }
                     } }
                     }

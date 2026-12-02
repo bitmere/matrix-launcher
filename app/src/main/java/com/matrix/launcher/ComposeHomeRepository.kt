@@ -79,8 +79,20 @@ internal class ComposeHomeRepository(private val context: Context) {
     }
 
     private fun row(value: TvFeed.Row) = MediaRow(value.key, value.title, value.items.map {
-        MediaCard(it.pkg + ":" + it.intent, it.title.orEmpty(), it.poster.orEmpty(), it.intent.orEmpty(),
-            it.pkg.orEmpty(), it.portrait, it.position, it.duration, simklReference = it.simklReference.orEmpty())
+        MediaCard(
+            id = it.pkg + ":" + it.intent,
+            title = it.title.orEmpty(),
+            image = it.poster.orEmpty(),
+            link = it.intent.orEmpty(),
+            source = it.pkg.orEmpty(),
+            portrait = it.portrait,
+            position = it.position,
+            duration = it.duration,
+            metadata = it.metadata.orEmpty(),
+            mediaType = it.mediaType.orEmpty(),
+            summary = it.summary.orEmpty(),
+            simklReference = it.simklReference.orEmpty(),
+        )
     }.distinctBy { it.id })
     suspend fun banner(pkg: String): Pair<Bitmap, Int>? = withContext(Dispatchers.IO) {
         artwork.get(pkg)?.let { it.bitmap to it.accent }
@@ -100,12 +112,23 @@ internal class ComposeHomeRepository(private val context: Context) {
     suspend fun list(destination: String, page: Int): Pair<MediaRow, Boolean> = withContext(Dispatchers.IO) { simklGate.withLock {
         if (destination.startsWith("simkl-library:")) {
             val parts = destination.removePrefix("simkl-library:").split(':')
+            require(parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) { "Invalid SIMKL library destination." }
             val full = simkl.library(parts[0], parts[1], page); row(full) to full.hasMore
-        } else {
+        } else if (destination.startsWith("simkl-list:")) {
             val data = simkl.list(destination.removePrefix("simkl-list:"), page)
             val full = TvFeed.Row(data.optString("name", "SIMKL list"))
-            full.items.addAll(SimklClient.mediaItems(data.optJSONArray("items"), data.optString("media_type"), 24))
-            row(full) to (page < (data.optJSONObject("pagination")?.optInt("total_pages", 1) ?: 1))
+            val items = data.optJSONArray("items")
+            full.items.addAll(SimklClient.mediaItems(items, data.optString("media_type"), 24))
+            val pagination = data.optJSONObject("pagination")
+            val hasMore = if (pagination != null) {
+                page < pagination.optInt("total_pages", 1)
+            } else {
+                val topPages = data.optInt("total_pages", 0)
+                if (topPages > 0) page < topPages else (items?.length() ?: 0) >= 24
+            }
+            row(full) to hasMore
+        } else {
+            throw IllegalArgumentException("Unsupported SIMKL list destination.")
         }
     } }
     suspend fun inputs(): List<InputTarget> = withContext(Dispatchers.IO) {

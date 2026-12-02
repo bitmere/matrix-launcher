@@ -1,8 +1,10 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.matrix.launcher
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,11 +52,11 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
         focusedId?.takeIf { id -> entries.any { it.id == id && !it.isStatus } } ?: entries.firstOrNull { !it.isStatus }?.id
     }
     val list = rememberLazyListState()
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val inspection = LocalMatrixUiInspection.current
     val openedAt = remember(title) { android.os.SystemClock.uptimeMillis() }
     var sawMenuDown by remember(title) { mutableStateOf(false) }
     SideEffect {
-        MatrixSettingsDiag.log("menu-render") { "title=$title selected=${entries.mapIndexedNotNull { i, e -> i.takeIf { e.selected == true } }} checked=${entries.mapIndexedNotNull { i, e -> i.takeIf { e.checked == true } }}" } // DIAG-BUG2
         val index = entries.indexOfFirst { it.id == focusedId }
         if (index >= 0 && inspection?.focusedOption == index) {
             val entry = entries[index]
@@ -63,11 +65,12 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
         }
     }
     Column {
-        MatrixPageHeader(title, back, if (entries.isEmpty()) first else null)
+        MatrixPageHeader(title, back, if (entries.none { !it.isStatus }) first else null)
         if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = MatrixLayout.focusInset, end = MatrixLayout.focusInset, bottom = 16.dp))
         MatrixScrollViewport(Modifier.weight(1f)) {
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize()
+            LazyColumn(state = list, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize()
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     val isSelect = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -95,7 +98,7 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
                         // edge, so the title lines up with the action rows.
                         Column(
                             Modifier.fillMaxWidth().widthIn(max = 600.dp)
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
                                 .semantics(mergeDescendants = true) { },
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {

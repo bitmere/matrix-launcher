@@ -28,4 +28,22 @@ public class SimklMappingTest {
         assertEquals("matrix-title://meta/movie/tt123",SimklClient.media(new JSONObject("{\"anime_type\":\"movie\",\"ids\":{\"imdb\":\"tt123\"}}"),"anime").intent);
         assertEquals("",SimklClient.media(new JSONObject("{\"title\":\"No identifier\"}"),"tv").intent);
     }
+    @Test public void mixedListsResolvePerEntryTypesAndSharedMetadata()throws Exception{
+        org.json.JSONArray items=new org.json.JSONArray()
+            .put(new JSONObject("{\"title\":\"Mixed Movie\",\"year\":2021,\"endpoint_type\":\"movies\",\"ids\":{\"imdb\":\"tt101\",\"simkl_id\":101},\"ratings\":{\"imdb\":{\"rating\":7.9,\"votes\":100}}}"))
+            .put(new JSONObject("{\"title\":\"Mixed Show\",\"year\":2023,\"type\":\"show\",\"status\":\"airing\",\"ep_count\":12,\"ids\":{\"tmdb\":202}}"));
+        java.util.List<TvFeed.Item> parsed=SimklClient.mediaItems(items,"mixed",24);
+        assertEquals(2,parsed.size());
+        assertEquals("movies:101",parsed.get(0).simklReference);
+        assertEquals("Movie",parsed.get(0).mediaType);
+        assertEquals("2021\nIMDb 7.9",parsed.get(0).metadata);
+        assertEquals("Series",parsed.get(1).mediaType);
+        assertEquals("Airing · 12 episodes",parsed.get(1).summary);
+        assertEquals("matrix-title://meta/series/tmdb%3A202",parsed.get(1).intent);
+    }
+    @Test public void searchPageRespectsPaginationMetadata()throws Exception{
+        JSONObject page1=new JSONObject("{\"items\":[{\"title\":\"A\",\"endpoint_type\":\"movies\",\"ids\":{\"imdb\":\"tt1\"}}],\"pagination\":{\"page\":1,\"total_pages\":3}}");
+        assertTrue(SimklClient.searchPage(page1,1).hasMore);
+        assertFalse(SimklClient.searchPage(page1,3).hasMore);
+    }
 }

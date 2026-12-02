@@ -1,5 +1,6 @@
 package com.matrix.launcher
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,5 +83,85 @@ class ComposeRevealPolicyTest {
         val width = HomePosterLayout.artworkWidth(160, aspect, 135, 60, 118, 32)
         assertTrue((width / aspect).roundToInt() + 60 <= 135)
         assertTrue((width / aspect).roundToInt() + 118 > 135)
+    }
+
+    @Test fun heroTopAndBottomSpacePushRowOneBelowFoldOnStandardAndTallViewports() {
+        val standardTop = HomePosterLayout.heroTopSpace(
+            viewportHeight = 422.dp,
+            favoritesHeight = 195.dp,
+            playbackHeight = 0.dp,
+            bottomGap = 32.dp,
+            minHeroGap = 32.dp,
+            maxHeroGap = 260.dp,
+        )
+        val standardBottom = HomePosterLayout.heroBottomSpace(422.dp, standardTop, 195.dp, 0.dp, 32.dp)
+        assertEquals(195f, standardTop.value, 0f)
+        assertEquals(32f, standardBottom.value, 0f)
+        assertEquals(422f, (standardTop + 195.dp + standardBottom).value, 0f)
+
+        val playbackTop = HomePosterLayout.heroTopSpace(
+            viewportHeight = 422.dp,
+            favoritesHeight = 195.dp,
+            playbackHeight = 140.dp,
+            bottomGap = 32.dp,
+            minHeroGap = 32.dp,
+            maxHeroGap = 260.dp,
+        )
+        val playbackBottom = HomePosterLayout.heroBottomSpace(422.dp, playbackTop, 195.dp, 140.dp, 32.dp)
+        assertEquals(55f, playbackTop.value, 0f)
+        assertEquals(32f, playbackBottom.value, 0f)
+        assertEquals(422f, (playbackTop + 140.dp + 195.dp + playbackBottom).value, 0f)
+
+        val tallTop = HomePosterLayout.heroTopSpace(
+            viewportHeight = 800.dp,
+            favoritesHeight = 195.dp,
+            playbackHeight = 0.dp,
+            bottomGap = 32.dp,
+            minHeroGap = 32.dp,
+            maxHeroGap = 260.dp,
+        )
+        val tallBottom = HomePosterLayout.heroBottomSpace(800.dp, tallTop, 195.dp, 0.dp, 32.dp)
+        assertEquals(260f, tallTop.value, 0f)
+        assertEquals(345f, tallBottom.value, 0f)
+        assertEquals(800f, (tallTop + 195.dp + tallBottom).value, 0f)
+
+        val compactTop = HomePosterLayout.heroTopSpace(
+            viewportHeight = 320.dp,
+            favoritesHeight = 195.dp,
+            playbackHeight = 140.dp,
+            bottomGap = 32.dp,
+            minHeroGap = 32.dp,
+            maxHeroGap = 260.dp,
+        )
+        val compactBottom = HomePosterLayout.heroBottomSpace(320.dp, compactTop, 195.dp, 140.dp, 32.dp)
+        assertEquals(32f, compactTop.value, 0f)
+        assertEquals(32f, compactBottom.value, 0f)
+    }
+
+    @Test fun rowSafeViewportBudgetsThreeColumnPortraitRowsWithoutClippingBottomCaptions() {
+        val viewport = 422
+        val heading = 70
+        val rowInset = 8
+        val scale = 1.015f
+        val caption = 118
+        val safeViewport = HomePosterLayout.rowSafeViewport(viewport.dp, heading.dp)
+        assertEquals(352f, safeViewport.value, 0f)
+        assertEquals(1f, HomePosterLayout.rowSafeViewport(40.dp, 70.dp).value, 0f)
+        assertEquals(422f, HomePosterLayout.rowSafeViewport(422.dp, (-10).dp).value, 0f)
+
+        val safe = HomePosterLayout.safeHeight(safeViewport.value.roundToInt(), rowInset, scale)
+        val aspect = 2f / 3f
+        val width = HomePosterLayout.artworkWidth(168, aspect, safe, titleHeight = 48, captionHeight = caption, minimumFrame = 32)
+        val cardHeight = (width / aspect).roundToInt() + caption
+        assertTrue(heading + rowInset * 2 + cardHeight <= viewport)
+    }
+
+    @Test fun contentRowDistanceTopAlignsRowsAndKeepsAlignedRowsStationary() {
+        assertEquals(422f, ComposeRevealPolicy.contentRowDistance(422f, 360f, 422f), 0f)
+        assertEquals(-360f, ComposeRevealPolicy.contentRowDistance(-360f, 360f, 422f), 0f)
+        assertEquals(120f, ComposeRevealPolicy.contentRowDistance(120f, 500f, 422f), 0f)
+        assertEquals(0f, ComposeRevealPolicy.contentRowDistance(0f, 360f, 422f), 0f)
+        assertEquals(0f, ComposeRevealPolicy.contentRowDistance(40f, 0f, 422f), 0f)
+        assertEquals(0f, ComposeRevealPolicy.contentRowDistance(40f, 360f, 0f), 0f)
     }
 }

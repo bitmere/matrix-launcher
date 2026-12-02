@@ -51,7 +51,7 @@ public final class SimklClient {
     }
     SimklClient(Context context) {
         prefs = context.getSharedPreferences("simkl_v2", Context.MODE_PRIVATE);
-        home = context.getSharedPreferences("personal_home", Context.MODE_PRIVATE);
+        home = context.getSharedPreferences(MatrixPrefs.FILE, Context.MODE_PRIVATE);
         cache = new File(context.getFilesDir(), "simkl-cache");
         String installed="unknown";
         try{installed=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;}catch(Exception ignored){}
@@ -194,33 +194,39 @@ public final class SimklClient {
         throw new JSONException("Expected JSON object or array");
     }
     TvFeed.Row search(String query)throws Exception {
-        return searchPage(request("/search/all?q="+Uri.encode(query)+"&limit=24&extended=full",null,true));
+        return search(query, 1);
+    }
+    TvFeed.Row search(String query, int page)throws Exception {
+        int safePage = Math.max(1, page);
+        return searchPage(request("/search/all?q="+Uri.encode(query)+"&limit=24&page="+safePage+"&extended=full",null,true), safePage);
     }
     static TvFeed.Row searchPage(JSONObject response)throws JSONException {
+        return searchPage(response, 1);
+    }
+    static TvFeed.Row searchPage(JSONObject response, int page)throws JSONException {
         TvFeed.Row row=new TvFeed.Row("SIMKL search");
         JSONArray items=response.optJSONArray("items");
         if(items!=null)for(int i=0;i<Math.min(24,items.length());i++) {
             JSONObject entry=items.optJSONObject(i);if(entry==null)continue;String type=entry.optString("endpoint_type");
             if(!Arrays.asList("movies","tv","anime").contains(type))continue;
             TvFeed.Item item=media(entry,type);
-            String year=entry.isNull("year")?"":entry.optString("year","");
-            item.mediaType="movies".equals(type)?"Movie":"anime".equals(type)?("movie".equals(entry.optString("type"))?"Anime movie":"Anime series"):"Series";
-            item.metadata=year;
-            List<String> detail=new ArrayList<>();
-            String status=entry.optString("status");
-            if(status.equals("airing"))detail.add("Airing");else if(status.equals("ended"))detail.add("Ended");else if(status.equals("tba"))detail.add("Upcoming");
-            int episodes=entry.optInt("ep_count",0);if(!type.equals("movies") && episodes>0)detail.add(episodes+" episode"+(episodes==1?"":"s"));
-            item.summary=String.join(" · ",detail);
-            JSONObject ratings=entry.optJSONObject("ratings");List<String> scores=new ArrayList<>();
-            if(ratings!=null)for(String source:Arrays.asList("simkl","imdb","mal")) {
-                JSONObject rating=ratings.optJSONObject(source);if(rating==null || rating.optLong("votes",0)<=0)continue;
-                double score=rating.optDouble("rating",Double.NaN);
-                if(Double.isFinite(score) && score>=0 && score<=10)scores.add((source.equals("imdb")?"IMDb":source.toUpperCase(Locale.ROOT))+" "+String.format(Locale.ROOT,"%.1f",score));
-            }
-            if(!scores.isEmpty())item.metadata+=(item.metadata.isEmpty()?"":"\n")+String.join(" · ",scores);
             if(!item.intent.isEmpty())row.items.add(item);
         }
+        JSONObject pagination=response.optJSONObject("pagination");
+        if(pagination!=null){
+            row.hasMore=page<pagination.optInt("total_pages",page);
+        }else{
+            row.hasMore=items!=null && items.length()>=24;
+        }
         return row;
+    }
+    /** Looks up a title by IMDb ID under client quota/auth configuration. */
+    JSONObject lookupImdbId(String imdbId)throws Exception {
+        if(imdbId==null || !imdbId.matches("tt[0-9]+"))throw new IllegalArgumentException("Invalid IMDb ID");
+        if(clientId().trim().isEmpty())throw new ApiException("invalid_client");
+        JSONObject response=request("/search/id?imdb="+Uri.encode(imdbId),null,false);
+        JSONArray items=response.optJSONArray("items");
+        return (items!=null && items.length()>0)?items.optJSONObject(0):response;
     }
     /** Persists quota state. Takes stateLock itself (reentrant: callers
      * already holding it for observe/networkFailure may call it directly). */
@@ -348,20 +354,71 @@ public final class SimklClient {
         String id=ids==null?"":value(ids,"imdb");return id.matches("tt[0-9]+")?id:"";
     }
     static TvFeed.Item media(JSONObject media,String type) {
+        String resolvedType=type==null?"":type.trim();
+        if(!media.has("title") && !media.has("ids") && !media.has("id")){
+            if(resolvedType.isEmpty() || "mixed".equalsIgnoreCase(resolvedType)){
+                String outerEndpoint=value(media,"endpoint_type");
+                String outerType=value(media,"type");
+                if(!outerEndpoint.isEmpty())resolvedType=outerEndpoint;
+                else if(!outerType.isEmpty())resolvedType=outerType;
+            }
+            JSONObject nested=media.optJSONObject("movie");
+            if(nested==null)nested=media.optJSONObject("show");
+            if(nested==null)nested=media.optJSONObject("anime");
+            if(nested!=null)media=nested;
+        }
+        if(resolvedType.isEmpty() || "mixed".equalsIgnoreCase(resolvedType)){
+            String entryEndpoint=value(media,"endpoint_type");
+            if(!entryEndpoint.isEmpty()){
+                resolvedType=entryEndpoint;
+            }else{
+                String entryType=value(media,"type");
+                if(!entryType.isEmpty())resolvedType=entryType;
+            }
+        }
+        String lowerType=resolvedType.toLowerCase(Locale.ROOT);
         TvFeed.Item item=new TvFeed.Item();item.title=media.optString("title","Untitled");item.pkg=MediaLinks.SOURCE;
         String image=media.isNull("poster")?"":media.optString("poster","");item.poster=image.startsWith("https://")?image:(image.isEmpty()?"":"https://simkl.in/posters/"+image+"_m.webp");
         JSONObject ids=media.optJSONObject("ids");String id="";
         if(ids!=null){id=value(ids,"imdb");if(id.isEmpty() && !value(ids,"tmdb").isEmpty())id="tmdb:"+value(ids,"tmdb");
-            if(id.isEmpty() && !value(ids,"mal").isEmpty())id="mal:"+value(ids,"mal");if(id.isEmpty())id="simkl:"+value(ids,ids.has("simkl_id")?"simkl_id":"simkl");}
-        else if(media.has("id"))id="simkl:"+value(media,"id");
-        String kind=type.equals("movie")||type.equals("movies")?"movie":"series";
-        if("movie".equals(media.optString("anime_type")) || ("anime".equals(type) && "movie".equals(media.optString("type"))))kind="movie";
+            if(id.isEmpty() && !value(ids,"mal").isEmpty())id="mal:"+value(ids,"mal");
+            if(id.isEmpty()){String simklVal=value(ids,ids.has("simkl_id")?"simkl_id":"simkl");if(!simklVal.isEmpty())id="simkl:"+simklVal;}}
+        else if(media.has("id")){String mediaId=value(media,"id");if(!mediaId.isEmpty())id="simkl:"+mediaId;}
+        String kind=("movie".equals(lowerType)||"movies".equals(lowerType))?"movie":"series";
+        if("movie".equals(media.optString("anime_type")) || ("anime".equals(lowerType) && "movie".equals(media.optString("type"))))kind="movie";
         String simkl=ids==null?value(media,"id"):value(ids,ids.has("simkl_id")?"simkl_id":"simkl");
-        String endpoint=Arrays.asList("movie","movies").contains(type)?"movies":Arrays.asList("shows","series","tv").contains(type)?"tv":"anime".equals(type)?"anime":"";
+        String endpoint=Arrays.asList("movie","movies").contains(lowerType)?"movies":Arrays.asList("show","shows","series","tv").contains(lowerType)?"tv":"anime".equals(lowerType)?"anime":"";
         if(!endpoint.isEmpty() && simkl.matches("[0-9]+"))item.simklReference=endpoint+":"+simkl;
         item.intent=MediaLinks.title(kind,id);
         item.portrait=true;
+        applyMediaDetails(media,item,endpoint,kind);
         return item;
+    }
+    private static void applyMediaDetails(JSONObject media,TvFeed.Item item,String endpoint,String kind) {
+        if("movies".equals(endpoint))item.mediaType="Movie";
+        else if("anime".equals(endpoint))item.mediaType="movie".equals(kind)?"Anime movie":"Anime series";
+        else if("tv".equals(endpoint))item.mediaType="Series";
+        else item.mediaType="";
+
+        String year=media.isNull("year")?"":media.optString("year","").trim();
+        item.metadata=year;
+        JSONObject ratings=media.optJSONObject("ratings");List<String> scores=new ArrayList<>();
+        if(ratings!=null)for(String source:Arrays.asList("simkl","imdb","mal")) {
+            JSONObject rating=ratings.optJSONObject(source);if(rating==null)continue;
+            boolean hasVotes=rating.has("votes");
+            if(hasVotes && rating.optLong("votes",0)<=0)continue;
+            double score=rating.optDouble("rating",Double.NaN);
+            double minScore=hasVotes?0.0:0.0001;
+            if(Double.isFinite(score) && score>=minScore && score<=10.0)scores.add((source.equals("imdb")?"IMDb":source.toUpperCase(Locale.ROOT))+" "+String.format(Locale.ROOT,"%.1f",score));
+        }
+        if(!scores.isEmpty())item.metadata+=(item.metadata.isEmpty()?"":"\n")+String.join(" · ",scores);
+
+        List<String> detail=new ArrayList<>();
+        String status=media.optString("status","").toLowerCase(Locale.ROOT);
+        if("airing".equals(status))detail.add("Airing");else if("ended".equals(status))detail.add("Ended");else if("tba".equals(status) || "upcoming".equals(status))detail.add("Upcoming");
+        int episodes=media.optInt("ep_count",media.optInt("total_episodes",0));
+        if(!"movies".equals(endpoint) && episodes>0)detail.add(episodes+" episode"+(episodes==1?"":"s"));
+        item.summary=String.join(" · ",detail);
     }
     static List<TvFeed.Item> mediaItems(JSONArray values,String type,int limit) {
         List<TvFeed.Item> items=new ArrayList<>();
@@ -384,7 +441,7 @@ public final class SimklClient {
     }
     private Set<String> retainedCacheKeys() {
         Set<String> keys=new HashSet<>(Arrays.asList("activities","lists","library-shows","library-movies","library-anime"));
-        home.getStringSet("simkl_pins",Collections.emptySet()).stream().filter(id->id.matches("[0-9]+")).sorted().limit(4)
+        home.getStringSet(MatrixPrefs.SIMKL_PINS,Collections.emptySet()).stream().filter(id->id.matches("[0-9]+")).sorted().limit(4)
                 .forEach(id->keys.add("list-"+id+"-1"));
         return keys;
     }

@@ -20,16 +20,16 @@ final class HomeRows {
         List<T> out=new ArrayList<>(values);out.sort(Comparator.comparingInt(value->rank.getOrDefault(key.apply(value),Integer.MAX_VALUE)));return out;
     }
     static List<TvFeed.Row> orderedRows(TvFeed.Result result,SharedPreferences prefs){
-        return sorted(result.rows,order(prefs,"row_order"),r->r.key);
+        return sorted(result.rows,order(prefs,MatrixPrefs.ROW_ORDER),r->r.key);
     }
     static List<TvFeed.Row> visible(TvFeed.Result result,SharedPreferences prefs){
-        Set<String> hidden=prefs.getStringSet("hidden_rows",Collections.emptySet());List<TvFeed.Row> out=new ArrayList<>();
+        Set<String> hidden=prefs.getStringSet(MatrixPrefs.HIDDEN_ROWS,Collections.emptySet());List<TvFeed.Row> out=new ArrayList<>();
         for(TvFeed.Row row:orderedRows(result,prefs)){
             if(hidden.contains(row.key))continue;
             TvFeed.Row copy=new TvFeed.Row(row.title,row.key);copy.hasMore=row.hasMore;
             String pkg=row.items.isEmpty()?"":row.items.get(0).pkg;
-            int limit=Math.max(1,Math.min(FeedRules.MAX_ITEMS,prefs.getInt("row_limit:"+pkg,12)));
-            List<TvFeed.Item> items=sorted(row.items,order(prefs,"item_order:"+row.key),i->i.intent);
+            int limit=Math.max(1,Math.min(FeedRules.MAX_ITEMS,prefs.getInt(MatrixPrefs.rowLimit(pkg),MatrixPrefs.ROW_LIMIT_DEFAULT)));
+            List<TvFeed.Item> items=sorted(row.items,order(prefs,MatrixPrefs.itemOrder(row.key)),i->i.intent);
             TvFeed.Item more=null;
             for(Iterator<TvFeed.Item> it=items.iterator();it.hasNext();){TvFeed.Item item=it.next();if(item.intent.startsWith("simkl-list:") || item.intent.startsWith("simkl-library:")){more=item;it.remove();}}
             copy.items.addAll(items.subList(0,Math.min(more==null?limit:limit-1,items.size())));

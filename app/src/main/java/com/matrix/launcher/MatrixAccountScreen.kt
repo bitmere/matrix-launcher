@@ -2,6 +2,8 @@ package com.matrix.launcher
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ internal fun MatrixAccountScreen(page: String, repository: ComposeHomeRepository
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(page) { error = "" }
     when (page) {
         "simkl" -> {
             revision // Re-read after a local disconnect without rebuilding Home's app catalogue.
@@ -40,8 +43,8 @@ internal fun MatrixAccountScreen(page: String, repository: ComposeHomeRepository
                 SettingAction("Use in Search", "Show SIMKL as a search provider", checked = repository.search.enabled(MatrixSearchProvider.SIMKL)) {
                     repository.search.enable(MatrixSearchProvider.SIMKL, !repository.search.enabled(MatrixSearchProvider.SIMKL)); revision++
                 },
-                SettingAction("Show SIMKL rows", "App channels remain independent", checked = repository.prefs.getBoolean("simkl_home_enabled", false)) {
-                    repository.prefs.edit { putBoolean("simkl_home_enabled", !repository.prefs.getBoolean("simkl_home_enabled", false)) }; revision++; refresh(false)
+                SettingAction("Show SIMKL rows", "App channels remain independent", checked = repository.prefs.getBoolean(MatrixPrefs.SIMKL_HOME_ENABLED, false)) {
+                    repository.prefs.edit { putBoolean(MatrixPrefs.SIMKL_HOME_ENABLED, !repository.prefs.getBoolean(MatrixPrefs.SIMKL_HOME_ENABLED, false)) }; revision++; refresh(false)
                 },
                 SettingAction("API usage & sync", "Read local quota status without making an API request") { push("simkl-usage") },
                 SettingAction("Test connection", "Verify SIMKL token and access") { push("simkl-test") },
@@ -80,14 +83,24 @@ internal fun MatrixAccountScreen(page: String, repository: ComposeHomeRepository
                 }
             }), back)
         "simkl-sections" -> MatrixSectionSelection(repository, back, refresh)
-        "simkl-add-id" -> SettingsForm("Add SIMKL list", "Enter any public SIMKL list numeric ID (e.g. from simkl.com/list/12345). It will open and can be pinned to Home.",
-            listOf(FormField("id", "SIMKL list ID")), back) {
-            val id = it["id"]?.trim()?.filter { c -> c.isDigit() }.orEmpty()
-            openSimklListId(id, back, list)
+        "simkl-add-id" -> SettingsForm(
+            "Add SIMKL list",
+            error.ifBlank { "Enter any public SIMKL list numeric ID (e.g. from simkl.com/list/12345). It will open and can be pinned to Home." },
+            listOf(FormField("id", "SIMKL list ID")),
+            back
+        ) {
+            val id = it["id"]?.trim().orEmpty()
+            if (id.isEmpty() || !id.all(Char::isDigit)) {
+                error = "Enter a valid numeric SIMKL list ID (digits only, e.g. 12345)."
+            } else {
+                error = ""
+                openSimklListId(id, back, list)
+            }
         }
         "simkl-pins", "simkl-browse" -> MatrixSimklLists(page == "simkl-pins", repository, back, refresh, list)
         "simkl-test" -> {
             val testState = produceState<Result<String>?>(initialValue = null, key1 = revision) {
+                value = null
                 value = account.testConnection()
             }
             when (val res = testState.value) {
@@ -143,7 +156,11 @@ internal fun MatrixQrPage(title: String, url: String, help: String, back: () -> 
         android.graphics.Bitmap.createBitmap(pixels, 360, 360, android.graphics.Bitmap.Config.RGB_565)
     } }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
         MatrixPageHeader(title, back, focus)
         bitmap?.let { Image(it.asImageBitmap(), "Scan link with your phone", Modifier.size(200.dp)) }
         Text(help, style = MaterialTheme.typography.bodyLarge)
@@ -154,37 +171,46 @@ internal fun MatrixQrPage(title: String, url: String, help: String, back: () -> 
 
 @Composable
 private fun MatrixSectionSelection(repository: ComposeHomeRepository, back: () -> Unit, refresh: (Boolean) -> Unit) {
-    var selected by remember { mutableStateOf(repository.prefs.getStringSet("simkl_sections", setOf("shows:watching", "movies:plantowatch", "shows:plantowatch", "anime:watching")).orEmpty().toSet()) }
+    var selected by remember { mutableStateOf(repository.prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS, setOf("shows:watching", "movies:plantowatch", "shows:plantowatch", "anime:watching")).orEmpty().toSet()) }
     SettingsPage("SIMKL library rows", "Changes are applied only when you save.", HomeSections.LIBRARY.map { section ->
         SettingAction(section[1], checked = section[0] in selected, id = section[0]) {
             selected = selected.toMutableSet().apply { if (!add(section[0])) remove(section[0]) }
         }
-    } + SettingAction("Save rows", role = MatrixControlRole.Commit) { repository.saveSimklRows("simkl_sections", selected, "simkl-library:"); refresh(false); back() }, back)
+    } + SettingAction("Save rows", role = MatrixControlRole.Commit) { repository.saveSimklRows(MatrixPrefs.SIMKL_SECTIONS, selected, "simkl-library:"); refresh(false); back() }, back)
 }
 
 @Composable
 private fun MatrixSimklLists(edit: Boolean, repository: ComposeHomeRepository, back: () -> Unit, refresh: (Boolean) -> Unit, open: (String) -> Unit) {
     var lists by remember { mutableStateOf<List<SimklListChoice>?>(null) }
     var error by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(repository.prefs.getStringSet("simkl_pins", emptySet()).orEmpty().toSet()) }
+    var limitNotice by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(repository.prefs.getStringSet(MatrixPrefs.SIMKL_PINS, emptySet()).orEmpty().toSet()) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
         error = ""
+        limitNotice = ""
         try { lists = repository.accounts.lists() }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (failure: Exception) { error = "Lists unavailable. Check account access or try again later." }
     }
     if (lists == null && error.isBlank()) MatrixStatusPage("SIMKL lists", "Loading cached lists…", true, back)
-    else SettingsPage(if (edit) "Custom lists on Home" else "Your SIMKL lists", error.ifBlank { if (edit) "Choose up to four lists; save to apply." else "Select a list to browse." },
+    else SettingsPage(if (edit) "Custom lists on Home" else "Your SIMKL lists",
+        error.ifBlank { limitNotice.ifBlank { if (edit) "Choose up to four lists; save to apply." else "Select a list to browse." } },
         lists.orEmpty().map { item ->
             val pinned = item.id in selected
-            val detail = "${item.count} titles" + (if (pinned) " · Pinned to Home ✓" else if (!edit) " · Select to view cards" else "")
+            val detail = "${item.count} titles" + (if (pinned) " · Pinned to Home" else if (!edit) " · Select to view cards" else "")
             SettingAction(item.title, detail, checked = if (edit) pinned else null, id = item.id) {
-                if (!edit) open("simkl-list:${item.id}")
-                else if (pinned || selected.size < 4) selected = selected.toMutableSet().apply { if (!add(item.id)) remove(item.id) }
+                if (!edit) {
+                    open("simkl-list:${item.id}")
+                } else if (pinned || selected.size < 4) {
+                    limitNotice = ""
+                    selected = selected.toMutableSet().apply { if (!add(item.id)) remove(item.id) }
+                } else {
+                    limitNotice = "Up to 4 custom lists can be pinned to Home. Unpin one first."
+                }
             }
         } + if (error.isNotBlank()) listOf(SettingAction("Retry", role = MatrixControlRole.Action) { attempt++ }) else if (edit) listOf(SettingAction("Save lists", role = MatrixControlRole.Commit) {
-            repository.saveSimklRows("simkl_pins", selected, "simkl-list:"); refresh(false); back()
+            repository.saveSimklRows(MatrixPrefs.SIMKL_PINS, selected, "simkl-list:"); refresh(false); back()
         }) else emptyList(), back)
 }
 

@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.matrix.launcher.core.MediaLinks
+import com.matrix.launcher.core.SimklRequestPolicy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,6 +18,33 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal class CatalogUnavailableException(cause: Throwable? = null) : Exception("Catalog unavailable", cause)
+
+internal data class SearchPage(val cards: List<MediaCard>, val page: Int, val hasMore: Boolean)
+
+internal const val SEARCH_PAGE_SIZE = 24
+
+internal fun friendlySimklSearchError(error: Throwable): String {
+    val code = (error as? SimklClient.ApiException)?.code ?: error.message.orEmpty()
+    return when {
+        code == "rate_limit" ->
+            "SIMKL is temporarily rate-limiting requests. Wait a moment and try again."
+        code == "user_limit_exceeded" || code == "app_limit_exceeded" ->
+            "SIMKL daily API request limit reached. Try again later or check Settings → Integrations → SIMKL."
+        code == "connection_unavailable" ->
+            "SIMKL is currently unreachable. Check your internet connection and try again."
+        code == "expired_token" || code == "invalid_grant" || code == "not_connected" || code == "invalid_client" ->
+            "SIMKL authorization expired or disconnected. Reconnect in Settings → Integrations → SIMKL."
+        code.startsWith("http_5") ->
+            "SIMKL service is temporarily unavailable (${code.removePrefix("http_")}). Try again in a moment."
+        code.startsWith("http_") ->
+            "SIMKL returned an error (HTTP ${code.removePrefix("http_")}). Try again later."
+        error is java.io.IOException ->
+            "SIMKL search could not connect. Check your internet connection and try again."
+        else ->
+            code.takeIf { it.isNotBlank() }
+                ?: "SIMKL search is unavailable. Check Settings → Integrations → SIMKL."
+    }
+}
 
 internal fun combineCatalogResults(
     movies: Result<List<MediaCard>>,
@@ -75,7 +104,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
     val ai = MatrixAiClient(prefs, context).apply {
         onConfigurationChanged = { clearCache() }
     }
-    private data class Cached(val at: Long, val cards: List<MediaCard>, val aiSummary: String = "")
+    private data class Cached(val at: Long, val cards: List<MediaCard>, val aiSummary: String = "", val hasMore: Boolean = false)
     private val cache = object : LinkedHashMap<String, Cached>(8, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Cached>?) = size > 8
     }
@@ -83,6 +112,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 128
     }
     private val suggestionsLock = Any()
+    @Volatile private var simklLookupBlockedUntil: Long = 0L
     @Volatile var lastAiSummary: String = ""
     var tmdbKey: String
         get() = prefs.getString("tmdb_api_key", "").orEmpty()
@@ -248,17 +278,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             if (provider == MatrixSearchProvider.AI) lastAiSummary = saved.aiSummary
             return@withContext saved.cards
         }
-        when (provider) {
-            MatrixSearchProvider.CATALOG -> cinemetaSearch(query, onProgress).getOrElse {
-                throw CatalogUnavailableException(it)
-            }
-            MatrixSearchProvider.SIMKL -> simklGate.withLock { simkl?.search(query)?.items?.map { item ->
-                MediaCard(item.intent, item.title.orEmpty(), item.poster.orEmpty(), item.intent,
-                    MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), item.summary.orEmpty(), item.simklReference.orEmpty())
-            } ?: emptyList() }
-            MatrixSearchProvider.TMDB -> tmdb(query)
-            MatrixSearchProvider.AI -> searchAi(query, onProgress, forceRefresh)
-        }.distinctBy { it.id }.also {
+        fetchProviderCards(provider, query, onProgress, forceRefresh).also {
             if (it.isNotEmpty()) {
                 addRecentSearch(query)
                 val summary = if (provider == MatrixSearchProvider.AI) lastAiSummary else ""
@@ -266,6 +286,73 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             }
         }
     }
+
+    /** Executes a page-by-page search across the selected provider (24 titles per page for Catalog/AI/SIMKL, native pages for TMDB). */
+    suspend fun searchPage(provider: MatrixSearchProvider, rawQuery: String, page: Int = 1, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): SearchPage = withContext(Dispatchers.IO) {
+        require(provider in providers()) { "Enable and configure this provider in Settings → Integrations." }
+        val query = rawQuery.trim().replace(WHITESPACE_REGEX, " ")
+        require(query.length in 2..120) { "Enter 2–120 characters." }
+        val safePage = page.coerceAtLeast(1)
+        val key = searchCacheKey(provider, rawQuery)
+        val now = System.currentTimeMillis()
+        if (provider == MatrixSearchProvider.TMDB) {
+            val pageKey = if (safePage == 1) key else "$key:p$safePage"
+            val saved = cachedSearchEntry(pageKey, forceRefresh)
+            if (saved != null) return@withContext SearchPage(saved.cards, safePage, saved.hasMore)
+            val (cards, hasMore) = tmdbPage(query, safePage).let { it.first.distinctBy { card -> card.id } to it.second }
+            if (cards.isNotEmpty()) {
+                addRecentSearch(query)
+                synchronized(cache) { cache[pageKey] = Cached(now, cards, hasMore = hasMore) }
+            }
+            return@withContext SearchPage(cards, safePage, hasMore)
+        }
+        val saved = cachedSearchEntry(key, forceRefresh)
+        val allCards = if (saved != null) {
+            if (provider == MatrixSearchProvider.AI) lastAiSummary = saved.aiSummary
+            saved.cards
+        } else {
+            fetchProviderCards(provider, query, onProgress, forceRefresh).also {
+                if (it.isNotEmpty()) {
+                    addRecentSearch(query)
+                    val summary = if (provider == MatrixSearchProvider.AI) lastAiSummary else ""
+                    synchronized(cache) { cache[key] = Cached(now, it, summary) }
+                }
+            }
+        }
+        val from = (safePage - 1) * SEARCH_PAGE_SIZE
+        val pageCards = if (from < allCards.size) {
+            allCards.subList(from, minOf(from + SEARCH_PAGE_SIZE, allCards.size)).toList()
+        } else {
+            emptyList()
+        }
+        val hasMore = from + SEARCH_PAGE_SIZE < allCards.size
+        SearchPage(pageCards, safePage, hasMore)
+    }
+
+    private suspend fun fetchProviderCards(
+        provider: MatrixSearchProvider,
+        query: String,
+        onProgress: ((String) -> Unit)?,
+        forceRefresh: Boolean
+    ): List<MediaCard> = when (provider) {
+        MatrixSearchProvider.CATALOG -> cinemetaSearch(query, onProgress).getOrElse {
+            throw CatalogUnavailableException(it)
+        }
+        MatrixSearchProvider.SIMKL -> simklGate.withLock {
+            try {
+                simkl?.search(query)?.items?.map { item ->
+                    MediaCard(item.intent, item.title.orEmpty(), item.poster.orEmpty(), item.intent,
+                        MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), item.summary.orEmpty(), item.simklReference.orEmpty())
+                } ?: emptyList()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw IllegalStateException(friendlySimklSearchError(error), error)
+            }
+        }
+        MatrixSearchProvider.TMDB -> tmdb(query)
+        MatrixSearchProvider.AI -> searchAi(query, onProgress, forceRefresh)
+    }.distinctBy { it.id }
 
     /**
      * Searches both movie and TV series catalogs on Cinemeta in parallel,
@@ -375,7 +462,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
 
     /** Builds one AI card from a shared resolution and this recommendation's own
      * reason and year (D-02). The resolution is shared; the card is not. */
-    private fun buildAiCard(rec: AiRecommendation, resolvedCard: MediaCard?, currentCalYear: Int): MediaCard {
+    internal fun buildAiCard(rec: AiRecommendation, resolvedCard: MediaCard?, currentCalYear: Int): MediaCard {
         if (resolvedCard != null) {
             val rawYear = rec.year.ifBlank { resolvedCard.metadata.substringBefore("\n").substringBefore(" · ").trim() }
             val year = rawYear.filter(Char::isDigit).take(4).ifBlank { rawYear }
@@ -398,14 +485,14 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 summary = "Why: " + rec.reason.ifBlank { resolvedCard.summary }
             )
         } else {
-            val link = if (rec.imdbId.isNotBlank()) MediaLinks.title(rec.type, rec.imdbId) else MediaLinks.title(rec.type, "tmdb:0")
+            val link = if (rec.imdbId.isNotBlank()) MediaLinks.title(rec.type, rec.imdbId) else ""
             val year = rec.year.filter(Char::isDigit).take(4).ifBlank { rec.year.ifBlank { "Movie" } }
             val metaStatus = when {
                 year.toIntOrNull() != null && year.toInt() >= currentCalYear -> "$year · Upcoming"
                 else -> "$year · " + rec.type.replaceFirstChar { it.uppercase() }
             }
             return MediaCard(
-                id = "ai:${rec.title}",
+                id = if (rec.imdbId.isNotBlank()) "ai:${rec.imdbId}" else "ai:${rec.type}:${cleanTitle(rec.title)}:${rec.year}",
                 title = rec.title,
                 image = "",
                 link = link,
@@ -444,11 +531,11 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
      * cards are identical to before the change. */
     internal data class ResolutionKey(val title: String, val type: String, val year: String, val imdbId: String)
 
-    private fun resolveCinemeta(
+    private suspend fun resolveCinemeta(
         rec: AiRecommendation,
         catalogMemo: BoundedCache<Pair<String, String>, List<MediaCard>>,
         metaMemo: BoundedCache<Pair<String, String>, JSONObject?>
-    ): MediaCard? = runCatching {
+    ): MediaCard? = try {
         val type = if (rec.type == "series") "series" else "movie"
         var validId = rec.imdbId.takeIf { it.startsWith("tt") }.orEmpty()
         var poster = ""
@@ -528,43 +615,57 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         if (year.isBlank()) year = rec.year.filter(Char::isDigit).take(4)
 
         val link = if (validId.isNotBlank()) MediaLinks.title(type, validId) else ""
-        if (link.isBlank()) return@runCatching null
+        if (link.isBlank()) return null
 
         // Cross-reference SIMKL for additional metadata, rating, and tracking reference
         var simklRef = ""
         var simklRatingText = ""
         val clientId = simkl?.clientId()?.trim().orEmpty()
-        if (clientId.isNotBlank() && validId.startsWith("tt")) {
-            runCatching {
-                val sUrl = "https://api.simkl.com/search/id?imdb=$validId&client_id=$clientId"
-                val sConn = PersonalImages.connect(sUrl, null)
-                try {
-                    if (sConn.responseCode == 200) {
-                        val sText = sConn.inputStream.use { PersonalImages.text(it, 256 * 1024) }
-                        val sArray = org.json.JSONArray(sText)
-                        if (sArray.length() > 0) {
-                            val sObj = sArray.getJSONObject(0)
-                            val sIds = sObj.optJSONObject("ids")
-                            val sId = sIds?.optLong("simkl", 0) ?: 0L
-                            if (sId > 0) simklRef = "simkl:$sId"
-                            val sRatings = sObj.optJSONObject("ratings")
-                            val sImdb = sRatings?.optJSONObject("imdb")
-                            val imdbVal = sImdb?.optDouble("rating", 0.0) ?: 0.0
-                            if (imdbRating.isBlank() && imdbVal > 0.0) {
-                                imdbRating = String.format(java.util.Locale.ROOT, "%.1f", imdbVal)
+        if (clientId.isNotBlank() && validId.startsWith("tt") && isSimklLookupAllowed()) {
+            simklGate.withLock {
+                if (isSimklLookupAllowed()) {
+                    try {
+                        val sUrl = "https://api.simkl.com/search/id?imdb=$validId&client_id=$clientId"
+                        val sConn = PersonalImages.connect(sUrl, null)
+                        try {
+                            val code = sConn.responseCode
+                            if (code == 200) {
+                                val sText = sConn.inputStream.use { PersonalImages.text(it, 256 * 1024) }
+                                val sArray = org.json.JSONArray(sText)
+                                if (sArray.length() > 0) {
+                                    val sObj = sArray.getJSONObject(0)
+                                    val sIds = sObj.optJSONObject("ids")
+                                    val sId = sIds?.optLong("simkl", 0) ?: 0L
+                                    if (sId > 0) simklRef = "simkl:$sId"
+                                    val sRatings = sObj.optJSONObject("ratings")
+                                    val sImdb = sRatings?.optJSONObject("imdb")
+                                    val imdbVal = sImdb?.optDouble("rating", 0.0) ?: 0.0
+                                    if (imdbRating.isBlank() && imdbVal > 0.0) {
+                                        imdbRating = String.format(java.util.Locale.ROOT, "%.1f", imdbVal)
+                                    }
+                                    val sSimkl = sRatings?.optJSONObject("simkl")
+                                    val rating = sSimkl?.optDouble("rating", 0.0) ?: 0.0
+                                    if (rating > 0.0) {
+                                        simklRatingText = String.format(java.util.Locale.ROOT, " · SIMKL %.1f", rating)
+                                    }
+                                    if (poster.isBlank()) {
+                                        val sPoster = sObj.optString("poster", "")
+                                        if (sPoster.isNotBlank()) poster = "https://simkl.in/posters/${sPoster}_m.jpg"
+                                    }
+                                }
+                            } else if (code == 429 || code >= 500) {
+                                val retrySec = sConn.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L
+                                simklLookupBlockedUntil = System.currentTimeMillis() + retrySec.coerceIn(1L, 3600L) * 1000L
                             }
-                            val sSimkl = sRatings?.optJSONObject("simkl")
-                            val rating = sSimkl?.optDouble("rating", 0.0) ?: 0.0
-                            if (rating > 0.0) {
-                                simklRatingText = String.format(java.util.Locale.ROOT, " · SIMKL %.1f", rating)
-                            }
-                            if (poster.isBlank()) {
-                                val sPoster = sObj.optString("poster", "")
-                                if (sPoster.isNotBlank()) poster = "https://simkl.in/posters/${sPoster}_m.jpg"
-                            }
+                        } finally { sConn.disconnect() }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (err: Exception) {
+                        if (err is java.io.IOException) {
+                            simklLookupBlockedUntil = System.currentTimeMillis() + 60_000L
                         }
                     }
-                } finally { sConn.disconnect() }
+                }
             }
         }
 
@@ -583,7 +684,25 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             summary = "Why: " + rec.reason,
             simklReference = simklRef
         )
-    }.getOrNull()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun isSimklLookupAllowed(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now < simklLookupBlockedUntil) return false
+        val simklPrefs = context?.getSharedPreferences("simkl_v2", android.content.Context.MODE_PRIVATE) ?: return true
+        if (now < simklPrefs.getLong("retry_at", 0L)) return false
+        val limit = simklPrefs.getInt("quota_limit", -1)
+        val remaining = simklPrefs.getInt("quota_remaining", -1)
+        val reported = simklPrefs.getLong("quota_reported", 0L)
+        if (limit > 0 && remaining == 0 && reported > 0L && now >= reported && now < SimklRequestPolicy.nextReset(reported)) {
+            return false
+        }
+        return true
+    }
 
     suspend fun testTmdbConnection(): Result<String> = withContext(Dispatchers.IO) {
         if (tmdbKey.isBlank()) return@withContext Result.failure(IllegalStateException("No TMDB credential set. Enter API key in settings."))
@@ -599,8 +718,19 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             Result.failure(Exception("TMDB test failed: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
-    private fun tmdb(query: String): List<MediaCard> = tmdbCards(tmdbRequest("https://api.themoviedb.org/3/search/multi".toUri().buildUpon()
-            .appendQueryParameter("query", query).appendQueryParameter("include_adult", "false")))
+    private fun tmdb(query: String): List<MediaCard> = tmdbPage(query, 1).first
+
+    private fun tmdbPage(query: String, page: Int): Pair<List<MediaCard>, Boolean> {
+        val safePage = page.coerceAtLeast(1)
+        val response = tmdbRequest("https://api.themoviedb.org/3/search/multi".toUri().buildUpon()
+            .appendQueryParameter("query", query)
+            .appendQueryParameter("include_adult", "false")
+            .appendQueryParameter("page", safePage.toString()))
+        val cards = tmdbCards(response)
+        val currentPage = response.optInt("page", safePage)
+        val totalPages = response.optInt("total_pages", 1)
+        return cards to (currentPage < totalPages && cards.isNotEmpty())
+    }
 
     /** Only invoked on a Stremio click for a TMDB-only title, never for every result/poster. */
     fun imdbId(type: String, id: String): String {

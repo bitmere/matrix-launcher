@@ -12,13 +12,17 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Scans sharp and frosted wallpaper once, using row scratch and a retained extrema grid per image. */
-internal suspend fun homeWallpaperMap(sharp: Bitmap, frost: Bitmap, key: GlassSourceKey): HomeWallpaperMap {
+/** Scans the frosted wallpaper once, using row scratch and a retained extrema grid. */
+internal suspend fun homeWallpaperMap(
+    @Suppress("UNUSED_PARAMETER") sharp: Bitmap,
+    frost: Bitmap,
+    key: GlassSourceKey,
+): HomeWallpaperMap {
     val (columns, rows) = GlassBudget.size(key.width, key.height).let { (w, h) ->
         (w / 8).coerceAtLeast(1) to (h / 8).coerceAtLeast(1)
     }
     return HomeWallpaperMap(key.displayWidth, key.displayHeight, key.dim,
-        measureWallpaperBounds(sharp, columns, rows), measureWallpaperBounds(frost, columns, rows))
+        measureWallpaperBounds(frost, columns, rows))
 }
 
 /** Measures every texel of an opaque held image, including samples around filter cell edges. */
@@ -89,7 +93,10 @@ internal suspend fun wallpaperBlur(source: Bitmap, width: Int, height: Int, radi
             }
         }
     }
-    passHorizontal(pixels, scratch); passVertical(scratch, pixels)
+    repeat(2) {
+        passHorizontal(pixels, scratch)
+        passVertical(scratch, pixels)
+    }
     bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
     return bitmap
 }

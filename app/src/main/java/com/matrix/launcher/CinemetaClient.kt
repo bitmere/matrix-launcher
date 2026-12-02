@@ -141,7 +141,7 @@ internal object CinemetaClient {
      */
     fun parseCards(response: JSONObject, fallbackType: String = "movie"): List<MediaCard> = buildList {
         val metas = response.optJSONArray("metas") ?: return@buildList
-        for (index in 0 until minOf(metas.length(), 24)) {
+        for (index in 0 until minOf(metas.length(), 96)) {
             val item = metas.optJSONObject(index) ?: continue
             val id = item.optString("id", "").trim()
             if (!id.startsWith("tt")) continue

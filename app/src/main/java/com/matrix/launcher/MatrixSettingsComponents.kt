@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.matrix.launcher
 
 import androidx.activity.compose.BackHandler
@@ -7,13 +8,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
@@ -51,20 +55,24 @@ internal data class FormField(val key: String, val label: String, val initial: S
 internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> Unit, focus: FocusRequester,
     modifier: Modifier = Modifier, secret: Boolean = false, imeAction: ImeAction = ImeAction.Done,
     showLabel: Boolean = true, compact: Boolean = false, placeholder: String = "",
-    next: () -> Unit, submit: () -> Unit = next) {
+    maxLength: Int? = null,
+    next: () -> Unit, submit: () -> Unit = next, down: () -> Unit = next) {
     val textFocus = remember { FocusRequester() }
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    val textState = rememberTextFieldState(value)
-    val latestValue by rememberUpdatedState(value)
+    val normalizedValue = if (maxLength != null) value.take(maxLength) else value
+    val textState = rememberTextFieldState(normalizedValue)
+    val latestValue by rememberUpdatedState(normalizedValue)
     val latestChanged by rememberUpdatedState(changed)
-    LaunchedEffect(value) {
-        if (textState.text.toString() != value) textState.setTextAndPlaceCursorAtEnd(value)
+    LaunchedEffect(normalizedValue) {
+        if (textState.text.toString() != normalizedValue) textState.setTextAndPlaceCursorAtEnd(normalizedValue)
     }
-    LaunchedEffect(textState) {
+    LaunchedEffect(textState, maxLength) {
         snapshotFlow { textState.text.toString() }.collect { current ->
-            if (current != latestValue) latestChanged(current)
+            val clamped = if (maxLength != null) current.take(maxLength) else current
+            if (clamped != current) textState.setTextAndPlaceCursorAtEnd(clamped)
+            if (clamped != latestValue) latestChanged(clamped)
         }
     }
     var editing by remember { mutableStateOf(false) }
@@ -73,6 +81,7 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
     BackHandler(editing) { stopEditing() }
     val fieldStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val cursor = SolidColor(colors.onSurface)
+    val inputFilter = remember(maxLength) { maxLength?.let { InputTransformation.maxLengthTrim(it) } }
     val actionHandler = KeyboardActionHandler {
         when (imeAction) {
             ImeAction.Done, ImeAction.Search -> finish(submit)
@@ -87,11 +96,20 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
     }
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 16.dp)
         .focusRequester(textFocus)
-        .semantics { contentDescription = label }.onFocusChanged { if (it.isFocused) editing = true }
+        .semantics { contentDescription = label }.onFocusChanged {
+            editing = it.isFocused
+            if (!it.isFocused) keyboard?.hide()
+        }
         .onPreviewKeyEvent { event ->
             when (event.key) {
                 Key.Back, Key.Escape -> { if (event.type == KeyEventType.KeyUp) stopEditing(); true }
-                Key.DirectionDown -> { if (event.type == KeyEventType.KeyDown) finish(next); true }
+                Key.DirectionDown -> { if (event.type == KeyEventType.KeyDown) finish(down); true }
+                Key.DirectionRight -> {
+                    if (textState.selection.collapsed && textState.selection.end == textState.text.length) {
+                        if (event.type == KeyEventType.KeyDown) finish(next)
+                        true
+                    } else false
+                }
                 else -> false
             }
         }
@@ -107,6 +125,7 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
             if (secret) {
                 BasicSecureTextField(
                     state = textState,
+                    inputTransformation = inputFilter,
                     textStyle = fieldStyle,
                     cursorBrush = cursor,
                     textObfuscationMode = TextObfuscationMode.Hidden,
@@ -118,6 +137,7 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
             } else {
                 BasicTextField(
                     state = textState,
+                    inputTransformation = inputFilter,
                     lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = fieldStyle,
                     cursorBrush = cursor,
@@ -139,6 +159,7 @@ internal fun SettingsForm(title: String, help: String, fields: List<FormField>, 
     val fieldFocus = remember(title, fieldKeys) { fields.map { FocusRequester() } }
     val saveFocus = remember { FocusRequester() }
     val list = rememberLazyListState()
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val scope = rememberCoroutineScope()
     var showSecrets by remember(title) { mutableStateOf(false) }
     val hasSecrets = fields.any { it.secret }
@@ -150,9 +171,12 @@ internal fun SettingsForm(title: String, help: String, fields: List<FormField>, 
     }
     Column {
         MatrixPageHeader(title, back)
-        Text(help, Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodyMedium)
+        Text(help, Modifier.padding(start = MatrixLayout.focusInset, end = MatrixLayout.focusInset, bottom = 16.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         MatrixScrollViewport(Modifier.weight(1f)) {
-        LazyColumn(Modifier.fillMaxSize().matrixScrollEdges({ list.canScrollBackward }, { list.canScrollForward }), state = list, verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(8.dp)) {
+        LazyColumn(Modifier.fillMaxSize().matrixScrollEdges({ list.canScrollBackward }, { list.canScrollForward }),
+            state = list, cacheWindow = cacheWindow,
+            verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(MatrixLayout.focusInset)) {
             itemsIndexed(fields, key = { _, field -> field.key }) { index, field ->
                 MatrixTextEntry(field.label, values[field.key].orEmpty(), { values[field.key] = it }, fieldFocus[index],
                     secret = field.secret && !showSecrets, imeAction = if (index == fields.lastIndex) ImeAction.Done else ImeAction.Next,

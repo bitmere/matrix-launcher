@@ -6,6 +6,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 
+private fun isTerminalHttpError(code: Int): Boolean = code == 401 || code == 402 || code == 403 || code == 429
+
+private fun extractApiError(response: String, fallbackLimit: Int = 120): String =
+    runCatching { JSONObject(response).optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } }.getOrNull()
+        ?: response.take(fallbackLimit)
+
+private fun extractGeminiPartsText(parts: JSONArray?, fallback: String): String {
+    val nonThought = (0 until (parts?.length() ?: 0))
+        .mapNotNull { parts?.optJSONObject(it)?.takeIf { part -> !part.optBoolean("thought", false) }?.optString("text") }
+        .firstOrNull { it.isNotBlank() }
+    if (nonThought != null) return nonThought
+    return (0 until (parts?.length() ?: 0))
+        .mapNotNull { parts?.optJSONObject(it)?.optString("text") }
+        .firstOrNull { it.isNotBlank() } ?: fallback
+}
+
 /** Per-provider request/response handling, extracted from [MatrixAiClient.discover] (P0/P1 split).
  * Each workflow is an internal extension on MatrixAiClient so [MatrixAiClient.discover] keeps
  * its public signature and dispatches to it; bodies are otherwise verbatim. */
@@ -14,15 +30,14 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
     val model = ctx.model
     val maxTokens = ctx.maxTokens
     val explicitYear = ctx.explicitYear
-    val isRecency = ctx.isRecency
     val systemPrompt = ctx.systemPrompt
     val userPrompt = ctx.userPrompt
     val finalInstruct = ctx.finalInstruct
-    val searchActions = ctx.searchActions
     val onProgress = ctx.onProgress
         // --- 1. GOOGLE GEMINI MCP WORKFLOW ---
         val base = activeUrl.trim().removeSuffix("/")
-        val endpoint = "$base/models/$model:generateContent?key=$key"
+        val endpoint = "$base/models/$model:generateContent"
+        val geminiAuth = if (key.isNotBlank()) "x-goog-api-key:$key" else ""
         val contents = JSONArray().apply {
             put(JSONObject().apply {
                 put("role", "user")
@@ -42,7 +57,7 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
                 })
             }
             onProgress?.invoke("Consulting Gemini ($model) with in-app MCP tools…")
-            val (gCode, gResponse) = postJson(endpoint, "", geminiBody)
+            val (gCode, gResponse) = postJson(endpoint, geminiAuth, geminiBody)
             if (gCode in 200..299) {
                 val gJson = runCatching { JSONObject(gResponse) }.getOrNull()
                 val candidate = gJson?.optJSONArray("candidates")?.optJSONObject(0)
@@ -87,25 +102,25 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
                             put("maxOutputTokens", maxTokens)
                         })
                     }
-                    val (g2Code, g2Response) = postJson(endpoint, "", turn2Body)
+                    val (g2Code, g2Response) = postJson(endpoint, geminiAuth, turn2Body)
                     if (g2Code in 200..299) {
                         val g2Json = runCatching { JSONObject(g2Response) }.getOrNull()
                         val parts2 = g2Json?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                        val text = (0 until (parts2?.length() ?: 0))
-                            .mapNotNull { parts2?.optJSONObject(it)?.optString("text") }
-                            .firstOrNull { it.isNotBlank() } ?: g2Response
+                        val text = extractGeminiPartsText(parts2, g2Response)
                         val recs = parseRecommendations(text, explicitYear)
                         updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
                         return@withContext recs
+                    } else if (isTerminalHttpError(g2Code)) {
+                        throw IllegalStateException("Google Gemini error ($g2Code): ${extractApiError(g2Response)}")
                     }
                 } else {
-                    val text = (0 until (parts?.length() ?: 0))
-                        .mapNotNull { parts?.optJSONObject(it)?.optString("text") }
-                        .firstOrNull { it.isNotBlank() } ?: gResponse
+                    val text = extractGeminiPartsText(parts, gResponse)
                     val recs = parseRecommendations(text, explicitYear)
                     updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
                     return@withContext recs
                 }
+            } else if (isTerminalHttpError(gCode)) {
+                throw IllegalStateException("Google Gemini error ($gCode): ${extractApiError(gResponse)}")
             }
         }
 
@@ -119,16 +134,20 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
             })
         }
         onProgress?.invoke("Generating recommendations with Gemini ($model)…")
-        val (dirCode, dirResponse) = postJson(endpoint, "", directBody)
+        val (dirCode, dirResponse) = postJson(endpoint, geminiAuth, directBody)
         if (dirCode in 200..299) {
             val gJson = runCatching { JSONObject(dirResponse) }.getOrNull()
-            val text = gJson?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text") ?: dirResponse
+            val candidate = gJson?.optJSONArray("candidates")?.optJSONObject(0)
+            if (candidate?.optString("finishReason", "").equals("SAFETY", ignoreCase = true)) {
+                throw IllegalStateException("Google Gemini safety filter blocked query.")
+            }
+            val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
+            val text = extractGeminiPartsText(parts, dirResponse)
             val recs = parseRecommendations(text, explicitYear)
             updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
             return@withContext recs
         } else {
-            val err = runCatching { JSONObject(dirResponse).optJSONObject("error")?.optString("message") }.getOrNull() ?: dirResponse.take(120)
-            throw IllegalStateException("Google Gemini error ($dirCode): $err")
+            throw IllegalStateException("Google Gemini error ($dirCode): ${extractApiError(dirResponse)}")
         }
 }
 
@@ -166,7 +185,6 @@ internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContex
 internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscoverContext): List<AiRecommendation> = withContext(Dispatchers.IO) {
     val key = ctx.key
     val model = ctx.model
-    val count = ctx.count
     val query = ctx.query
     val maxTokens = ctx.maxTokens
     val currentYear = ctx.currentYear
@@ -175,10 +193,11 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
     val isRecency = ctx.isRecency
     val systemPrompt = ctx.systemPrompt
     val userPrompt = ctx.userPrompt
-    val searchActions = ctx.searchActions
+    val finalInstruct = ctx.finalInstruct
     val onProgress = ctx.onProgress
         // --- 3. OPENAI / NEURALWATT / GROQ / OPENROUTER MCP WORKFLOW ---
         val endpoint = activeUrl.trim().removeSuffix("/") + "/chat/completions"
+        val authHeader = if (key.isNotBlank()) "Bearer $key" else ""
         val messages = JSONArray().apply {
             put(JSONObject().apply {
                 put("role", "system")
@@ -205,8 +224,13 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
             while (currentIteration < maxToolTurns) {
                 currentIteration++
                 onProgress?.invoke("Consulting $model (MCP turn $currentIteration)…")
-                val (tCode, tResponse) = postJson(endpoint, "Bearer $key", currentBody)
-                if (tCode !in 200..299) break
+                val (tCode, tResponse) = postJson(endpoint, authHeader, currentBody)
+                if (tCode !in 200..299) {
+                    if (isTerminalHttpError(tCode)) {
+                        throw IllegalStateException("${provider.label} error ($tCode): ${extractApiError(tResponse)}")
+                    }
+                    break
+                }
 
                 val json = runCatching { JSONObject(tResponse) }.getOrNull()
                 val choice = json?.optJSONArray("choices")?.optJSONObject(0)
@@ -249,16 +273,9 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
 
                     val isFinalTurn = currentIteration >= maxToolTurns - 1
                     if (isFinalTurn) {
-                        val turnInstruct = if (explicitYear != null) {
-                            "Synthesize all discovered facts above now. The user STRICTLY requested titles from $explicitYear. Output ONLY the raw JSON array of $count recommendation objects where EVERY title has year: \"$explicitYear\": [{\"title\":\"...\",\"year\":\"$explicitYear\",\"type\":\"movie\",\"imdb_id\":\"tt...\",\"reason\":\"...\"}]. Filter out and discard any titles from other years. No more tool calls, no conversational text."
-                        } else if (isRecency) {
-                            "Synthesize all discovered facts above now. Output ONLY the raw JSON array of $count recommendation objects: [{\"title\":\"...\",\"year\":\"$currentYear\",\"type\":\"movie\",\"imdb_id\":\"tt...\",\"reason\":\"...\"}]. No more tool calls, no conversational text."
-                        } else {
-                            "Synthesize all discovered facts above now. Output ONLY the raw JSON array of $count recommendation objects: [{\"title\":\"...\",\"year\":\"YYYY\",\"type\":\"movie\",\"imdb_id\":\"tt...\",\"reason\":\"...\"}]. Accurately reflect each title's true real-world release year. No more tool calls, no conversational text."
-                        }
                         messages.put(JSONObject().apply {
                             put("role", "user")
-                            put("content", turnInstruct)
+                            put("content", finalInstruct)
                         })
                     }
 
@@ -272,14 +289,13 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
                         }
                     }
                 } else if (!dsmlQuery.isNullOrBlank()) {
-                    searchActions.add("Searched web (DeepSeek DSML): \"$dsmlQuery\"")
                     onProgress?.invoke("AI researching live details: \"$dsmlQuery\"…")
                     val snippets = MatrixWebSearchEngine.search(dsmlQuery, maxResults = 8, forceRefresh = ctx.forceRefresh)
                     val formatted = MatrixWebSearchEngine.formatPromptContext(snippets)
                     messages.put(msg)
                     messages.put(JSONObject().apply {
                         put("role", "user")
-                        put("content", "Live search results for \"$dsmlQuery\":\n$formatted\nSynthesize all discovered facts into the final JSON array of $count recommendation objects now. Output raw JSON array only.")
+                        put("content", "Live search results for \"$dsmlQuery\":\n$formatted\n$finalInstruct")
                     })
                     currentBody = JSONObject().apply {
                         put("model", model)
@@ -306,7 +322,6 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
                 isRecency && !query.contains(currentYear.toString()) -> "$query $currentYear"
                 else -> query
             }
-            searchActions.add("Searched web: \"$searchQ\"")
             onProgress?.invoke("Searching live web for \"$searchQ\"…")
             MatrixWebSearchEngine.search(searchQ, maxResults = 8, forceRefresh = ctx.forceRefresh)
         } else {
@@ -337,7 +352,7 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
         }
 
         onProgress?.invoke("Generating recommendations with $model…")
-        val (finalCode, finalResponse) = postJson(endpoint, "Bearer $key", directBody)
+        val (finalCode, finalResponse) = postJson(endpoint, authHeader, directBody)
         if (finalCode in 200..299) {
             val json = runCatching { JSONObject(finalResponse) }.getOrNull()
             val content = json?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: finalResponse
@@ -345,7 +360,6 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
             updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, content)
             recs
         } else {
-            val err = runCatching { JSONObject(finalResponse).optJSONObject("error")?.optString("message") }.getOrNull() ?: finalResponse.take(120)
-            throw IllegalStateException("${provider.label} error ($finalCode): $err")
+            throw IllegalStateException("${provider.label} error ($finalCode): ${extractApiError(finalResponse)}")
         }
 }

@@ -1,10 +1,6 @@
 package com.matrix.launcher
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-
 import androidx.compose.ui.res.stringResource
 
 /** Integrations settings tree, split out of MatrixSearchScreen.kt (P0/P1 split).
@@ -54,7 +50,7 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
         ), back)
         "ai" -> SettingsPage(stringResource(R.string.integrations_ai_title), stringResource(R.string.integrations_ai_page_description), listOfNotNull(
             SettingAction(stringResource(R.string.integrations_use_in_search_title), stringResource(R.string.integrations_ai_use_detail), checked = search.enabled(MatrixSearchProvider.AI)) {
-                if (!search.ai.ready && search.ai.apiKey.isBlank()) push("ai-key")
+                if (!search.ai.ready && search.ai.apiKey.isBlank() && search.ai.provider != MatrixAiProvider.CUSTOM) push("ai-key")
                 else { search.enable(MatrixSearchProvider.AI, !search.enabled(MatrixSearchProvider.AI)); revision++ }
             },
             SettingAction("Provider · " + search.ai.provider.label, search.ai.provider.description) { push("ai-provider") },
@@ -70,7 +66,7 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
                 search.ai.webSearch = !search.ai.webSearch; revision++
             },
             SettingAction(if (search.ai.apiKey.isBlank()) stringResource(R.string.integrations_ai_add_key_title) else stringResource(R.string.integrations_ai_change_key_title), if (search.ai.apiKey.isNotBlank()) stringResource(R.string.integrations_ai_key_configured_prefix) + search.ai.apiKey.takeLast(4) else "Enter ${search.ai.provider.label} API key") { push("ai-key") },
-            if (search.ai.ready) SettingAction(stringResource(R.string.integrations_test_connection_title), "Send a test ping to ${search.ai.provider.label} (${search.ai.activeModel})") { push("ai-test") } else null,
+            if (search.ai.apiKey.isNotBlank() || search.ai.provider == MatrixAiProvider.CUSTOM) SettingAction(stringResource(R.string.integrations_test_connection_title), "Send a test ping to ${search.ai.provider.label} (${search.ai.activeModel})") { push("ai-test") } else null,
             if (search.ai.provider == MatrixAiProvider.CUSTOM) SettingAction("Base URL · " + search.ai.activeUrl, stringResource(R.string.integrations_ai_base_url_detail)) { push("ai-endpoint") } else null,
             if (search.ai.apiKey.isNotBlank()) SettingAction(stringResource(R.string.integrations_ai_remove_key_title), "Disables AI Discovery for ${search.ai.provider.label}", role = MatrixControlRole.Destructive) {
                 search.enable(MatrixSearchProvider.AI, false); search.ai.removeApiKey(); revision++
@@ -133,6 +129,7 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
         }
         "ai-test" -> {
             val testState = produceState<Result<String>?>(initialValue = null, key1 = revision) {
+                value = null
                 value = search.ai.testConnection()
             }
             when (val res = testState.value) {
@@ -171,7 +168,7 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
             },
             listOf(FormField("key", stringResource(R.string.integrations_ai_key_field), search.ai.apiKey, secret = true)), back) {
             search.ai.apiKey = it["key"].orEmpty()
-            if (search.ai.apiKey.isNotBlank()) search.enable(MatrixSearchProvider.AI, true)
+            if (search.ai.apiKey.isNotBlank() || search.ai.provider == MatrixAiProvider.CUSTOM) search.enable(MatrixSearchProvider.AI, true)
             revision++; back()
         }
         "ai-endpoint" -> SettingsForm(stringResource(R.string.integrations_ai_endpoint_title), stringResource(R.string.integrations_ai_endpoint_help),
@@ -192,6 +189,7 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
         ), back)
         "tmdb-test" -> {
             val testState = produceState<Result<String>?>(initialValue = null, key1 = revision) {
+                value = null
                 value = search.testTmdbConnection()
             }
             when (val res = testState.value) {
@@ -213,7 +211,9 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
         }
         "tmdb-key" -> SettingsForm(stringResource(R.string.integrations_tmdb_key_title), stringResource(R.string.integrations_tmdb_key_help),
             listOf(FormField("key", stringResource(R.string.integrations_tmdb_key_field), search.tmdbKey, secret = true)), back) {
-            search.tmdbKey = it["key"].orEmpty(); back()
+            search.tmdbKey = it["key"].orEmpty()
+            if (search.tmdbKey.isNotBlank()) search.enable(MatrixSearchProvider.TMDB, true)
+            revision++; back()
         }
     }
 }

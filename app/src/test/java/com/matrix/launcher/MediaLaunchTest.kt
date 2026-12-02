@@ -60,4 +60,33 @@ class MediaLaunchTest {
         }
         assertEquals("To stream movies and series, install Stremio or Nuvio on your TV.", exception.message)
     }
+
+    @Test fun blankAndInvalidLinksThrowFriendlyMessages() {
+        val prefs = java.lang.reflect.Proxy.newProxyInstance(
+            android.content.SharedPreferences::class.java.classLoader,
+            arrayOf(android.content.SharedPreferences::class.java)
+        ) { _, method, _ ->
+            if (method.name == "getString") "auto" else null
+        } as android.content.SharedPreferences
+
+        val router = MatrixMediaRouter(
+            context = null,
+            prefs = prefs,
+            availableOverride = { emptyList() },
+            intentParser = { uri -> throw java.net.URISyntaxException(uri, "bad uri") },
+            imdbId = { _, _, _ -> "" },
+        )
+        val blankCard = MediaCard("id1", "No Link", "", "", "com.example.app")
+        val invalidCard = MediaCard("id2", "Bad Link", "", "not a valid uri", "com.example.app")
+
+        val blankErr = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { router.intent(blankCard) }
+        }
+        assertEquals("This title has no playable link.", blankErr.message)
+
+        val invalidErr = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { router.intent(invalidCard) }
+        }
+        assertEquals("This title link is invalid.", invalidErr.message)
+    }
 }

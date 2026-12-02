@@ -32,11 +32,10 @@ internal data class WallpaperWorkState private constructor(private val mode: Mod
     }
 }
 
-/** Material, motion and cross-window support are independent runtime decisions. */
+/** Material and motion are independent runtime decisions. */
 internal data class MatrixCapabilities(
     val material: MatrixMaterialQuality,
     val motion: MatrixMotionPolicy = MatrixMotionPolicy.NORMAL,
-    val crossWindowBlur: Boolean = false,
 ) {
     val liveBlur get() = material == MatrixMaterialQuality.FULL
     val wallpaper get() = material != MatrixMaterialQuality.CHEAP
@@ -52,14 +51,13 @@ internal data class MatrixCapabilities(
         /** measuredGpu must come from device profiling, never SDK inference. Defaults closed. */
         fun decide(safeMode: Boolean, lowRam: Boolean, sdkInt: Int, measuredGpu: Boolean = false,
                    allocationFailed: Boolean = false, lowEffects: Boolean = false,
-                   reducedMotion: Boolean = false, crossWindowSupported: Boolean = false): MatrixCapabilities {
+                   reducedMotion: Boolean = false): MatrixCapabilities {
             val tier = when {
                 safeMode || lowRam || allocationFailed || lowEffects -> MatrixMaterialQuality.CHEAP
                 sdkInt >= 31 && measuredGpu -> MatrixMaterialQuality.FULL
                 else -> MatrixMaterialQuality.STATIC
             }
-            return MatrixCapabilities(tier, if (reducedMotion) MatrixMotionPolicy.REDUCED else MatrixMotionPolicy.NORMAL,
-                sdkInt >= 31 && crossWindowSupported)
+            return MatrixCapabilities(tier, if (reducedMotion) MatrixMotionPolicy.REDUCED else MatrixMotionPolicy.NORMAL)
         }
     }
 }

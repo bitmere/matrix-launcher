@@ -779,6 +779,108 @@ class MatrixSearchTest {
             groups.values.map { it[0].title }
         )
     }
+
+    @Test fun truncatedJsonArrayRecoversEvenWithConversationalPrefix() {
+        val client = MatrixAiClient(dummyPrefs())
+        val prefixedTruncated = """
+            Here are the top science fiction films matching your criteria:
+            [{"title": "Inception", "year": "2010", "type": "movie", "imdb_id": "tt1375666", "reason": "Mind-bending heist."},
+             {"title": "Truncated Entry", "year": "202
+        """.trimIndent()
+        val recovered = client.parseRecommendations(prefixedTruncated)
+        assertEquals(1, recovered.size)
+        assertEquals("Inception", recovered[0].title)
+    }
+
+    @Test fun customAiProviderIsReadyWithoutApiKey() {
+        val prefs = mapBackedPrefs()
+        val client = MatrixAiClient(prefs)
+        client.enabled = true
+        client.provider = MatrixAiProvider.CUSTOM
+        assertTrue(client.apiKey.isEmpty())
+        assertTrue(client.ready)
+    }
+
+    @Test fun apiKeySetterUpdatesAcrossModelsAndClearsLegacyFallback() {
+        val map = mutableMapOf<String, Any>(MatrixPrefs.AI_API_KEY_LEGACY to "sk-legacy")
+        val client = MatrixAiClient(mapBackedPrefs(map))
+        client.provider = MatrixAiProvider.DEEPSEEK
+        client.selectedModel = "deepseek-chat"
+        client.apiKey = "sk-first"
+        assertEquals("sk-first", client.apiKey)
+
+        client.selectedModel = "deepseek-reasoner"
+        client.apiKey = "sk-second"
+        assertEquals("sk-second", client.apiKey)
+
+        // Switching back to the first model must read the updated key, not a stale per-model copy.
+        client.selectedModel = "deepseek-chat"
+        assertEquals("sk-second", client.apiKey)
+
+        // Clearing the key must also clear legacy fallback so apiKey becomes empty.
+        client.apiKey = ""
+        assertEquals("", client.apiKey)
+    }
+
+    @Test fun duckDuckGoParserAlignsSnippetsPerBlockWhenResultLacksSnippet() {
+        val html = """
+            <h2 class="result__title"><a class="result__a" href="http://example.com/1">Result Without Snippet</a></h2>
+            <div class="result__extras">No snippet in this block</div>
+            <h2 class="result__title"><a class="result__a" href="http://example.com/2">Result With Snippet</a></h2>
+            <a class="result__snippet" href="http://example.com/2">Accurate snippet belonging strictly to result two.</a>
+        """.trimIndent()
+        val parsed = MatrixWebSearchEngine.parseDuckDuckGoHtml(html)
+        assertEquals(1, parsed.size)
+        assertEquals("Result With Snippet", parsed[0].title)
+        assertEquals("Accurate snippet belonging strictly to result two.", parsed[0].snippet)
+    }
+
+    @Test fun unresolvableAiCardEmitsEmptyLinkInsteadOfBogusTmdbZero() {
+        val repo = MatrixSearchRepository(FakeSharedPreferences())
+        val card = repo.buildAiCard(
+            AiRecommendation("Obscure Film", "2024", "movie", "Recommended pick", ""),
+            resolvedCard = null,
+            currentCalYear = 2026
+        )
+        assertEquals("", card.link)
+        assertFalse(card.link.contains("tmdb:0"))
+    }
+
+    @Test fun friendlySimklSearchErrorMapsRawCodesToReadableMessages() {
+        assertFalse(friendlySimklSearchError(SimklClient.ApiException("rate_limit")).contains("rate_limit"))
+        assertTrue(friendlySimklSearchError(SimklClient.ApiException("rate_limit")).contains("SIMKL"))
+        assertFalse(friendlySimklSearchError(SimklClient.ApiException("http_502")).contains("http_502"))
+        assertTrue(friendlySimklSearchError(SimklClient.ApiException("http_502")).contains("502"))
+        assertTrue(friendlySimklSearchError(SimklClient.ApiException("expired_token")).contains("Reconnect"))
+    }
+
+    @Test fun searchPagePaginatesCatalogResultsInTwentyFourItemPages() = kotlinx.coroutines.runBlocking {
+        val movies = (1..30).map { i ->
+            MediaCard("cinemeta:tt00000$i", "Movie $i", "", "matrix-title://meta/movie/tt00000$i",
+                com.matrix.launcher.core.MediaLinks.SOURCE, true, 0, 0)
+        }
+        val repo = MatrixSearchRepository(mapBackedPrefs(), catalogSearch = { type, _ ->
+            if (type == "movie") Result.success(movies) else Result.success(emptyList())
+        })
+        val page1 = repo.searchPage(MatrixSearchProvider.CATALOG, "movie", page = 1)
+        assertEquals(24, page1.cards.size)
+        assertEquals(1, page1.page)
+        assertTrue(page1.hasMore)
+
+        val page2 = repo.searchPage(MatrixSearchProvider.CATALOG, "movie", page = 2)
+        assertEquals(6, page2.cards.size)
+        assertEquals(2, page2.page)
+        assertFalse(page2.hasMore)
+    }
+
+    @Test fun cinemetaParseCardsAllowsMoreThanTwentyFourItemsForPagination() {
+        val metas = org.json.JSONArray()
+        for (i in 1..30) {
+            metas.put(JSONObject().put("id", "tt0000$i").put("type", "movie").put("name", "Title $i"))
+        }
+        val cards = CinemetaClient.parseCards(JSONObject().put("metas", metas))
+        assertEquals(30, cards.size)
+    }
 }
 
 /** Test-only in-memory SharedPreferences. Production code never uses this;

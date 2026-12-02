@@ -20,7 +20,7 @@ final class HomeSections {
         for(int i=0;i<Math.min(PREVIEW_ITEMS,full.items.size());i++)row.items.add(full.items.get(i));
         TvFeed.Item more=new TvFeed.Item();more.title="See all";more.pkg="SIMKL";
         more.portrait=full.items.isEmpty() || full.items.get(0).portrait;
-        more.poster="";
+        more.poster="";more.mediaType="";more.metadata="";more.summary="";
         more.intent=destination;row.items.add(more);return row;
     }
 }

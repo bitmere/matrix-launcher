@@ -40,7 +40,7 @@ final class HomeFeedSource {
      * cancelled Home load is not mistaken for a failed section. */
     static void append(TvFeed.Result result,android.content.SharedPreferences prefs,FeedFetcher fetcher)throws Exception{
         List<Callable<TvFeed.Row>> jobs=new ArrayList<>();
-        Set<String> enabled=new HashSet<>(prefs.getStringSet("simkl_sections",new HashSet<>(Arrays.asList("shows:watching","movies:plantowatch","shows:plantowatch","anime:watching"))));
+        Set<String> enabled=new HashSet<>(prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS,new HashSet<>(Arrays.asList("shows:watching","movies:plantowatch","shows:plantowatch","anime:watching"))));
         for(String[] section:HomeSections.LIBRARY){
             if(!enabled.contains(section[0]))continue;
             String[] parts=section[0].split(":");
@@ -51,7 +51,7 @@ final class HomeFeedSource {
                 return HomeSections.preview("SIMKL · "+title,full,"simkl-library:"+key);
             });
         }
-        Set<String> pins=new TreeSet<>(prefs.getStringSet("simkl_pins",Collections.emptySet()));
+        Set<String> pins=new TreeSet<>(prefs.getStringSet(MatrixPrefs.SIMKL_PINS,Collections.emptySet()));
         for(String id:pins){
             jobs.add(() -> {
                 JSONObject opened=fetcher.list(id,1);

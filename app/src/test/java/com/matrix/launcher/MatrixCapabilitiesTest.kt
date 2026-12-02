@@ -119,12 +119,11 @@ class MatrixCapabilitiesTest {
         assertEquals(MatrixMaterialQuality.CHEAP,
             MatrixCapabilities.STATIC.withWallpaperWork(WallpaperWorkState.Stopped).material)
     }
-    @Test fun motionAndWindowSupportAreIndependentOfMaterial() {
+    @Test fun motionPolicyIsIndependentOfMaterial() {
         val value = MatrixCapabilities.decide(false, false, 31, true, reducedMotion = true)
         assertTrue(value.liveBlur); assertFalse(value.transitions); assertFalse(value.animations)
-        assertFalse(value.crossWindowBlur)
-        val static = MatrixCapabilities.decide(false, false, 31, crossWindowSupported = true)
-        assertTrue(static.crossWindowBlur); assertFalse(static.liveBlur)
-        assertFalse(MatrixCapabilities.decide(false, false, 30, crossWindowSupported = true).crossWindowBlur)
+        assertEquals(MatrixMotionPolicy.REDUCED, value.motion)
+        val static = MatrixCapabilities.decide(false, false, 31, reducedMotion = false)
+        assertFalse(static.liveBlur); assertTrue(static.transitions); assertFalse(static.animations)
     }
 }

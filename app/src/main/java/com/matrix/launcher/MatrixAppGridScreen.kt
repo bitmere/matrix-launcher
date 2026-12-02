@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.matrix.launcher
 
 import androidx.compose.foundation.layout.*
@@ -5,6 +6,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.onFocusChanged
@@ -12,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
@@ -23,6 +26,13 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
                           back: () -> Unit, reorder: (List<String>) -> Unit, hold: (LaunchApp) -> Unit, open: (LaunchApp) -> Unit) {
     // A cancelled picker must start from persisted choices on the next visit, not a saved old draft.
     var selectedIds by rememberSaveable(page, snapshot.apps.isEmpty()) { mutableStateOf<List<String>>(ArrayList(if (page == "sources") repository.prefs.getStringSet("sources", emptySet()).orEmpty() else snapshot.favorites)) }
+    var syncedFavorites by rememberSaveable(page) { mutableStateOf<List<String>>(ArrayList(snapshot.favorites)) }
+    LaunchedEffect(page, snapshot.favorites) {
+        if (page == "favorites" && snapshot.favorites != syncedFavorites) {
+            selectedIds = ArrayList(snapshot.favorites)
+            syncedFavorites = ArrayList(snapshot.favorites)
+        }
+    }
     val selected = selectedIds.toSet()
     val first = remember { FocusRequester() }
     var focusedApp by rememberSaveable(page) { mutableStateOf<String?>(null) }
@@ -30,6 +40,7 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
     val restoreIndex = remember(page, ids) { matrixRestoreIndex(ids, focusedApp) }
     val restoreId = ids.getOrNull(restoreIndex)
     val inspection = LocalMatrixUiInspection.current
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val grid = rememberLazyGridState()
     fun orderedSelection() = snapshot.favorites.filter { it in selected } + selected.filter { it !in snapshot.favorites }
     fun save() {
@@ -46,7 +57,7 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
             if (page != "apps") MatrixButton(onClick = { save(); back() }, role = MatrixControlRole.Commit) { Text("Save") }
         }
         MatrixScrollViewport(Modifier.weight(1f)) {
-        LazyVerticalGrid(GridCells.Fixed(HomeCardSizing.APP_COLUMNS), state = grid, modifier = Modifier.fillMaxSize().matrixScrollEdges({ grid.canScrollBackward }, { grid.canScrollForward }), horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(HomeCardSizing.APP_COLUMNS), state = grid, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize().matrixScrollEdges({ grid.canScrollBackward }, { grid.canScrollForward }), horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
             itemsIndexed(snapshot.apps, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 MatrixAppCard(app, repository, appWidth, { _, color -> MatrixAppearance.focusApp(color) }, modifier = (if (app.id == restoreId) Modifier.focusRequester(first) else Modifier).matrixChoice(checked = if (page == "apps") null else app.id in selected)
                     .onFocusChanged { if (it.isFocused) { focusedApp = app.id; inspection?.focusedOption = index; inspection?.focusedState = "app" }
@@ -55,7 +66,7 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
                         selectedIds = ArrayList(selected.toMutableSet().apply { if (!add(app.id)) remove(app.id) })
                     }
                 }
-                if (page != "apps") Text(if (app.id in selected) "✓ On" else "○ Off", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelLarge)
+                if (page != "apps") Text(if (app.id in selected) "✓ On" else "○ Off", Modifier.align(Alignment.CenterHorizontally).clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge)
             } }
         }
         }

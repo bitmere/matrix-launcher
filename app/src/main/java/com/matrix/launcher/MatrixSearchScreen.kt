@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.matrix.launcher
 
 import android.Manifest
@@ -18,31 +19,29 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -51,6 +50,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -63,12 +63,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -86,12 +85,18 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     var providerName by rememberSaveable { mutableStateOf(defaultProvider) }
     val provider = providers.find { it.name == providerName } ?: providers.firstOrNull()
     var query by rememberSaveable { mutableStateOf("") }
+    var submittedQuery by rememberSaveable { mutableStateOf("") }
     var searchJob by remember { mutableStateOf<Job?>(null) }
     var searchProgress by remember { mutableStateOf("") }
     val searchSteps = remember { mutableStateListOf<String>() }
-    var error by remember { mutableStateOf("") }
-    var cards by remember { mutableStateOf<List<MediaCard>?>(null) }
-    var matchedApps by remember { mutableStateOf<List<LaunchApp>>(emptyList()) }
+    var error by rememberSaveable { mutableStateOf("") }
+    var cards by rememberSaveable(stateSaver = mediaCardListSaver) { mutableStateOf<List<MediaCard>?>(null) }
+    var matchedApps by rememberSaveable(stateSaver = launchAppListSaver) { mutableStateOf<List<LaunchApp>>(emptyList()) }
+    var currentPage by rememberSaveable { mutableIntStateOf(1) }
+    var hasMorePages by rememberSaveable { mutableStateOf(false) }
+    var focusedCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var aiSummary by rememberSaveable { mutableStateOf("") }
+    var resultsFocusToken by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var recents by remember { mutableStateOf(repository.search.recentSearches()) }
     val operation = remember { SearchOperation() }
@@ -101,8 +106,11 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     val searchButton = remember { FocusRequester() }
     val firstResult = remember { FocusRequester() }
     val firstApp = remember { FocusRequester() }
+    val chipCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
+    val rowCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val inspection = LocalMatrixUiInspection.current
     SideEffect {
         inspection?.searchProvider = provider?.name ?: "none"
@@ -129,18 +137,23 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         isListening = false
     }
 
-    fun submit(overrideQuery: String? = null, forceRefresh: Boolean = false) {
+    fun submit(overrideQuery: String? = null, forceRefresh: Boolean = false, page: Int = 1) {
         stopListeningHardware()
         val selected = provider ?: return
         val value = (overrideQuery ?: query).trim()
         if (overrideQuery != null) query = overrideQuery
         if (value.length !in 2..120) { error = "Enter 2–120 characters."; return }
+        val safePage = page.coerceAtLeast(1)
+        submittedQuery = value
         error = ""
         busy = true
         cards = null
         matchedApps = emptyList()
+        hasMorePages = false
+        focusedCardId = null
+        aiSummary = ""
         searchSteps.clear()
-        searchSteps.add("Query: \"$value\"")
+        searchSteps.add("Query: \"$value\"" + if (safePage > 1) " (Page $safePage)" else "")
         val initialMsg = when (selected) {
             MatrixSearchProvider.AI -> "Consulting ${repository.search.ai.activeModel} (${repository.search.ai.provider.label})…"
             MatrixSearchProvider.CATALOG -> "Searching Cinemeta catalog…"
@@ -152,11 +165,11 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         searchJob?.cancel()
         searchJob = scope.launch {
             try {
-                val apps = repository.searchApps(value)
+                val apps = if (safePage == 1) repository.searchApps(value) else emptyList()
                 currentCoroutineContext().ensureActive()
                 if (!operation.isCurrent(generation)) return@launch
                 matchedApps = apps
-                val results = repository.search.search(selected, value, forceRefresh = forceRefresh, onProgress = { progress ->
+                val resultPage = repository.search.searchPage(selected, value, page = safePage, forceRefresh = forceRefresh, onProgress = { progress ->
                     scope.launch {
                         if (operation.isCurrent(generation)) {
                             searchProgress = progress
@@ -166,22 +179,22 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 })
                 currentCoroutineContext().ensureActive()
                 if (!operation.isCurrent(generation)) return@launch
-                cards = results
+                cards = resultPage.cards
+                currentPage = resultPage.page
+                hasMorePages = resultPage.hasMore
+                aiSummary = if (selected == MatrixSearchProvider.AI) repository.search.lastAiSummary else ""
+                focusedCardId = resultPage.cards.firstOrNull()?.id
                 busy = false
                 error = ""
-                if (!cards.isNullOrEmpty() || matchedApps.isNotEmpty()) {
-                    if (matchedApps.isNotEmpty() && cards.isNullOrEmpty()) {
+                if (resultPage.cards.isNotEmpty() || apps.isNotEmpty()) {
+                    if (apps.isNotEmpty() && resultPage.cards.isEmpty()) {
                         repository.search.addRecentSearch(value)
                     }
                     recents = repository.search.recentSearches()
-                    if (matchedApps.isNotEmpty()) {
-                        withFrameNanos { }; firstApp.requestFocus()
-                    } else {
-                        grid.scrollToItem(0); withFrameNanos { }; firstResult.requestFocus()
-                    }
+                    resultsFocusToken++
                 }
             }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (!operation.isCurrent(generation) || !currentCoroutineContext().isActive) return@launch
                 val detail = failure.localizedMessage?.takeIf { it.isNotBlank() } ?: failure.message
@@ -272,7 +285,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
                     if (voiceSessionId != currentSession) return
-                    isListening = false
+                    // Keep isListening = true so the 10s timeout stays active until onResults or onError stops hardware.
                 }
                 override fun onError(errorCode: Int) {
                     if (voiceSessionId != currentSession || busy) return
@@ -322,6 +335,10 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             stopListeningHardware()
             return
         }
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            startListening()
+            return
+        }
         val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         else startListening()
@@ -350,7 +367,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val searchTitle = if (provider == MatrixSearchProvider.AI) "AI Discovery (${repository.search.ai.activeModel})" else provider.title
             val searchPlaceholder = when {
-                isListening -> "🎙️ Listening… Speak a title"
+                isListening -> "Listening… Speak a title"
                 provider == MatrixSearchProvider.AI -> "Ask AI · ${repository.search.ai.activeModel} (e.g. mind-bending sci-fi)"
                 provider == MatrixSearchProvider.CATALOG -> "Search movies and series (Catalog)"
                 else -> "Search ${provider.title} movies and series"
@@ -360,7 +377,10 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 Modifier.weight(1f).onFocusChanged { fieldFocused = it.hasFocus },
                 imeAction = ImeAction.Search, showLabel = false, compact = true,
                 placeholder = searchPlaceholder,
-                next = { (if (query.isNotBlank()) clearButton else searchButton).requestFocus() }, submit = { submit() })
+                maxLength = 120,
+                next = { (if (query.isNotBlank()) clearButton else searchButton).requestFocus() },
+                submit = { submit() },
+                down = { if (!focusManager.moveFocus(FocusDirection.Down)) field.requestFocus() })
             if (query.isNotBlank()) {
                 MatrixIconButton(R.drawable.ic_matrix_clear, "Clear text", {
                     operation.begin()
@@ -369,8 +389,13 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     searchProgress = ""
                     searchSteps.clear()
                     query = ""
+                    submittedQuery = ""
                     cards = null
                     matchedApps = emptyList()
+                    currentPage = 1
+                    hasMorePages = false
+                    focusedCardId = null
+                    aiSummary = ""
                     error = ""
                     field.requestFocus()
                 }, compact = true, modifier = Modifier.focusRequester(clearButton))
@@ -383,29 +408,55 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     { submit(forceRefresh = true) }, compact = true)
             }
             if (voiceAvailable) {
-                if (isListening && ornamentalMotion) {
-                    // Single theme accent for the listening glow; no hard-coded palette.
-                    AnimatedListeningVoiceButton(MaterialTheme.colorScheme.primary, ::toggleVoice)
-                } else {
-                    MatrixIconButton(
-                        icon = R.drawable.ic_voice,
-                        label = if (isListening) "Listening (click to stop)" else "Voice search",
-                        onClick = ::toggleVoice,
-                        compact = true,
-                        role = MatrixControlRole.Action
-                    )
-                }
+                val listeningAlpha = if (isListening && ornamentalMotion) {
+                    val transition = rememberInfiniteTransition(label = "voiceListening")
+                    transition.animateFloat(
+                        initialValue = 0.55f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "voicePulseAlpha"
+                    ).value
+                } else 1f
+                val listeningAccent = MaterialTheme.colorScheme.primary
+                MatrixIconButton(
+                    icon = R.drawable.ic_voice,
+                    label = if (isListening) "Listening (click to stop)" else "Voice search",
+                    onClick = ::toggleVoice,
+                    modifier = if (isListening) {
+                        Modifier.clip(MatrixControlStyle.shape).drawWithContent {
+                            drawContent()
+                            val strokeWidth = 2.dp.toPx()
+                            drawCircle(
+                                color = listeningAccent.copy(alpha = listeningAlpha * 0.85f),
+                                radius = (size.minDimension - strokeWidth) / 2f,
+                                style = Stroke(width = strokeWidth)
+                            )
+                        }
+                    } else Modifier,
+                    compact = true,
+                    role = MatrixControlRole.Action,
+                    contentAlpha = listeningAlpha
+                )
             }
         }
-        if (providers.size > 1) Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            providers.forEach { choice ->
+        if (providers.size > 1) LazyRow(
+            cacheWindow = chipCacheWindow,
+            contentPadding = PaddingValues(MatrixLayout.focusInset),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+        ) {
+            items(providers, key = { it.name }) { choice ->
                 val isSelected = choice == provider
                 MatrixButton(onClick = { if (choice != provider) {
                     stopListeningHardware()
-                    searchJob?.cancel(); busy = false; cards = null; error = ""; matchedApps = emptyList(); providerName = choice.name
+                    operation.begin()
+                    searchJob?.cancel(); busy = false; searchProgress = ""; searchSteps.clear()
+                    cards = null; error = ""; matchedApps = emptyList()
+                    currentPage = 1; hasMorePages = false; focusedCardId = null; aiSummary = ""
+                    providerName = choice.name
                     repository.prefs.edit { putString(MatrixPrefs.LAST_SEARCH_PROVIDER, choice.name) }
                 } }, role = if (isSelected) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
-                    Text(choice.title)
+                    Text(choice.title, maxLines = 1)
                 }
             }
         }
@@ -436,8 +487,9 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                             )
                             LazyRow(
+                                cacheWindow = rowCacheWindow,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(MatrixLayout.focusInset),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 itemsIndexed(matchedApps, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app ->
@@ -466,16 +518,63 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         }
                     }
                     if (results.isNotEmpty()) {
-                        val summary = if (provider == MatrixSearchProvider.AI) repository.search.lastAiSummary else ""
-                        MatrixSearchResultsHeading("${results.size} titles found · $providerLabel", summary)
-                        AnimatedVisibility(
-                            visible = true,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { 30 }, animationSpec = tween(350))
-                        ) {
-                            MatrixMediaGrid(results, windowWidth, MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode), grid, repository,
-                                results.first().id, firstResult, { _, _ -> }, open,
-                                Modifier.fillMaxSize())
+                        val summary = if (provider == MatrixSearchProvider.AI) aiSummary.ifBlank { repository.search.lastAiSummary } else ""
+                        val pageLabel = if (currentPage > 1 || hasMorePages) " · Page $currentPage" else ""
+                        MatrixSearchResultsHeading("${results.size} titles found$pageLabel · $providerLabel", summary)
+                        val restoreId = focusedCardId?.takeIf { id -> results.any { it.id == id } } ?: results.first().id
+                        val transitions = LocalMatrixCapabilities.current.transitions
+                        val resultsModifier = Modifier.weight(1f).fillMaxWidth()
+                        val resultsGrid: @Composable () -> Unit = {
+                            MatrixMediaGrid(
+                                results,
+                                windowWidth,
+                                MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode),
+                                grid,
+                                repository,
+                                restoreId,
+                                firstResult,
+                                { _, card -> focusedCardId = card.id },
+                                open,
+                                Modifier.fillMaxSize()
+                            ) {
+                                if (currentPage > 1 || hasMorePages) {
+                                    item(key = "pagination", contentType = "action", span = { GridItemSpan(maxLineSpan) }) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                                        ) {
+                                            if (currentPage > 1) {
+                                                MatrixButton(
+                                                    onClick = { submit(submittedQuery.ifBlank { query }, page = currentPage - 1) },
+                                                    role = MatrixControlRole.Secondary
+                                                ) {
+                                                    Text("Previous page")
+                                                }
+                                            }
+                                            if (hasMorePages) {
+                                                MatrixButton(
+                                                    onClick = { submit(submittedQuery.ifBlank { query }, page = currentPage + 1) },
+                                                    role = MatrixControlRole.Secondary
+                                                ) {
+                                                    Text("Next page")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (transitions) {
+                            val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
+                            AnimatedVisibility(
+                                visibleState = visibleState,
+                                modifier = resultsModifier,
+                                enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { 30 }, animationSpec = tween(350))
+                            ) {
+                                resultsGrid()
+                            }
+                        } else {
+                            Box(resultsModifier) { resultsGrid() }
                         }
                     } else if (cards != null) {
                         Text(
@@ -488,8 +587,14 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             }
             error.isNotBlank() -> MatrixLoadState(error)
             cards == null -> {
+                val idleScroll = rememberScrollState()
+                MatrixScrollViewport(Modifier.weight(1f).fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .matrixScrollEdges({ idleScroll.canScrollBackward }, { idleScroll.canScrollForward })
+                        .verticalScroll(idleScroll)
+                        .padding(top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     if (recents.isNotEmpty()) {
@@ -514,6 +619,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         }
 
                         LazyRow(
+                            cacheWindow = rowCacheWindow,
+                            contentPadding = PaddingValues(MatrixLayout.focusInset),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -556,6 +663,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                             }
                             if (suggestions == null) {
                                 LazyRow(
+                                    cacheWindow = rowCacheWindow,
+                                    contentPadding = PaddingValues(MatrixLayout.focusInset),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -573,6 +682,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 }
                             } else {
                                 LazyRow(
+                                    cacheWindow = rowCacheWindow,
+                                    contentPadding = PaddingValues(MatrixLayout.focusInset),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -584,7 +695,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                             },
                                             role = MatrixControlRole.Secondary
                                         ) {
-                                            Text("✨ $suggestion")
+                                            Text(suggestion)
                                         }
                                     }
                                 }
@@ -598,11 +709,35 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         )
                     }
                 }
+                }
             }
             else -> MatrixLoadState("No matches. Change the query above and search again.")
         }
     }
-    LaunchedEffect(provider == null) { if (provider != null) { withFrameNanos { }; field.requestFocus() } }
+    LaunchedEffect(resultsFocusToken) {
+        if (resultsFocusToken == 0) return@LaunchedEffect
+        if (!cards.isNullOrEmpty()) grid.scrollToItem(0)
+        withFrameNanos { }
+        if (matchedApps.isNotEmpty()) firstApp.requestFocus()
+        else if (!cards.isNullOrEmpty()) firstResult.requestFocus()
+    }
+    LaunchedEffect(provider == null) {
+        if (provider != null) {
+            val savedCards = cards
+            if (!savedCards.isNullOrEmpty()) {
+                val restoreIdx = matrixRestoreIndex(savedCards.map { it.id }, focusedCardId)
+                grid.scrollToItem(restoreIdx)
+                withFrameNanos { }
+                firstResult.requestFocus()
+            } else if (matchedApps.isNotEmpty()) {
+                withFrameNanos { }
+                firstApp.requestFocus()
+            } else {
+                withFrameNanos { }
+                field.requestFocus()
+            }
+        }
+    }
 }
 private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
 private val summaryCompactPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
@@ -684,10 +819,7 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
             }
             Dialog(
                 onDismissRequest = close,
-                properties = rememberMatrixDialogProperties(
-                    backgroundBlurRadius = MatrixGlass.blurRadius,
-                    windowShape = RoundedCornerShape(MatrixLayout.panelCorner),
-                )
+                properties = rememberMatrixDialogProperties()
             ) {
                 BoxWithConstraints(
                     Modifier.fillMaxSize().background(matrixDialogScrimColor()).padding(12.dp),
@@ -699,111 +831,6 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AnimatedListeningVoiceButton(voiceAccent: Color, onClick: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "voiceListening")
-    val pulseAlpha by transition.animateFloat(
-        initialValue = .35f, targetValue = .95f,
-        animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulseAlpha"
-    )
-    val pulseScale by transition.animateFloat(
-        initialValue = 1f, targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulseScale"
-    )
-    val voiceRotation by transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2500, easing = LinearEasing), RepeatMode.Restart),
-        label = "voiceRotation"
-    )
-    Box(
-        modifier = Modifier
-            .graphicsLayer {
-                scaleX = pulseScale
-                scaleY = pulseScale
-            }
-            .drawWithCache {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val radius = size.minDimension / 2f
-                if (radius <= 0f) return@drawWithCache onDrawBehind {}
-                val center = Offset(cx, cy)
-                val glowRadius = radius * 1.50f
-                val orbitRadius = radius * 1.20f
-                val ringRadius = radius * 0.98f
-                val ringStroke = Stroke(width = 1.dp.toPx())
-                val ambientBrush = Brush.radialGradient(
-                    colors = listOf(
-                        voiceAccent.copy(alpha = 0.35f),
-                        voiceAccent.copy(alpha = 0.20f),
-                        voiceAccent.copy(alpha = 0.10f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = glowRadius
-                )
-                val orbitBrush = Brush.radialGradient(
-                    colors = listOf(
-                        voiceAccent.copy(alpha = 0.30f),
-                        voiceAccent.copy(alpha = 0.15f),
-                        Color.Transparent
-                    ),
-                    center = Offset.Zero,
-                    radius = orbitRadius
-                )
-                val ringBrush = Brush.sweepGradient(
-                    colors = listOf(
-                        voiceAccent.copy(alpha = 0.31f),
-                        voiceAccent.copy(alpha = 0.19f),
-                        voiceAccent.copy(alpha = 0.31f),
-                        voiceAccent.copy(alpha = 0.19f),
-                        voiceAccent.copy(alpha = 0.31f)
-                    ),
-                    center = center
-                )
-                onDrawBehind {
-                    val alpha = pulseAlpha
-                    val rotation = voiceRotation
-                    val rad = Math.toRadians(rotation.toDouble())
-                    drawCircle(
-                        brush = ambientBrush,
-                        radius = glowRadius,
-                        center = center,
-                        alpha = alpha
-                    )
-                    val dx = cx + (cos(rad) * radius * 0.14f).toFloat()
-                    val dy = cy + (sin(rad) * radius * 0.14f).toFloat()
-                    translate(left = dx, top = dy) {
-                        drawCircle(
-                            brush = orbitBrush,
-                            radius = orbitRadius,
-                            center = Offset.Zero,
-                            alpha = alpha
-                        )
-                    }
-                    rotate(degrees = rotation, pivot = center) {
-                        drawCircle(
-                            brush = ringBrush,
-                            radius = ringRadius,
-                            center = center,
-                            style = ringStroke
-                        )
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        MatrixIconButton(
-            icon = R.drawable.ic_voice,
-            label = "Listening (click to stop)",
-            onClick = onClick,
-            compact = true,
-            role = MatrixControlRole.Action
-        )
     }
 }
 
@@ -822,63 +849,86 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
     val body = remember { FocusRequester() }
     val closeButton = remember { FocusRequester() }
     val expanded = onClose != null
-    LaunchedEffect(expanded) { if (expanded) body.requestFocus() }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            withFrameNanos { }
+            body.requestFocus()
+        }
+    }
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(MatrixLayout.panelCorner)
+    val analysis = LocalMatrixGlassSource.current?.analysis ?: WallpaperAnalysis.Empty
+    val glassMaterial = remember(analysis, colors.onSurface) {
+        MatrixGlass.panelMaterial(analysis, colors.onSurface)
+    }
     val tone = searchCardTone()
-    val foreground = Color(tone.foreground)
-    val accent = GlassContrast.onBase(colors.primary.toArgb(), tone.fill)
-    val headingColor = if (GlassContrast.ratio(accent, tone.fill) >= GlassContrast.text) Color(accent) else foreground
-    Column(
-        modifier.fillMaxWidth()
-            .padding(summaryOuterPadding)
-            .background(Color(tone.fill), shape)
-            .border(1.dp, foreground.copy(alpha = if (focused) 1f else .12f), shape)
-            .padding(summaryInnerPadding),
-        verticalArrangement = Arrangement.spacedBy(summaryGap),
-    ) {
+    val foreground = if (expanded) colors.onSurface else Color(tone.foreground)
+    val baseArgb = if (expanded) glassMaterial.scrim.base else tone.fill
+    val accent = GlassContrast.onBase(colors.primary.toArgb(), baseArgb)
+    val headingColor = if (GlassContrast.ratio(accent, baseArgb) >= GlassContrast.text) Color(accent) else foreground
+    val bodyContent: @Composable ColumnScope.() -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(summaryMarkerGap)) {
             Box(Modifier.size(summaryMarkerSize).background(headingColor, CircleShape))
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = headingColor)
             if (onClose != null) {
-                MaterialTheme(colorScheme = colors.copy(onSurface = foreground, primary = foreground, onPrimary = Color(tone.fill))) {
-                    MatrixButton(onClick = onClose, modifier = Modifier.focusRequester(closeButton)
-                        .focusProperties { down = body }) {
-                        Text(stringResource(R.string.search_ai_summary_close))
-                    }
+                MatrixButton(onClick = onClose, modifier = Modifier.focusRequester(closeButton)
+                    .focusProperties { down = body }) {
+                    Text(stringResource(R.string.search_ai_summary_close))
                 }
             }
         }
-        Text(
-            summary,
-            modifier = (if (expanded) Modifier.weight(1f) else Modifier).fillMaxWidth()
-                .focusRequester(body)
-                .focusProperties { if (expanded) up = closeButton }
-                .onPreviewKeyEvent { event ->
-                    val direction = when (event.key) {
-                        Key.DirectionUp -> if (scroll.canScrollBackward) -1 else return@onPreviewKeyEvent false
-                        Key.DirectionDown -> when {
-                            scroll.canScrollForward -> 1
-                            onClose != null && event.type == KeyEventType.KeyDown -> {
-                                onClose()
-                                return@onPreviewKeyEvent true
-                            }
+        MatrixScrollViewport(if (expanded) Modifier.weight(1f) else Modifier) {
+            Text(
+                summary,
+                modifier = Modifier.fillMaxWidth()
+                    .matrixScrollEdges({ scroll.canScrollBackward }, { scroll.canScrollForward })
+                    .focusRequester(body)
+                    .focusProperties { if (expanded) up = closeButton }
+                    .onPreviewKeyEvent { event ->
+                        val direction = when (event.key) {
+                            Key.DirectionUp -> if (scroll.canScrollBackward) -1 else return@onPreviewKeyEvent false
+                            Key.DirectionDown -> if (scroll.canScrollForward) 1 else return@onPreviewKeyEvent false
                             else -> return@onPreviewKeyEvent false
                         }
-                        else -> return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown) scope.launch {
+                            val step = (scroll.viewportSize / 2).coerceAtLeast(1)
+                            scroll.scrollTo((scroll.value + direction * step).coerceIn(0, scroll.maxValue))
+                        }
+                        true
                     }
-                    if (event.type == KeyEventType.KeyDown) scope.launch {
-                        val step = (scroll.viewportSize / 2).coerceAtLeast(1)
-                        scroll.scrollTo((scroll.value + direction * step).coerceIn(0, scroll.maxValue))
-                    }
-                    true
-                }
-                .onFocusChanged { focused = it.isFocused }
-                .focusable(enabled = expanded || (scroll.viewportSize > 0 && scroll.maxValue > 0))
-                .verticalScroll(scroll),
-            style = MaterialTheme.typography.bodySmall,
-            color = foreground,
+                    .onFocusChanged { focused = it.isFocused }
+                    .focusable(enabled = expanded || (scroll.viewportSize > 0 && scroll.maxValue > 0))
+                    .verticalScroll(scroll),
+                style = MaterialTheme.typography.bodySmall,
+                color = foreground,
+            )
+        }
+    }
+    if (expanded) {
+        Box(
+            modifier.fillMaxWidth()
+                .padding(summaryOuterPadding)
+                .clip(shape)
+                .border(MatrixGlass.edgeWidth, glassMaterial.edgeLight, shape)
+        ) {
+            MatrixBackdropSurface(panel = true) {
+                Column(
+                    Modifier.fillMaxSize().padding(summaryInnerPadding),
+                    verticalArrangement = Arrangement.spacedBy(summaryGap),
+                    content = bodyContent
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier.fillMaxWidth()
+                .padding(summaryOuterPadding)
+                .background(Color(tone.fill), shape)
+                .border(1.dp, foreground.copy(alpha = if (focused) 1f else .12f), shape)
+                .padding(summaryInnerPadding),
+            verticalArrangement = Arrangement.spacedBy(summaryGap),
+            content = bodyContent
         )
     }
 }
@@ -985,7 +1035,8 @@ private fun MatrixSearchProgress(
                                 text = step,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(history.foreground),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -994,3 +1045,62 @@ private fun MatrixSearchProgress(
         }
     }
 }
+
+private val mediaCardListSaver: Saver<List<MediaCard>?, Any> = Saver(
+    save = { list ->
+        if (list == null) false
+        else ArrayList(list.map { card ->
+            Bundle().apply {
+                putString("id", card.id)
+                putString("title", card.title)
+                putString("image", card.image)
+                putString("link", card.link)
+                putString("source", card.source)
+                putBoolean("portrait", card.portrait)
+                putLong("position", card.position)
+                putLong("duration", card.duration)
+                putString("metadata", card.metadata)
+                putString("mediaType", card.mediaType)
+                putString("summary", card.summary)
+                putString("simklReference", card.simklReference)
+            }
+        })
+    },
+    restore = { raw ->
+        if (raw == false) null
+        else (raw as? List<*>)?.mapNotNull { entry ->
+            val b = entry as? Bundle ?: return@mapNotNull null
+            MediaCard(
+                id = b.getString("id", ""),
+                title = b.getString("title", ""),
+                image = b.getString("image", ""),
+                link = b.getString("link", ""),
+                source = b.getString("source", com.matrix.launcher.core.MediaLinks.SOURCE),
+                portrait = b.getBoolean("portrait", true),
+                position = b.getLong("position", 0L),
+                duration = b.getLong("duration", 0L),
+                metadata = b.getString("metadata", ""),
+                mediaType = b.getString("mediaType", ""),
+                summary = b.getString("summary", ""),
+                simklReference = b.getString("simklReference", "")
+            )
+        }
+    }
+)
+
+private val launchAppListSaver: Saver<List<LaunchApp>, Any> = Saver(
+    save = { list ->
+        ArrayList(list.map { app ->
+            Bundle().apply {
+                putString("id", app.id)
+                putString("title", app.title)
+            }
+        })
+    },
+    restore = { raw ->
+        (raw as? List<*>)?.mapNotNull { entry ->
+            val b = entry as? Bundle ?: return@mapNotNull null
+            LaunchApp(id = b.getString("id", ""), title = b.getString("title", ""))
+        }.orEmpty()
+    }
+)

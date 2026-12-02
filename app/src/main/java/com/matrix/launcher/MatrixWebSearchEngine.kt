@@ -112,28 +112,32 @@ internal object MatrixWebSearchEngine {
     }
 
     internal fun parseDuckDuckGoHtml(html: String): List<WebSnippet> {
-        val list = mutableListOf<WebSnippet>()
-        val snippetMatcher = snippetRegex.matcher(html)
+        data class TitleSpan(val title: String, val start: Int, val end: Int)
         val titleMatcher = titleRegex.matcher(html)
-
-        val snippets = mutableListOf<String>()
-        while (snippetMatcher.find()) {
-            val clean = cleanHtml(snippetMatcher.group(1).orEmpty())
-            if (clean.isNotBlank()) snippets.add(clean)
-        }
-
-        val titles = mutableListOf<String>()
+        val titleSpans = mutableListOf<TitleSpan>()
         while (titleMatcher.find()) {
-            val clean = cleanHtml(titleMatcher.group(1).orEmpty())
-            if (clean.isNotBlank()) titles.add(clean)
+            titleSpans.add(
+                TitleSpan(
+                    title = cleanHtml(titleMatcher.group(1).orEmpty()),
+                    start = titleMatcher.start(),
+                    end = titleMatcher.end()
+                )
+            )
         }
-
-        val count = minOf(snippets.size, titles.size)
-        for (i in 0 until count) {
-            val t = titles[i]
-            val s = snippets[i]
-            if (s.length >= 15) {
-                list.add(WebSnippet(title = t, snippet = s, source = "DuckDuckGo"))
+        val list = mutableListOf<WebSnippet>()
+        for (i in titleSpans.indices) {
+            val current = titleSpans[i]
+            if (current.title.isBlank()) continue
+            val blockEnd = titleSpans.getOrNull(i + 1)?.start ?: html.length
+            if (blockEnd <= current.end) continue
+            val block = html.substring(current.end, blockEnd)
+            val snippetMatcher = snippetRegex.matcher(block)
+            while (snippetMatcher.find()) {
+                val snippet = cleanHtml(snippetMatcher.group(1).orEmpty())
+                if (snippet.length >= 15) {
+                    list.add(WebSnippet(title = current.title, snippet = snippet, source = "DuckDuckGo"))
+                    break
+                }
             }
         }
         return list

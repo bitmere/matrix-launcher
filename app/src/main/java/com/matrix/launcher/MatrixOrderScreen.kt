@@ -7,6 +7,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +33,13 @@ internal fun toggleOrderRowHidden(hidden: Set<String>, id: String): Pair<Set<Str
     return next to (id !in next)
 }
 
+/** Page-appropriate empty message for Favorites, Channel order, or List items. */
+internal fun emptyOrderMessage(preference: String): String = when (preference) {
+    MatrixPrefs.FAVORITES -> "No favorite apps yet. Add favorites from All apps first."
+    MatrixPrefs.ROW_ORDER -> "No published rows yet. Choose source apps or enable SIMKL rows first."
+    else -> "No items in this list yet."
+}
+
 /** Movement follows stable identities; every list mutation publishes an observable snapshot. */
 @Composable
 internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, refresh: (Boolean) -> Unit, back: () -> Unit) {
@@ -40,8 +48,10 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
     var movingId by remember(page) { mutableStateOf<String?>(null) }
     var focusId by remember(page) { mutableStateOf(page.entries.firstOrNull { it.id == page.selected }?.id ?: page.entries.firstOrNull()?.id.orEmpty()) }
     var focusRequest by remember { mutableIntStateOf(0) }
+    var listHasFocus by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var hidden by remember { mutableStateOf(repository.prefs.getStringSet("hidden_rows", emptySet()).orEmpty().toSet()) }
+    var hidden by remember { mutableStateOf(repository.prefs.getStringSet(MatrixPrefs.HIDDEN_ROWS, emptySet()).orEmpty().toSet()) }
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = 1f) }
     val list = rememberLazyListState()
     val targets = remember(page) { page.entries.associate { it.id to FocusRequester() } }
     val reveals = remember(page) { page.entries.associate { it.id to BringIntoViewRequester() } }
@@ -69,15 +79,32 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
     }
     BackHandler { cancelOrBack() }
     Column(Modifier.onPreviewKeyEvent { event ->
-        if (movingId == null) false else when (event.key) {
-            Key.DirectionUp, Key.DirectionDown -> {
-                if (event.type == KeyEventType.KeyDown && draft.move(if (event.key == Key.DirectionDown) 1 else -1)) publish(movingId!!)
-                true
+        val activeMovingId = movingId ?: return@onPreviewKeyEvent false
+        if (listHasFocus) {
+            when (event.key) {
+                Key.DirectionUp, Key.DirectionDown -> {
+                    if (event.type == KeyEventType.KeyDown && draft.move(if (event.key == Key.DirectionDown) 1 else -1)) publish(activeMovingId)
+                    true
+                }
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA -> {
+                    if (event.type == KeyEventType.KeyUp) save()
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (event.type == KeyEventType.KeyDown) saveFocus.requestFocus()
+                    true
+                }
+                else -> false
             }
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA -> { if (event.type == KeyEventType.KeyUp) save(); true }
-            Key.DirectionRight -> { if (event.type == KeyEventType.KeyDown) saveFocus.requestFocus(); true }
-            Key.DirectionLeft -> { if (event.type == KeyEventType.KeyDown) focusRequest++; true }
-            else -> false
+        } else {
+            // Focus is on header actions (Cancel move / Save order): allow free horizontal
+            // movement and button activation, and let Down escape back to the moving item.
+            if (event.key == Key.DirectionDown) {
+                if (event.type == KeyEventType.KeyDown) focusRequest++
+                true
+            } else {
+                false
+            }
         }
     }) {
         MatrixPageHeader(page.title, ::cancelOrBack, if (entries.isEmpty()) backFocus else null,
@@ -86,13 +113,21 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
         }
         val position = entries.indexOfFirst { it.id == movingId }
         Text(when {
-            entries.isEmpty() -> "No published items yet. Choose source apps first."
+            entries.isEmpty() -> emptyOrderMessage(page.preference)
             position >= 0 -> "Moving ${entries[position].title} · ${position + 1} of ${entries.size}\n↑/↓ moves · OK saves · Back cancels · → Save order"
             else -> (if (status.isBlank()) "" else "$status\n") + "OK picks up · Save order keeps changes" + if (page.visibility) "\nHold OK to show or hide" else ""
         }, Modifier.heightIn(min = 68.dp).padding(bottom = MatrixLayout.gap), style = MaterialTheme.typography.bodyMedium)
         MatrixScrollViewport(Modifier.weight(1f)) {
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize().matrixScrollEdges({ list.canScrollBackward }, { list.canScrollForward }),
-                contentPadding = PaddingValues(MatrixLayout.focusInset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+                state = list,
+                cacheWindow = cacheWindow,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { listHasFocus = it.hasFocus }
+                    .matrixScrollEdges({ list.canScrollBackward }, { list.canScrollForward }),
+                contentPadding = PaddingValues(MatrixLayout.focusInset),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                     // One explicit press lifecycle, shared with the home cards: the
                     // modifier times holds with a 380 ms timer on the initial DOWN
