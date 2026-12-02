@@ -24,16 +24,18 @@ internal fun mediaTargetSelection(preferred: String, available: List<MatrixMedia
 
 internal class MatrixMediaRouter(private val context: Context? = null, private val prefs: SharedPreferences,
     private val availableOverride: (() -> List<MatrixMediaApp>)? = null,
+    private val intentParser: (String) -> Intent = { Intent.parseUri(it, Intent.URI_INTENT_SCHEME) },
     private val imdbId: suspend (String, String, String) -> String) {
     var preferred: String
-        get() = prefs.getString("media_title_app", "auto").orEmpty()
-        set(value) { require(value == "auto" || MatrixMediaApp.entries.any { it.name == value }); prefs.edit { putString("media_title_app", value) } }
+        get() = prefs.getString(MatrixPrefs.MEDIA_TITLE_APP, "auto").orEmpty()
+        set(value) { require(value == "auto" || MatrixMediaApp.entries.any { it.name == value }); prefs.edit { putString(MatrixPrefs.MEDIA_TITLE_APP, value) } }
     private fun handler(app: MatrixMediaApp) = context?.packageManager?.resolveActivity(
         Intent(Intent.ACTION_VIEW, app.probe.toUri()).setPackage(app.pkg), 0)?.activityInfo
         ?.takeIf { it.packageName == app.pkg && it.exported && it.enabled }
     fun available() = availableOverride?.invoke() ?: MatrixMediaApp.entries.filter { handler(it) != null }
 
     suspend fun intent(card: MediaCard): Intent = withContext(Dispatchers.IO) {
+        require(card.link.isNotBlank()) { "This title has no playable link." }
         // Matrix catalog identities are separate from a publisher's playback request.
         if (card.source == MediaLinks.SOURCE && card.link.startsWith("matrix-title://")) {
             val title = requireNotNull(MediaLinks.parseTitle(card.link)) { "This catalog title is unsupported." }
@@ -55,7 +57,16 @@ internal class MatrixMediaRouter(private val context: Context? = null, private v
             return@withContext nuvioDetail(title.type, title.id)
         }
         // Native app channels/Watch Next always return to their original publisher, not the preference.
-        val intent = Intent.parseUri(card.link, Intent.URI_INTENT_SCHEME)
+        val intent = try {
+            intentParser(card.link)
+        } catch (invalid: java.net.URISyntaxException) {
+            throw IllegalArgumentException("This title link is invalid.", invalid)
+        }
+        val hasExplicitTarget = intent.component != null ||
+            (intent.data?.scheme?.isNotBlank() == true) ||
+            (!intent.action.isNullOrBlank() && intent.action != Intent.ACTION_VIEW) ||
+            card.link.startsWith("intent:", ignoreCase = true)
+        require(hasExplicitTarget) { "This title link is invalid." }
         require(PackageNames.validPackage(card.source)) { "This source app cannot open the title." }
         require(intent.component == null || intent.component!!.packageName == card.source) { "Link points outside its source app." }
         intent.selector = null; intent.clipData = null; intent.`package` = card.source

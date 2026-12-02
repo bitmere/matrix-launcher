@@ -36,5 +36,19 @@ class MatrixPageNavigationTest {
             matrixPagePath(listOf("settings", "wallpapers", "wallpaper-device")))
         assertEquals("Home › Wallpapers › Saved wallpapers",
             matrixPagePath(listOf("wallpapers", "wallpaper-gallery")))
+        assertEquals("Home › Settings › Wallpapers › Wallpaper credits › Wallpaper credit",
+            matrixPagePath(listOf("settings", "wallpapers", "wallpaper-credits", "wallpaper-credit:42")))
+    }
+    @Test fun themeBackupAotAndAiCountBreadcrumbsHaveExpectedLabels() {
+        assertEquals("Home › Settings › Appearance › Theme",
+            matrixPagePath(listOf("settings", "appearance", "theme")))
+        assertEquals("Home › Settings › Backup",
+            matrixPagePath(listOf("settings", "backup")))
+        assertEquals("Home › Settings › AOT Performance",
+            matrixPagePath(listOf("settings", "aot-control")))
+        assertEquals("Home › Settings › Integrations › AI Discovery",
+            matrixPagePath(listOf("settings", "integrations", "ai", "ai-count")))
+        assertEquals("Home › Settings",
+            matrixPagePath(listOf("ai-models-api")))
     }
 }

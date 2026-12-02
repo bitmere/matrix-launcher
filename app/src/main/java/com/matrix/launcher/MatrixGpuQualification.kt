@@ -31,7 +31,7 @@ import kotlinx.coroutines.*
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** No trial blur in a visible window. Collect normal frames, then probe only after Home stops.
+/** No trial blur in a visible window. Collect normal frames, then probe off-main when Home is stopped or idle.
  * Evidence is deliberately not persisted: process, display, power and thermal changes close the gate.
  */
 internal class MatrixGpuQualification(
@@ -43,6 +43,8 @@ internal class MatrixGpuQualification(
 ) : LifecycleEventObserver {
     private val evidence = MatrixGpuEvidence()
     private val foreground = AtomicBoolean(true)
+    private var screenOff = false
+    private var consecutiveBadFrames = 0
     private var probeJob: Job? = null
     private var attempted = false
     private var listener: Window.OnFrameMetricsAvailableListener? = null
@@ -50,8 +52,8 @@ internal class MatrixGpuQualification(
     private val metrics = activity.resources.displayMetrics
     private val width = metrics.widthPixels
     private val height = metrics.heightPixels
-    private val probeWidth = width.coerceAtMost(1920)
-    private val probeHeight = height.coerceAtMost(1080)
+    private val probeWidth = width.coerceAtMost(512)
+    private val probeHeight = height.coerceAtMost(288)
     private val density = metrics.density
     private val power = activity.getSystemService(PowerManager::class.java)
     private var powerSafe = !power.isPowerSaveMode
@@ -64,24 +66,28 @@ internal class MatrixGpuQualification(
         // completion by touching the image planes instead: the native lock behind
         // Image.getPlanes() consumes the buffer's acquire fence (ImageReader JNI
         // passes the fence fd to lockImageFromBuffer), so the elapsed time below
-        // still includes GPU completion. API 31 is provisional: Haze recaptures
-        // blur input after any snapshot state change on API 31 only, and Home has
-        // a ticking clock plus the rotating orb, so that recapture cost is
-        // unmeasured; the revoke-on-bad-frame net bounds the risk.
+        // still includes GPU completion.
         if (eligible && Build.VERSION.SDK_INT >= 31 && width > 0 && height > 0 &&
             activity.getSystemService(ActivityManager::class.java).memoryClass >= 256) {
-            thermalSafe = power.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE
+            thermalSafe = isThermalSafe(power.currentThermalStatus)
             owner.lifecycle.addObserver(this)
             val callback = Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
-                if (foreground.get() && homeVisible() && SystemClock.uptimeMillis() - started >= 5_000) {
+                if (foreground.get() && SystemClock.uptimeMillis() - started >= 5_000) {
                     if (!safeEnvironment()) {
                         revoke(); return@OnFrameMetricsAvailableListener
+                    }
+                    if (!homeVisible()) {
+                        tryProbe()
+                        return@OnFrameMetricsAvailableListener
                     }
                     val total = frame.getMetric(FrameMetrics.TOTAL_DURATION)
                     val gpu = frame.getMetric(FrameMetrics.GPU_DURATION)
                     if (evidence.qualified) {
-                        // Revoke immediately on a bad frame; never retry this process.
-                        if (total !in 1..16_000_000L || gpu !in 1..8_000_000L || dropped != 0) revoke()
+                        if (MatrixGpuEvidence.isBadFrame(total, gpu, dropped)) {
+                            if (++consecutiveBadFrames >= 4) revoke()
+                        } else {
+                            consecutiveBadFrames = 0
+                        }
                     } else if (!attempted) evidence.frame(total, gpu, dropped)
                 }
             }
@@ -89,7 +95,7 @@ internal class MatrixGpuQualification(
                 activity.window.addOnFrameMetricsAvailableListener(callback, Handler(Looper.getMainLooper()))
                 listener = callback
                 val thermal = PowerManager.OnThermalStatusChangedListener { status ->
-                    thermalSafe = status == PowerManager.THERMAL_STATUS_NONE
+                    thermalSafe = isThermalSafe(status)
                     if (!thermalSafe) revoke()
                 }
                 power.addThermalStatusListener(activity.mainExecutor, thermal)
@@ -98,8 +104,14 @@ internal class MatrixGpuQualification(
                     override fun onReceive(context: Context, intent: Intent) {
                         powerSafe = !power.isPowerSaveMode
                         if (!powerSafe) revoke()
-                        if (intent.action == Intent.ACTION_SCREEN_OFF) tryProbe()
-                        if (intent.action == Intent.ACTION_SCREEN_ON && probeJob?.isActive == true) revoke()
+                        if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                            screenOff = true
+                            tryProbe()
+                        }
+                        if (intent.action == Intent.ACTION_SCREEN_ON) {
+                            screenOff = false
+                            cancelPendingProbe()
+                        }
                     }
                 }
                 val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED).apply {
@@ -120,8 +132,19 @@ internal class MatrixGpuQualification(
         }
     }
 
+    @RequiresApi(31)
+    private fun isThermalSafe(status: Int) = status <= PowerManager.THERMAL_STATUS_LIGHT
+
     private fun safeEnvironment() = powerSafe && thermalSafe &&
         activity.resources.displayMetrics.let { it.widthPixels == width && it.heightPixels == height && it.density == density }
+
+    private fun cancelPendingProbe() {
+        if (probeJob?.isActive == true) {
+            probeJob?.cancel()
+            probeJob = null
+            if (!evidence.qualified) attempted = false
+        }
+    }
 
     private fun revoke() { evidence.fail(); attempted = true; probeJob?.cancel(); onResult(false) }
 
@@ -130,10 +153,10 @@ internal class MatrixGpuQualification(
         when (event) {
             Lifecycle.Event.ON_START -> {
                 foreground.set(true)
+                screenOff = false
                 powerSafe = !power.isPowerSaveMode
-                thermalSafe = power.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE
-                if (probeJob?.isActive == true) revoke()
-                if (!safeEnvironment()) revoke()
+                thermalSafe = isThermalSafe(power.currentThermalStatus)
+                if (!safeEnvironment()) revoke() else cancelPendingProbe()
             }
             Lifecycle.Event.ON_STOP -> {
                 foreground.set(false)
@@ -142,9 +165,13 @@ internal class MatrixGpuQualification(
             Lifecycle.Event.ON_DESTROY -> {
                 foreground.set(true)
                 probeJob?.cancel()
-                listener?.let { activity.window.removeOnFrameMetricsAvailableListener(it) }
-                thermalListener?.let(power::removeThermalStatusListener)
-                powerReceiver?.let(activity::unregisterReceiver)
+                probeJob = null
+                listener?.let { runCatching { activity.window.removeOnFrameMetricsAvailableListener(it) } }
+                listener = null
+                thermalListener?.let { runCatching { power.removeThermalStatusListener(it) } }
+                thermalListener = null
+                powerReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
+                powerReceiver = null
                 owner.lifecycle.removeObserver(this)
             }
             else -> Unit
@@ -153,7 +180,7 @@ internal class MatrixGpuQualification(
 
     @RequiresApi(31)
     private fun tryProbe() {
-        if (!foreground.get() && !power.isInteractive && !attempted && evidence.baselineReady && safeEnvironment()) {
+        if ((!foreground.get() || screenOff || !homeVisible()) && !attempted && evidence.baselineReady && safeEnvironment()) {
             attempted = true
             probeJob = owner.lifecycleScope.launch {
                 // On API 31/32 the probe waits on the planes lock, which has no
@@ -167,13 +194,24 @@ internal class MatrixGpuQualification(
                         Thread(runnable, "MatrixGpuProbe31").apply { isDaemon = true }
                     }.asCoroutineDispatcher()
                 try {
-                    delay(1_000) // Screen must stay off; never compete with another visible app.
-                    check(!power.isInteractive)
-                    val samples = withTimeout(4_000) { withContext(probeDispatcher) { measureBlur() } }
-                    if (foreground.get() || power.isInteractive || !safeEnvironment()) { revoke(); return@launch }
+                    delay(250)
+                    if (foreground.get() && !screenOff && homeVisible()) {
+                        attempted = false
+                        return@launch
+                    }
+                    val samples = withTimeout(8_000) { withContext(probeDispatcher) { measureBlur() } }
+                    if (!safeEnvironment()) { revoke(); return@launch }
+                    if (foreground.get() && !screenOff && homeVisible()) {
+                        attempted = false
+                        return@launch
+                    }
                     samples.forEach { evidence.probe(it) }
                     onResult(evidence.qualified)
-                } catch (cancelled: CancellationException) { evidence.fail(); onResult(false); throw cancelled }
+                } catch (_: TimeoutCancellationException) { revoke() }
+                catch (cancelled: CancellationException) {
+                    if (!safeEnvironment()) revoke() else if (!evidence.qualified) attempted = false
+                    throw cancelled
+                }
                 catch (_: Exception) { revoke() }
                 catch (_: OutOfMemoryError) { revoke() }
                 finally { (probeDispatcher as? ExecutorCoroutineDispatcher)?.close() }
@@ -183,8 +221,7 @@ internal class MatrixGpuQualification(
 
     @RequiresApi(31)
     private suspend fun measureBlur(): List<Long> {
-        // Two full-display buffers, no Bitmap, pixel copy, decode, or source capture.
-        // Full-display blur is intentionally much larger than the bounded header effect.
+        // Two bounded chrome-scale buffers, no Bitmap, pixel copy, decode, or source capture.
         // getPlanes() locks with SW_READ_OFTEN. GPU-only allocations need not be
         // CPU-mappable, so request matching CPU access for the 31/32 completion probe.
         // Mapping/cache-maintenance cost is deliberately included in its time bound.
@@ -194,16 +231,17 @@ internal class MatrixGpuQualification(
             usage)
         val renderer = HardwareRenderer()
         val node = RenderNode("Matrix offscreen qualification")
+        val probeRadius = (18f * density * probeWidth / width.coerceAtLeast(1)).coerceIn(1f, 24f)
         try {
             renderer.setSurface(reader.surface)
             renderer.setContentRoot(node)
             node.setPosition(0, 0, probeWidth, probeHeight)
-            node.setRenderEffect(RenderEffect.createBlurEffect(18f * density, 18f * density, Shader.TileMode.CLAMP))
+            node.setRenderEffect(RenderEffect.createBlurEffect(probeRadius, probeRadius, Shader.TileMode.CLAMP))
             val paint = Paint()
             val samples = ArrayList<Long>(MatrixGpuEvidence.probeCount)
             repeat(MatrixGpuEvidence.probeCount) { index ->
                 currentCoroutineContext().ensureActive()
-                check(!foreground.get() && !power.isInteractive)
+                if (foreground.get() && !screenOff && homeVisible()) throw CancellationException("Home became visible")
                 val canvas = node.beginRecording()
                 try {
                     canvas.drawColor(Color.BLACK)
@@ -241,7 +279,7 @@ internal class MatrixGpuQualification(
                 val elapsed = System.nanoTime() - begin
                 check(elapsed in 1..MatrixGpuEvidence.probeLimit)
                 samples.add(elapsed)
-                delay(100) // One outstanding submission; at most 24, never an unbounded benchmark.
+                delay(40) // One outstanding submission; bounded count, never an unbounded benchmark.
             }
             return samples
         } finally {

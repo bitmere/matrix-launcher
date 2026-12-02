@@ -104,25 +104,20 @@ internal class HomeChromeSamples(
         val rim = HomeCrop(crop.left, crop.top, crop.left + crop.width * .35f, crop.top + crop.height * .25f)
         return HomeGlassPolicy.chrome(samples, preferred, tint, fallback, samples(rim), tintStrength)
     }
+
+    fun withDim(override: GlassDim): HomeChromeSamples =
+        if (dim == override) this else HomeChromeSamples(area, displayHeight, override, bounds)
 }
 
-/** Immutable bounds for the displayed sharp wallpaper and its aligned frost. Invalid crops return no samples. */
+/** Immutable bounds for the displayed frosted wallpaper. Invalid crops return no samples. */
 internal class HomeWallpaperMap(
     val width: Int,
     val height: Int,
-    private val dim: GlassDim,
-    private val sharpBounds: HomeWallpaperBounds,
+    dim: GlassDim,
     frostBounds: HomeWallpaperBounds,
 ) {
     private val area = HomeCrop(0f, 0f, width.toFloat(), height.toFloat())
     val chrome = HomeChromeSamples(area, height, dim, frostBounds)
-
-    fun textSamples(crop: HomeCrop, target: Double) = buildList {
-        sharpBounds.visit(area, crop) { index, top, bottom ->
-            val range = sharpBounds.dimmed(index, top, bottom, height, dim)
-            add(HomeGlassPolicy.TextSample(range.darkest, target, range.brightest))
-        }
-    }
 }
 
 internal fun HomeCrop.contains(crop: HomeCrop): Boolean =

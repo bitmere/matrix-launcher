@@ -1,5 +1,6 @@
 package com.matrix.launcher
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import kotlinx.coroutines.launch
@@ -44,12 +45,18 @@ internal fun MatrixWallpaperScreen(page: String, repository: ComposeHomeReposito
         }
         // Old restored navigation entries must not revive removed credential forms.
         else -> if (page.startsWith("wallpaper-credit:")) {
-            val credit by produceState<WallpaperCredit?>(null, page) {
-                value = repository.wallpapers.credits().firstOrNull { it.id == page.substringAfter(':') }
+            val creditState by produceState<Pair<Boolean, WallpaperCredit?>>(false to null, page) {
+                value = false to null
+                val found = repository.wallpapers.credits().firstOrNull { it.id == page.substringAfter(':') }
+                value = true to found
             }
-            if (credit != null) MatrixQrPage("Wallpaper credit", credit!!.page,
-                "${credit!!.title}\n${credit!!.artist} · ${credit!!.license}\nResized and JPEG-encoded. Scan for original file, full attribution and license.", back)
-            else SettingsPage("Wallpaper credit", "Loading credit, or this picture is no longer in the cache.", emptyList(), back)
+            val (loaded, credit) = creditState
+            when {
+                !loaded -> MatrixStatusPage("Wallpaper credit", "Loading credit…", true, back)
+                credit != null -> MatrixQrPage("Wallpaper credit", credit.page,
+                    "${credit.title}\n${credit.artist} · ${credit.license}\nResized and JPEG-encoded. Scan for original file, full attribution and license.", back)
+                else -> MatrixStatusPage("Wallpaper credit", "This picture is no longer in the cache.", false, back)
+            }
         } else if (page.startsWith("wallpaper-device:")) MatrixDevicePictures(page, repository, windowWidth, push, back, changed, notice)
         else SettingsPage("Wallpapers", "Reddit integration has been removed. Saved pictures are kept offline.",
                 listOf(SettingAction("Wallpaper settings", role = MatrixControlRole.Action) { back() }), back)
@@ -61,7 +68,7 @@ private fun MatrixSavedWallpapers(repository: ComposeHomeRepository, windowWidth
     val files by produceState<List<java.io.File>?>(null, repository) { value = repository.wallpapers.collection() }
     val scope = rememberCoroutineScope()
     val initial = remember { androidx.compose.ui.focus.FocusRequester() }
-    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val grid = rememberLazyGridState()
     val current = repository.prefs.getString("wallpaper_current", "")
     val cards = remember(files, current) { files.orEmpty().mapIndexed { index, file -> MediaCard(file.absolutePath, "Picture ${index + 1}", file.toURI().toString(), file.absolutePath,
         "matrix.wallpaper", false, 0, 0, if (file.absolutePath == current) "Current wallpaper" else "") } }

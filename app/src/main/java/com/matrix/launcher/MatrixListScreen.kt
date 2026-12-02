@@ -8,26 +8,44 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 
 @Composable
-internal fun MatrixList(data: Pair<MediaRow, Boolean>?, error: String, page: Int, windowWidth: androidx.compose.ui.unit.Dp, columns: Int, repository: ComposeHomeRepository, back: () -> Unit,
-    home: () -> Unit, next: () -> Unit, resetToken: Int, atFirst: (Boolean) -> Unit, destination: String = "",
-    togglePin: ((String) -> Unit)? = null, open: (MediaCard) -> Unit) {
+internal fun MatrixList(
+    data: Pair<MediaRow, Boolean>?,
+    error: String,
+    page: Int,
+    windowWidth: androidx.compose.ui.unit.Dp,
+    columns: Int,
+    repository: ComposeHomeRepository,
+    back: () -> Unit,
+    home: () -> Unit,
+    next: () -> Unit,
+    resetToken: Int,
+    atFirst: (Boolean) -> Unit,
+    destination: String = "",
+    togglePin: ((String) -> Unit)? = null,
+    previous: (() -> Unit)? = null,
+    retry: (() -> Unit)? = null,
+    open: (MediaCard) -> Unit,
+) {
     val initial = remember { FocusRequester() }
     val grid = rememberLazyGridState()
     var focusedCard by rememberSaveable(page, resetToken) { mutableStateOf<String?>(null) }
     val cards = data?.first?.cards.orEmpty()
     val ids = remember(cards) { cards.map { it.id } }
     val resultsVisible = matrixResultsVisible(cards.size, data == null, error)
+    val errorHasRetry = error.isNotBlank() && retry != null
     val restoreIndex = remember(page, resetToken, ids) { matrixRestoreIndex(ids, focusedCard) }
     val restoreId = ids.getOrNull(restoreIndex)
     val listId = if (destination.startsWith("simkl-list:")) destination.removePrefix("simkl-list:") else null
-    val pinned = listId != null && listId in repository.prefs.getStringSet("simkl_pins", emptySet()).orEmpty()
+    val pinned = listId != null && listId in repository.prefs.getStringSet(MatrixPrefs.SIMKL_PINS, emptySet()).orEmpty()
     Column {
         MatrixPageHeader((data?.first?.title ?: "SIMKL list") + " · Page $page", back,
-            if (!resultsVisible) initial else null, if (page > 1) "Page one" else "Back") {
+            if (!resultsVisible && !errorHasRetry) initial else null, if (page > 1) "Page one" else "Back") {
             if (listId != null && togglePin != null) {
                 MatrixButton(onClick = { togglePin(listId) }, role = if (pinned) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
                     Text(if (pinned) "On Home ✓" else "Add to Home")
@@ -36,18 +54,52 @@ internal fun MatrixList(data: Pair<MediaRow, Boolean>?, error: String, page: Int
             MatrixButton(onClick = home, role = MatrixControlRole.Secondary) { Text("Go to Home") }
         }
         when {
-            error.isNotBlank() -> MatrixLoadState(error)
+            error.isNotBlank() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MatrixLoadState(error)
+                if (retry != null) {
+                    MatrixButton(onClick = retry, modifier = Modifier.focusRequester(initial), role = MatrixControlRole.Action) {
+                        Text("Retry")
+                    }
+                }
+            }
             data == null -> MatrixLoadState("Loading your list…", true)
             data.first.cards.isEmpty() -> MatrixLoadState("No titles in this list yet. Use Back to choose another list.")
-            else -> MatrixMediaGrid(data.first.cards, windowWidth, columns, grid, repository, restoreId, initial,
-                { index, card -> focusedCard = card.id; atFirst(index == 0) }, open, Modifier.weight(1f)) {
-                if (data.second) item(key = "next-page", contentType = "action", span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        MatrixButton(onClick = next, role = MatrixControlRole.Secondary) { Text("Next page") }
+            else -> {
+                val pageSummary = buildString {
+                    append("Page $page · ${cards.size} ${if (cards.size == 1) "title" else "titles"}")
+                    if (data.second) append(" · More pages available")
+                }
+                Text(
+                    text = pageSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                MatrixMediaGrid(data.first.cards, windowWidth, columns, grid, restoreId, initial,
+                    { index, card -> focusedCard = card.id; atFirst(index == 0) }, open, Modifier.weight(1f)) {
+                    if ((page > 1 && previous != null) || data.second) {
+                        item(key = "page-controls", contentType = "action", span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (page > 1 && previous != null) {
+                                    MatrixButton(onClick = previous, role = MatrixControlRole.Secondary) { Text("Previous page") }
+                                }
+                                if (data.second) {
+                                    MatrixButton(onClick = next, role = MatrixControlRole.Secondary) { Text("Next page") }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    LaunchedEffect(page, resetToken, ids, resultsVisible) { if (resultsVisible) grid.scrollToItem(restoreIndex); withFrameNanos { }; initial.requestFocus() }
+    LaunchedEffect(page, resetToken, ids, resultsVisible, error) {
+        if (resultsVisible) grid.scrollToItem(restoreIndex)
+        withFrameNanos { }
+        initial.requestFocus()
+    }
 }

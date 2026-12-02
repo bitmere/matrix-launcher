@@ -135,7 +135,6 @@ internal data class AiDiscoverContext(
     val systemPrompt: String,
     val userPrompt: String,
     val finalInstruct: String,
-    val searchActions: MutableList<String>,
     val onProgress: ((String) -> Unit)?,
     /** Force-refresh: bypass the web-search cache for this discovery's web lookups. */
     val forceRefresh: Boolean = false
@@ -180,11 +179,14 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         set(value) {
             clearCache()
             val trimmed = value.trim()
+            if (trimmed.isEmpty()) {
+                removeApiKey()
+                return
+            }
+            val prefix = MatrixPrefs.aiApiKey(provider.name)
             prefs.edit {
-                putString(MatrixPrefs.aiApiKey(provider.name), trimmed)
-                if (selectedModel.isNotBlank()) {
-                    putString(MatrixPrefs.aiApiKey(provider.name, selectedModel), trimmed)
-                }
+                prefs.all?.keys?.filter { it.startsWith("${prefix}_") }?.forEach { remove(it) }
+                putString(prefix, trimmed)
             }
             onConfigurationChanged?.invoke()
         }
@@ -193,7 +195,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         clearCache()
         prefs.edit {
             val prefix = MatrixPrefs.aiApiKey(provider.name)
-            prefs.all.keys.filter { it == prefix || it.startsWith("${prefix}_") }.forEach { remove(it) }
+            prefs.all?.keys?.filter { it == prefix || it.startsWith("${prefix}_") }?.forEach { remove(it) }
             remove(MatrixPrefs.AI_API_KEY_LEGACY)
         }
         onConfigurationChanged?.invoke()
@@ -210,12 +212,12 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
     val activeUrl: String get() = if (provider == MatrixAiProvider.CUSTOM) customUrl else provider.defaultUrl
     val activeModel: String get() = selectedModel.ifBlank { provider.defaultModel }
 
-    val ready: Boolean get() = enabled && apiKey.isNotBlank()
+    val ready: Boolean get() = enabled && (apiKey.isNotBlank() || provider == MatrixAiProvider.CUSTOM)
 
     /** Requests structured movie and TV recommendations powered by in-app MCP tools and LLM inference. */
     suspend fun discover(query: String, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): List<AiRecommendation> = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
-        require(key.isNotBlank()) { "Enter your AI API key in Settings → Integrations → AI Discovery." }
+        require(key.isNotBlank() || provider == MatrixAiProvider.CUSTOM) { "Enter your AI API key in Settings → Integrations → AI Discovery." }
         val model = activeModel.trim()
         val isPerplexity = provider == MatrixAiProvider.PERPLEXITY
         val isGemini = provider == MatrixAiProvider.GEMINI
@@ -234,7 +236,6 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
 
         val explicitYear = extractExplicitYear(query)
         val isRecency = isRecencyQuery(query)
-        val searchActions = mutableListOf<String>()
 
         val temporalRule = when {
             explicitYear != null -> {
@@ -283,7 +284,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
             query = query, model = model, key = key, count = count, maxTokens = maxTokens,
             currentYear = currentYear, isReasoning = isReasoning, explicitYear = explicitYear,
             isRecency = isRecency, systemPrompt = systemPrompt, userPrompt = userPrompt,
-            finalInstruct = finalInstruct, searchActions = searchActions, onProgress = onProgress,
+            finalInstruct = finalInstruct, onProgress = onProgress,
             forceRefresh = forceRefresh
         )
         if (isGemini) return@withContext discoverWithGemini(ctx)
@@ -371,7 +372,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
 
                 array = runCatching { JSONArray(jsonToParse) }.getOrElse {
                     val lastGoodObj = jsonToParse.lastIndexOf("},")
-                    if (lastGoodObj > start) {
+                    if (lastGoodObj > 0) {
                         runCatching { JSONArray(jsonToParse.substring(0, lastGoodObj + 1) + "]") }.getOrNull()
                     } else null
                 }
@@ -404,11 +405,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         modelsCache[cacheKey]?.let { return@withContext Result.success(it) }
         val isGemini = provider == MatrixAiProvider.GEMINI
         val key = apiKey.trim()
-        val endpoint = if (isGemini) {
-            "${activeUrl.trim().removeSuffix("/")}/models?key=$key"
-        } else {
-            activeUrl.trim().removeSuffix("/") + "/models"
-        }
+        val endpoint = activeUrl.trim().removeSuffix("/") + "/models"
         fun openConnection(authKey: String): HttpURLConnection {
             val url = URL(endpoint)
             return (url.openConnection() as HttpURLConnection).apply {
@@ -505,7 +502,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         val isPerplexity = provider == MatrixAiProvider.PERPLEXITY
         val isGemini = provider == MatrixAiProvider.GEMINI
         val endpoint = when {
-            isGemini -> "${activeUrl.trim().removeSuffix("/")}/models?key=$key"
+            isGemini -> "${activeUrl.trim().removeSuffix("/")}/models"
             isPerplexity -> {
                 val base = activeUrl.trim().removeSuffix("/")
                 if (base.endsWith("/v1")) "$base/responses" else "$base/v1/responses"

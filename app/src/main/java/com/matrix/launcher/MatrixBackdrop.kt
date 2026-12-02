@@ -21,8 +21,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.isCrossWindowBlurEnabled
 import androidx.tv.material3.MaterialTheme
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
@@ -85,6 +86,7 @@ internal class MatrixBackdropState(val base: Int) {
     var panelLocal: Boolean = false
     var panelMaterial by mutableStateOf<MatrixGlass.Material?>(null)
     var panelSolid by mutableStateOf(false)
+    var panelCrossWindowBlur by mutableStateOf(false)
     private val panelPaint = Paint()
     private var panelStops: List<androidx.compose.ui.graphics.Color>? = null
     private var panelHeight = -1
@@ -107,12 +109,14 @@ internal class MatrixBackdropState(val base: Int) {
     private fun drawPanel(canvas: Canvas) {
         val material = panelMaterial ?: return
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
-        canvas.withClip(rect) {
-            if (panelSolid || glassSource?.blurred == null) drawColor(material.scrim.base)
-            else {
-                windowInPanel.set(-panelOffset.x, -panelOffset.y,
-                    panelWindowSize.width - panelOffset.x, panelWindowSize.height - panelOffset.y)
-                glassSource?.drawFrost(this, windowInPanel)
+        if (!panelCrossWindowBlur) {
+            canvas.withClip(rect) {
+                if (panelSolid || glassSource?.blurred == null) drawColor(material.scrim.base)
+                else {
+                    windowInPanel.set(-panelOffset.x, -panelOffset.y,
+                        panelWindowSize.width - panelOffset.x, panelWindowSize.height - panelOffset.y)
+                    glassSource?.drawFrost(this, windowInPanel)
+                }
             }
         }
         if (panelStops != material.fillStops || panelHeight != size.height) {
@@ -146,20 +150,26 @@ internal val LocalMatrixBackdrop = staticCompositionLocalOf<MatrixBackdropState?
 @Composable
 internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean = false, artworkBackdrop: Boolean = true,
                                   backdropModifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val cheap = LocalMatrixCapabilities.current.material == MatrixMaterialQuality.CHEAP
-    val base = if (panel) colorResource(R.color.home_panel).toArgb() else MaterialTheme.colorScheme.background.toArgb()
-    val fallback = colorResource(R.color.home_surface).toArgb()
+    val tier = LocalMatrixCapabilities.current.material
+    val cheap = tier == MatrixMaterialQuality.CHEAP
+    val panelBlurBehind = panel && dialogBlurEnabled(tier, LocalWindowInfo.current.isCrossWindowBlurEnabled)
+    val base = if (panel) MaterialTheme.colorScheme.surface.toArgb() else MaterialTheme.colorScheme.background.toArgb()
+    val fallback = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val source = LocalMatrixGlassSource.current
     val state = remember(base) { MatrixBackdropState(base) }
     // Menu/grid edge fades sample panel pixels, never activity coordinates across a Dialog window.
     state.glassSource = source
     state.panelLocal = panel
     state.panelSolid = cheap
+    state.panelCrossWindowBlur = panelBlurBehind
     state.artworkEnabled = !cheap && !panel && artworkBackdrop
     val analysis = source?.analysis ?: WallpaperAnalysis.Empty
     val foreground = MaterialTheme.colorScheme.onSurface
     state.panelMaterial = remember(panel, analysis, foreground) {
         if (panel) MatrixGlass.panelMaterial(analysis, foreground) else null
+    }
+    if (panel) {
+        source?.size?.takeIf { it != IntSize.Zero }?.let { state.panelWindowSize = it }
     }
     val view = LocalView.current
     val transitions = LocalMatrixCapabilities.current.transitions
@@ -195,7 +205,8 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
             state.coordinates = it
             if (panel) {
                 state.panelOffset = it.positionInWindow()
-                state.panelWindowSize = IntSize(view.rootView.width, view.rootView.height)
+                state.panelWindowSize = source?.size?.takeIf { s -> s != IntSize.Zero }
+                    ?: IntSize(view.rootView.width, view.rootView.height)
             }
         }
         .then(if (backdropModifier == Modifier) backdropDraw else Modifier)) {

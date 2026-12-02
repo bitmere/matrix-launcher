@@ -103,33 +103,6 @@ internal const val artworkPrimaryAlpha = 84
 internal const val artworkSecondaryAlpha = 65
 internal const val artworkEdgeAlpha = 30
 
-private val artworkLobeAlphas = intArrayOf(artworkPrimaryAlpha, artworkSecondaryAlpha, artworkEdgeAlpha)
-
-internal fun artworkBackdropLimit(base: Int, extreme: Int): Int =
-    listOf(artworkPrimaryAlpha, artworkSecondaryAlpha, artworkEdgeAlpha).fold(base) { pixel, alpha ->
-        GlassContrast.over(extreme, (alpha + 1) / 255.0, pixel)
-    }
-
-/** Tight per-channel [darkest, brightest] bounds across BackdropTextures lobes for [palette] over [base]. */
-internal fun artworkBackdropBounds(base: Int, palette: ArtworkPalette): Pair<Int, Int> {
-    fun bound(channel: Int, pickMax: Boolean): Int {
-        var cur = base ushr channel and 255
-        val p = palette.primary ushr channel and 255
-        val s = palette.secondary ushr channel and 255
-        val ext = if (pickMax) maxOf(cur, p, s) else minOf(cur, p, s)
-        for (alpha in artworkLobeAlphas) {
-            val a = (alpha + 1) / 255.0
-            if ((pickMax && ext > cur) || (!pickMax && ext < cur)) {
-                cur = (ext * a + cur * (1.0 - a)).roundToInt().coerceIn(0, 255)
-            }
-        }
-        return cur
-    }
-    fun pack(pickMax: Boolean) = 0xff000000.toInt() or
-        (bound(16, pickMax) shl 16) or (bound(8, pickMax) shl 8) or bound(0, pickMax)
-    return pack(pickMax = false) to pack(pickMax = true)
-}
-
 /**
  * Solves Home chrome and text colors from measured bounds off the draw path. Uses
  * small color candidates and returns a solid pair when chrome bounds are unavailable.
@@ -140,8 +113,9 @@ internal object HomeGlassPolicy {
     const val glyphAlpha = .96f
     const val tintAlpha = .08
     const val toolbarTintAlpha = .18
-    const val dockTintAlpha = .30f
+    const val dockTintAlpha = .18f
     const val rimAlpha = .18f
+    val chromeDim = GlassDim(0f, 0f, 0f)
     data class ChromeTone(val foreground: Int, val focusedGlyph: Int, val fill: Int, val fillAlpha: Double, val rim: Int)
 
     fun neutralTint(themeColor: Int): Int {
@@ -150,6 +124,12 @@ internal object HomeGlassPolicy {
         val blue = themeColor and 255
         val gray = (.2126 * red + .7152 * green + .0722 * blue).roundToInt()
         return black or (gray shl 16) or (gray shl 8) or gray
+    }
+
+    /** Blends neutral chrome tint subtly with ambient wallpaper tint so glass refracts ambient hue. */
+    fun glassTint(themeColor: Int, ambientTint: Int?, ambientWeight: Double = .28): Int {
+        val neutral = neutralTint(themeColor)
+        return if (ambientTint == null) neutral else GlassContrast.over(ambientTint, ambientWeight, neutral)
     }
 
     data class SolidTone(val foreground: Int, val fill: Int)
@@ -248,26 +228,6 @@ internal object HomeGlassPolicy {
         return tone.copy(opacity = GlassContrast.minimumOpacity(0.0) { textPasses(unknown, tone.copy(opacity = it)) })
     }
 
-    fun textOnBase(foreground: Int, base: Int, target: Double): TextTone? =
-        TextTone(foreground).takeIf { foreground ushr 24 == 255 && GlassContrast.ratio(foreground, base) >= target }
-
-    fun text(samples: List<TextSample>, preferred: Int, fixedForeground: Boolean = false): TextTone {
-        fun fallback() = textFallback(preferred, black, samples.maxOfOrNull { it.target } ?: GlassContrast.text)
-        if (samples.isEmpty()) return fallback()
-        val candidates = if (fixedForeground) intArrayOf(preferred) else intArrayOf(preferred, white, black)
-        for (foreground in candidates) {
-            val plain = TextTone(foreground)
-            if (textPasses(samples, plain)) return plain
-        }
-        val adjusted = if (fixedForeground) candidates else intArrayOf(white, black)
-        return adjusted.toList().mapNotNull { foreground ->
-            val tone = TextTone(foreground, GlassContrast.contrastingBase(foreground), 1.0)
-            if (!textPasses(samples, tone)) return@mapNotNull null
-            val opacity = GlassContrast.minimumOpacity(0.0) { textPasses(samples, tone.copy(opacity = it)) }
-            tone.copy(opacity = opacity).takeIf { textPasses(samples, it) }
-        }.minByOrNull { it.opacity } ?: fallback()
-    }
-
     fun textPasses(samples: List<TextSample>, tone: TextTone): Boolean {
         if (samples.isEmpty() || tone.foreground ushr 24 != 255) return false
         val foreground = GlassContrast.luminance(tone.foreground)
@@ -285,33 +245,3 @@ internal object HomeGlassPolicy {
         }
     }
 }
-
-/** A full-strength text region with a transparent edge on each axis. */
-internal class HomeTextFeather private constructor(val bounds: HomeCrop, private val x: Float, private val y: Float) {
-    private fun stops(edge: Float): FloatArray {
-        val clamped = edge.coerceIn(0f, 0.45f)
-        return floatArrayOf(0f, clamped, 1f - clamped, 1f)
-    }
-
-    fun horizontalStops() = stops(if (bounds.width > 0f) x / bounds.width else 0f)
-    fun verticalStops() = stops(if (bounds.height > 0f) y / bounds.height else 0f)
-
-    companion object {
-        fun textBand(text: HomeCrop, density: Float) = around(text, 18 * density, 14 * density)
-        fun captionBand(band: HomeCrop, density: Float) = around(band, 12 * density, 8 * density)
-
-        /** Keeps feathered margins inside a clipped container such as a card caption slot. */
-        fun insetBand(band: HomeCrop, x: Float, y: Float) =
-            HomeTextFeather(band, x.coerceAtMost(band.width * 0.45f), y.coerceAtMost(band.height * 0.45f))
-
-        private fun around(text: HomeCrop, x: Float, y: Float) =
-            HomeTextFeather(HomeCrop(text.left - x, text.top - y, text.right + x, text.bottom + y), x, y)
-    }
-}
-
-internal data class HomeTextLayout(val bands: List<HomeCrop>)
-
-internal data class HomeTextSolution(val layout: HomeTextLayout, val tone: HomeGlassPolicy.TextTone)
-
-internal fun homeTextTone(layout: HomeTextLayout?, solution: HomeTextSolution?, fallback: HomeGlassPolicy.TextTone) =
-    solution?.takeIf { it.layout == layout }?.tone ?: fallback

@@ -17,7 +17,7 @@ internal object MatrixGlass {
     data class Material(val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
     fun panelMaterial(analysis: WallpaperAnalysis, foreground: Color): Material {
         val light = analysis.luminance.toFloat().coerceIn(0f, 1f)
-        val scrim = GlassContrast.scrim(foreground.toArgb(), analysis.tint, .04, .15, .85 + .10 * light)
+        val scrim = GlassContrast.scrim(foreground.toArgb(), analysis.tint, .12, .15, .62 + .08 * light)
         // Collapse base + tint into one translucent fill with equivalent source-over composition.
         val alpha = scrim.tintAlpha + scrim.alpha * (1 - scrim.tintAlpha)
         val mix = if (alpha == 0.0) 0.0 else scrim.tintAlpha / alpha

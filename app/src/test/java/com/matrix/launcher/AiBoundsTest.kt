@@ -37,9 +37,9 @@ class AiBoundsTest {
 
     @Test fun toolsHaveOneActionOwnerAndBoundedFanOut() = runBlocking {
         val ai = MatrixAiClient(mapBackedPrefs())
-        val actions = mutableListOf<String>()
+        val progressMessages = mutableListOf<String>()
         val ctx = AiDiscoverContext("fixture", "model", "", 12, 100, 2026, false, null, false,
-            "", "", "", actions, null, false)
+            "", "", "", { synchronized(progressMessages) { progressMessages.add(it) } }, false)
         val calls = List(16) { Triple("$it", "tv_context", JSONObject()) }
         val active = AtomicInteger()
         val peak = AtomicInteger()
@@ -53,10 +53,10 @@ class AiBoundsTest {
             active.decrementAndGet()
             "ok"
         }
-        assertEquals(16, actions.size)
+        assertEquals(16, progressMessages.size)
         assertEquals(calls.map { it.first }, results.map { it.first })
         assertTrue(peak.get() <= 4)
         assertTrue(runCatching { ai.executeOpenAiMcpTools(calls + calls.first(), ctx) { _, _ -> error("Must reject before execution") } }.isFailure)
-        assertEquals(16, actions.size)
+        assertEquals(16, progressMessages.size)
     }
 }

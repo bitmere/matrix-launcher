@@ -89,10 +89,9 @@ internal fun Modifier.tvCardClickable(
     return this
         .onFocusChanged {
             if (!it.isFocused) {
-                if (!isLongPressTriggered) {
-                    pressJob?.cancel()
-                    pressJob = null
-                }
+                pressJob?.cancel()
+                pressJob = null
+                isLongPressTriggered = false
                 sawDown = false
             }
         }
@@ -111,6 +110,7 @@ internal fun Modifier.tvCardClickable(
                             pressJob = scope.launch {
                                 delay(380L)
                                 isLongPressTriggered = true
+                                pressJob = null
                                 onLongClick()
                             }
                         }
@@ -268,6 +268,10 @@ internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: Co
     }
 }
 
+/** True when [MediaCard] represents a SIMKL "See all" / Show More action tile. */
+internal fun MediaCard.isSeeAllCard(): Boolean =
+    link.startsWith("simkl-list:") || link.startsWith("simkl-library:")
+
 /**
  * Primary TV Material 3 media card for Home channels, lists, and search grids.
  *
@@ -282,8 +286,10 @@ internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: Co
 @Composable
 internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Unit,
                              modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width,
-                             home: HomeMediaCardLayout? = null, onClick: () -> Unit) {
-    val progress = if (card.duration > 0 && card.position > 0)
+                             home: HomeMediaCardLayout? = null, palette: ArtworkPalette? = null, onClick: () -> Unit) {
+    val isSeeAll = card.isSeeAllCard()
+    val effectiveLongClick = if (isSeeAll) null else onLongClick
+    val progress = if (!isSeeAll && card.duration > 0 && card.position > 0)
         (card.position.toDouble() / card.duration).coerceIn(0.0, 1.0).toFloat() else null
     val density = androidx.compose.ui.platform.LocalDensity.current
     val (imageWidth, imageHeight) = remember(density, artworkWidth, card.portrait) {
@@ -295,12 +301,14 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     }
     val focused = remember { mutableStateOf(false) }
     val frameAspect = if (card.portrait) 2f / 3f else 16f / 9f
-    var sourceAspect by remember(card.image) { mutableFloatStateOf(artworkAspects.get(card.image) ?: frameAspect) }
+    var sourceAspect by remember(card.image, isSeeAll) {
+        mutableFloatStateOf(if (isSeeAll) frameAspect else artworkAspects.get(card.image) ?: frameAspect)
+    }
     var posterOutcome by remember(card.image) { mutableStateOf<PosterOutcome?>(null) }
     val posterState = posterStateFor(card.image.isNotBlank(), posterOutcome)
     val context = LocalContext.current
-    val request = remember(context, card.image, imageWidth, imageHeight) {
-        if (card.image.isBlank()) null
+    val request = remember(context, card.image, imageWidth, imageHeight, isSeeAll) {
+        if (isSeeAll || card.image.isBlank()) null
         else ImageRequest.Builder(context).data(card.image).size(imageWidth, imageHeight).crossfade(false).allowRgb565(true).build()
     }
     val colors = MaterialTheme.colorScheme
@@ -308,75 +316,106 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     val badge = remember(colors.surface, colors.onSurface, colors.background) {
         HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
     }
+    val ratingTone = remember(colors.surface, colors.primary, colors.background) {
+        HomeGlassPolicy.badge(colors.primary.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
+    }
+    val upcomingTone = remember(colors.surface, colors.secondary, colors.background) {
+        HomeGlassPolicy.badge(colors.secondary.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
+    }
     val badgeText = Color(badge.foreground)
     val badgeSurface = Color(badge.fill)
+    val actionTone = if (isSeeAll) matrixActionCardTone(focused.value, colors) else null
     val interaction = remember { MutableInteractionSource() }
     val artwork: @Composable (Modifier) -> Unit = { frame ->
-        MatrixArtwork(frameAspect, focused, frame, sourceAspect,
-            artworkBounds = home?.bounds?.let { bounds -> { bounds.artwork = it } }) {
-            if (request != null) AsyncImage(
-                model = request,
-                contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                onLoading = { posterOutcome = PosterOutcome.Loading },
-                onSuccess = {
-                    val aspect = ArtworkFit.aspect(it.result.drawable.intrinsicWidth, it.result.drawable.intrinsicHeight, frameAspect)
-                    artworkAspects.put(card.image, aspect)
-                    sourceAspect = aspect
-                    posterOutcome = PosterOutcome.Loaded
-                },
-                onError = { posterOutcome = PosterOutcome.Failed }
-            ) else Image(painterResource(R.drawable.ic_apps), null, Modifier.align(Alignment.Center).size(32.dp))
-            if (posterState == PosterState.Loading || posterState == PosterState.Error) {
-                PosterStateMark(posterState, Modifier.fillMaxSize())
-            }
-            if (card.mediaType.isNotBlank()) Text(card.mediaType, Modifier.align(Alignment.TopStart).padding(8.dp)
-                .background(badgeSurface, MatrixControlStyle.shape)
-                .padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
-                color = badgeText, maxLines = 1)
-            val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
-            val isUpcoming = remember(card.metadata, ratingBadge) {
-                ratingBadge == null && (
-                    card.metadata.contains("Upcoming", ignoreCase = true) ||
-                        card.metadata.trim().let { m ->
-                            val y = m.filter(Char::isDigit).take(4).toIntOrNull()
-                            y != null && y >= currentYear
+        MatrixArtwork(
+            ratio = frameAspect,
+            focused = focused,
+            modifier = frame,
+            sourceAspect = sourceAspect,
+            palette = palette,
+            artworkBounds = home?.bounds?.let { bounds -> { bounds.artwork = it } },
+            fill = actionTone?.let { Color(it.fill) } ?: colors.surfaceVariant,
+        ) {
+            if (isSeeAll) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MatrixControlStyle.fill(colors))
+                        .border(MatrixControlStyle.stroke(colors), MatrixCardDefaults.artworkShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FocusAwareActionContent(
+                        title = card.title.ifBlank { "See all" },
+                        icon = R.drawable.ic_matrix_list,
+                        focused = focused,
+                    )
+                }
+            } else {
+                if (request != null) AsyncImage(
+                    model = request,
+                    contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                    onLoading = { posterOutcome = PosterOutcome.Loading },
+                    onSuccess = {
+                        val aspect = ArtworkFit.aspect(it.result.drawable.intrinsicWidth, it.result.drawable.intrinsicHeight, frameAspect)
+                        artworkAspects.put(card.image, aspect)
+                        sourceAspect = aspect
+                        posterOutcome = PosterOutcome.Loaded
+                    },
+                    onError = { posterOutcome = PosterOutcome.Failed }
+                ) else Image(painterResource(R.drawable.ic_apps), null, Modifier.align(Alignment.Center).size(32.dp))
+                if (posterState == PosterState.Loading || posterState == PosterState.Error) {
+                    PosterStateMark(posterState, Modifier.fillMaxSize())
+                }
+                val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
+                val isUpcoming = remember(card.metadata, card.summary) { isUpcomingCard(card.metadata, card.summary) }
+                val secondaryBadge = ratingBadge ?: if (isUpcoming) "UPCOMING" else null
+                if (card.mediaType.isNotBlank() || secondaryBadge != null) {
+                    BoxWithConstraints(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
+                        val hasPrimary = card.mediaType.isNotBlank()
+                        val showSecondary = secondaryBadge != null && (!hasPrimary || this@BoxWithConstraints.maxWidth >= 110.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hasPrimary) {
+                                Text(
+                                    text = card.mediaType,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .background(badgeSurface, MatrixControlStyle.shape)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Spacer(Modifier.width(0.dp))
+                            }
+                            if (showSecondary) {
+                                val tone = if (ratingBadge != null) ratingTone else upcomingTone
+                                Text(
+                                    text = secondaryBadge,
+                                    modifier = Modifier
+                                        .padding(start = 6.dp)
+                                        .background(Color(tone.fill), MatrixControlStyle.shape)
+                                        .border(0.8.dp, Color(tone.foreground).copy(alpha = 0.55f), MatrixControlStyle.shape)
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(tone.foreground),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                )
-            }
-            if (ratingBadge != null) {
-                Text(
-                    text = ratingBadge,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .then(if (home != null) Modifier.background(badgeSurface, MatrixControlStyle.shape) else Modifier
-                            .background(Color(0xEE111524), MatrixControlStyle.shape)
-                            .border(0.8.dp, Color(0xFFF59E0B).copy(alpha = .75f), MatrixControlStyle.shape))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (home != null) badgeText else Color(0xFFFFD166),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            } else if (isUpcoming) {
-                Text(
-                    text = "UPCOMING",
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .then(if (home != null) Modifier.background(badgeSurface, MatrixControlStyle.shape) else Modifier
-                            .background(Color(0xEE0F172A), MatrixControlStyle.shape)
-                            .border(0.8.dp, Color(0xFF38BDF8).copy(alpha = .6f), MatrixControlStyle.shape))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (home != null) badgeText else Color(0xFF38BDF8),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            }
-            if (progress != null) {
-                MatrixPlaybackProgress(progress, Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 10.dp, vertical = 7.dp).fillMaxWidth())
+                    }
+                }
+                if (progress != null) {
+                    MatrixPlaybackProgress(progress, Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = 10.dp, vertical = 7.dp).fillMaxWidth())
+                }
             }
         }
     }
@@ -384,24 +423,28 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         val style = MaterialTheme.typography.bodyMedium
         val resolvedStyle = captions?.style(style) ?: style
         val resolvedColor = captions?.color
-        FocusAwareMediaTitle(card.title, focused, resolvedStyle, resolvedColor, colors)
+        // Keep the 2-line caption height on Home so "See all" artwork matches sibling posters.
+        FocusAwareMediaTitle(if (isSeeAll) "" else card.title, focused, resolvedStyle, resolvedColor, colors)
     }
     val details: @Composable () -> Unit = {
-        val style = MaterialTheme.typography.bodySmall
-        val captionStyle = captions?.style(style) ?: style
-        val captionColor = captions?.color ?: colors.onSurfaceVariant
-        val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
-        if (metaText.isNotBlank()) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
-            style = captionStyle, color = captionColor,
-            textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (card.mediaType.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
-            style = captionStyle, color = captionColor,
-            textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!isSeeAll) {
+            val style = MaterialTheme.typography.bodySmall
+            val captionStyle = captions?.style(style) ?: style
+            val captionColor = captions?.color ?: colors.onSurfaceVariant
+            val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
+            if (metaText.isNotBlank()) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
+                style = captionStyle, color = captionColor,
+                textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (card.summary.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
+                style = captionStyle, color = captionColor,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
     ClassicCard(
         interactionSource = interaction,
         onClick = onClick, onLongClick = null,
-        modifier = modifier.matrixFocusScale(interaction).tvCardClickable(onClick, onLongClick).width(width).semantics {
+        modifier = modifier.matrixFocusScale(interaction).tvCardClickable(onClick, effectiveLongClick).width(width).semantics {
+            if (isSeeAll) contentDescription = card.title.ifBlank { "See all" }
             if (progress != null) stateDescription = "${(progress * 100).roundToInt()}% watched"
         }.onFocusChanged { focused.value = it.isFocused; if (it.isFocused) onFocus(card.id) },
         colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
@@ -414,7 +457,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             }
         },
         title = {
-            if (home == null) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            if (home == null && !isSeeAll) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
                 title()
                 details()
             }
@@ -608,11 +651,17 @@ private fun BoxScope.ArtworkFocusLayer(
         label = if (glow) "artwork glow" else "artwork rim",
     )
     val rotation = rememberMatrixFocusRotation(isFocused, capabilities.animations)
+    val lastActivePalette = remember { arrayOfNulls<ArtworkPalette>(1) }
     Spacer(Modifier.matchParentSize().drawBehind {
         val alpha = outline.value.coerceIn(0f, 1f)
-        if (alpha <= 0f) return@drawBehind
+        if (alpha <= 0f) {
+            if (!isFocused) lastActivePalette[0] = null
+            return@drawBehind
+        }
         val offset = MatrixLayout.focusOutlineOffset.toPx()
-        val glowPalette = palette ?: (if (isFocused) MatrixAppearance.palette else null) ?: fallbackPalette
+        val activePalette = palette ?: if (isFocused) MatrixAppearance.palette else lastActivePalette[0]
+        if (isFocused && activePalette != null) lastActivePalette[0] = activePalette
+        val glowPalette = activePalette ?: fallbackPalette
         borderHolder.resolve(
             size.width, size.height, offset, MatrixLayout.cardCorner.toPx() + offset,
             MatrixLayout.focusOutlineWidth.toPx(), MatrixLayout.focusHaloSpread.toPx(), glowPalette,
@@ -625,7 +674,29 @@ private fun BoxScope.ArtworkFocusLayer(
     })
 }
 
-private val currentYear: Int by lazy { java.time.Year.now().value }
+private val ISO_DATE_REGEX = Regex("""\b(\d{4}-\d{2}-\d{2})\b""")
+private val YEAR_REGEX = Regex("""\b(\d{4})\b""")
+
+/** Returns true only when an unrated title carries an unreleased status or future release date. */
+internal fun isUpcomingCard(
+    metadata: String,
+    summary: String = "",
+    today: java.time.LocalDate = java.time.LocalDate.now(),
+): Boolean {
+    if (extractRatingBadge(metadata) != null) return false
+    if (metadata.contains("Upcoming", ignoreCase = true) ||
+        summary.contains("Upcoming", ignoreCase = true) ||
+        metadata.contains("TBA", ignoreCase = true) ||
+        summary.contains("TBA", ignoreCase = true)
+    ) return true
+    ISO_DATE_REGEX.find(metadata)?.let { match ->
+        runCatching { java.time.LocalDate.parse(match.groupValues[1]) }.getOrNull()?.let { date ->
+            return date.isAfter(today)
+        }
+    }
+    val year = YEAR_REGEX.find(metadata)?.groupValues?.get(1)?.toIntOrNull()
+    return year != null && year > today.year
+}
 
 private val RATING_IMDB_REGEX = Regex("""IMDb[:\s]+([\d.]+)""", RegexOption.IGNORE_CASE)
 private val RATING_TMDB_REGEX = Regex("""TMDB[:\s]+([\d.]+)""", RegexOption.IGNORE_CASE)

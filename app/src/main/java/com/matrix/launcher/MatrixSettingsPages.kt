@@ -6,7 +6,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -193,44 +192,75 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
     SettingsPageDef("limits", R.string.settings_limits_title, 0) { scope ->
         val sources = scope.repository.prefs.getStringSet(MatrixPrefs.SOURCES, emptySet()).orEmpty()
         val sourceApps = scope.snapshot.apps.filter { it.id in sources }
-        SettingsPageContent.Menu(
-            entries = sourceApps.map {
-                val limit = scope.repository.prefs.getInt(MatrixPrefs.rowLimit(it.id), MatrixPrefs.ROW_LIMIT_DEFAULT)
-                MatrixMenuItem(it.title, pluralStringResource(R.plurals.settings_limits_detail, limit, limit), id = it.id)
-            },
-            onSelect = { index ->
-                val app = sourceApps.getOrNull(index) ?: return@Menu
-                val old = scope.repository.prefs.getInt(MatrixPrefs.rowLimit(app.id), MatrixPrefs.ROW_LIMIT_DEFAULT)
-                scope.repository.prefs.edit { putInt(MatrixPrefs.rowLimit(app.id), if (old >= MatrixPrefs.ROW_LIMIT_DEFAULT) 4 else old + 4) }
-                scope.refresh(false)
-            }
-        )
+        if (sourceApps.isEmpty()) {
+            SettingsPageContent.Actions(
+                actions = listOf(
+                    SettingAction(
+                        stringResource(R.string.settings_channels_choose_apps_title),
+                        stringResource(R.string.settings_channels_choose_apps_detail)
+                    ) { scope.push("sources") }
+                ),
+                description = "No source apps are selected for Home channels yet. Choose apps to customize how many cards each row displays."
+            )
+        } else {
+            SettingsPageContent.Menu(
+                entries = sourceApps.map {
+                    val limit = scope.repository.prefs.getInt(MatrixPrefs.rowLimit(it.id), MatrixPrefs.ROW_LIMIT_DEFAULT)
+                    MatrixMenuItem(it.title, pluralStringResource(R.plurals.settings_limits_detail, limit, limit), id = it.id)
+                },
+                onSelect = { index ->
+                    val app = sourceApps.getOrNull(index) ?: return@Menu
+                    val old = scope.repository.prefs.getInt(MatrixPrefs.rowLimit(app.id), MatrixPrefs.ROW_LIMIT_DEFAULT)
+                    scope.repository.prefs.edit { putInt(MatrixPrefs.rowLimit(app.id), if (old >= MatrixPrefs.ROW_LIMIT_DEFAULT) 4 else old + 4) }
+                    scope.refresh(false)
+                }
+            )
+        }
     },
     SettingsPageDef("size", R.string.settings_size_title, 0) { scope ->
-        val sizes = listOf(
-            stringResource(R.string.settings_size_large) to stringResource(R.string.settings_size_large_detail),
-            stringResource(R.string.settings_size_medium) to stringResource(R.string.settings_size_medium_detail),
-            stringResource(R.string.settings_size_compact) to stringResource(R.string.settings_size_compact_detail),
-            stringResource(R.string.settings_size_small) to stringResource(R.string.settings_size_small_detail)
-        )
-        // In safe mode the default column count is in effect, not the saved one.
-        val effective = MatrixSafeMode.effectiveColumns(scope.repository.prefs, scope.repository.safeMode)
-        val entries = sizes.menuItems().mapIndexed { index, item ->
-            item.copy(selected = effective == index + 3)
-        }
-        // SideEffect, not a direct read: StateFlow.value must not be read in composition.
-        SideEffect {
-            MatrixSettingsDiag.log("size-build") { "effective=$effective selected=${entries.mapIndexedNotNull { i, e -> i.takeIf { e.selected == true } }} rev=${scope.repository.settingsState.snapshot.value.revision}" } // DIAG-BUG2
-        }
-        SettingsPageContent.Menu(
-            entries = entries,
-            onSelect = {
-                val before = scope.repository.settingsState.snapshot.value.revision // DIAG-BUG2
-                scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, it + 3) }
-                MatrixSettingsDiag.log("size-select") { "index=$it columns=${it + 3} rev=$before -> ${scope.repository.settingsState.snapshot.value.revision}" } // DIAG-BUG2
-                scope.refresh(false)
+        if (scope.repository.safeMode) {
+            SettingsPageContent.Actions(
+                actions = listOf(
+                    SettingAction(
+                        stringResource(R.string.settings_safe_mode_active_title),
+                        "Card size is locked to ${MatrixPrefs.LIST_COLUMNS_DEFAULT} columns while Safe mode is on. Exit Safe mode in Home settings to customize card size.",
+                        isStatus = true
+                    )
+                ),
+                description = "Safe mode uses the default layout (${MatrixPrefs.LIST_COLUMNS_DEFAULT} columns)."
+            )
+        } else {
+            val ioScope = rememberCoroutineScope()
+            val sizes = listOf(
+                stringResource(R.string.settings_size_large) to stringResource(R.string.settings_size_large_detail),
+                stringResource(R.string.settings_size_medium) to stringResource(R.string.settings_size_medium_detail),
+                stringResource(R.string.settings_size_compact) to stringResource(R.string.settings_size_compact_detail),
+                stringResource(R.string.settings_size_small) to stringResource(R.string.settings_size_small_detail)
+            )
+            val effective = MatrixSafeMode.effectiveColumns(scope.repository.prefs, false)
+            val entries = sizes.menuItems().mapIndexed { index, item ->
+                item.copy(selected = effective == index + 3)
             }
-        )
+            SettingsPageContent.Menu(
+                entries = entries,
+                onSelect = {
+                    val columns = it + 3
+                    scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, columns) }
+                    val currentTheme = MatrixLayout.theme
+                    if (currentTheme.tileSize != columns) {
+                        val updated = currentTheme.copy(tileSize = columns)
+                        MatrixTheme.apply(updated)
+                        val themeFile = java.io.File(scope.context.filesDir, THEME_FILE_NAME)
+                        if (themeFile.exists()) {
+                            ioScope.launch(Dispatchers.IO) {
+                                runCatching { MatrixTheme.save(scope.context.filesDir, updated) }
+                            }
+                        }
+                    }
+                    scope.refresh(false)
+                }
+            )
+        }
     },
     SettingsPageDef("about", R.string.settings_about_title, 0) { scope ->
         val ioScope = rememberCoroutineScope()
@@ -252,58 +282,47 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
         // The update row's title, detail and action follow the one UpdateUiState;
         // the row count stays stable (one action row + an optional notes row)
         // so D-pad focus never jumps when the state changes.
-        val (updateTitle, updateDetail, _) = when (val state = updateUi) {
-            UpdateUiState.Idle -> Triple(
-                stringResource(R.string.settings_about_update_title),
-                stringResource(R.string.settings_about_update_detail), false
-            )
-            UpdateUiState.Checking -> Triple(
-                stringResource(R.string.settings_about_update_title),
-                stringResource(R.string.settings_about_update_checking), true
-            )
-            is UpdateUiState.UpToDate -> Triple(
-                stringResource(R.string.settings_about_update_title),
-                stringResource(R.string.settings_about_update_up_to_date, state.installedVersion), false
-            )
-            is UpdateUiState.Available -> Triple(
-                stringResource(R.string.settings_about_update_download, state.release.versionName),
-                stringResource(R.string.settings_about_update_available, state.release.versionName), false
-            )
-            is UpdateUiState.Downloading -> Triple(
-                stringResource(R.string.settings_about_update_cancel),
-                if (state.total != null && state.total > 0) {
-                    stringResource(
-                        R.string.settings_about_update_downloading,
-                        (state.downloaded * 100 / state.total).toInt()
-                    )
-                } else {
-                    stringResource(R.string.settings_about_update_downloading_unknown)
-                }, false
-            )
-            is UpdateUiState.ReadyToInstall -> Triple(
-                stringResource(R.string.settings_about_update_install),
-                stringResource(R.string.settings_about_update_ready, state.release.versionName), false
-            )
-            UpdateUiState.Installing -> Triple(
-                stringResource(R.string.settings_about_update_install),
-                stringResource(R.string.settings_about_update_installing), true
-            )
-            is UpdateUiState.WaitingForConfirmation -> Triple(
-                stringResource(R.string.settings_about_update_install),
-                stringResource(R.string.settings_about_update_waiting), false
-            )
-            is UpdateUiState.Installed -> Triple(
-                stringResource(R.string.settings_about_update_title),
-                stringResource(R.string.settings_about_update_installed, state.versionName), false
-            )
-            is UpdateUiState.NeedsUnknownSources -> Triple(
-                stringResource(R.string.settings_about_update_open_settings),
-                stringResource(R.string.settings_about_update_needs_sources), false
-            )
-            is UpdateUiState.Error -> Triple(
-                stringResource(R.string.settings_about_update_retry),
-                state.message, false
-            )
+        val (updateTitle, updateDetail) = when (val state = updateUi) {
+            UpdateUiState.Idle ->
+                stringResource(R.string.settings_about_update_title) to
+                    stringResource(R.string.settings_about_update_detail)
+            UpdateUiState.Checking ->
+                stringResource(R.string.settings_about_update_title) to
+                    stringResource(R.string.settings_about_update_checking)
+            is UpdateUiState.UpToDate ->
+                stringResource(R.string.settings_about_update_title) to
+                    stringResource(R.string.settings_about_update_up_to_date, state.installedVersion)
+            is UpdateUiState.Available ->
+                stringResource(R.string.settings_about_update_download, state.release.versionName) to
+                    stringResource(R.string.settings_about_update_available, state.release.versionName)
+            is UpdateUiState.Downloading ->
+                stringResource(R.string.settings_about_update_cancel) to
+                    if (state.total != null && state.total > 0) {
+                        stringResource(
+                            R.string.settings_about_update_downloading,
+                            (state.downloaded * 100 / state.total).toInt()
+                        )
+                    } else {
+                        stringResource(R.string.settings_about_update_downloading_unknown)
+                    }
+            is UpdateUiState.ReadyToInstall ->
+                stringResource(R.string.settings_about_update_install) to
+                    stringResource(R.string.settings_about_update_ready, state.release.versionName)
+            UpdateUiState.Installing ->
+                stringResource(R.string.settings_about_update_install) to
+                    stringResource(R.string.settings_about_update_installing)
+            is UpdateUiState.WaitingForConfirmation ->
+                stringResource(R.string.settings_about_update_install) to
+                    stringResource(R.string.settings_about_update_waiting)
+            is UpdateUiState.Installed ->
+                stringResource(R.string.settings_about_update_title) to
+                    stringResource(R.string.settings_about_update_installed, state.versionName)
+            is UpdateUiState.NeedsUnknownSources ->
+                stringResource(R.string.settings_about_update_open_settings) to
+                    stringResource(R.string.settings_about_update_needs_sources)
+            is UpdateUiState.Error ->
+                stringResource(R.string.settings_about_update_retry) to
+                    state.message
         }
         val releaseForNotes = when (val state = updateUi) {
             is UpdateUiState.Available -> state.release
@@ -336,79 +355,103 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
         )
     },
     SettingsPageDef("theme", R.string.settings_theme_title, R.string.settings_theme_description) { scope ->
-        val theme = MatrixLayout.theme
-        val ioScope = rememberCoroutineScope()
-        val themeEditLock = remember { Mutex() }
-        var themeError by remember { mutableStateOf("") }
-        fun applyLoaded(state: ThemeState) {
-            if (state.ignoredReason != null) {
-                themeError = state.ignoredReason
-                return
-            }
-            themeError = ""
-            val previous = MatrixLayout.theme
-            MatrixTheme.apply(state)
-            // The tileSize token is the LIST_COLUMNS value; Apply makes it live.
-            scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, state.tileSize) }
-            if (MatrixTheme.needsDataRefresh(previous, state)) scope.refresh(false)
-        }
-        fun applyTheme(operation: (ThemeState) -> ThemeState) {
-            ioScope.launch {
-                themeEditLock.withLock {
-                    val current = MatrixLayout.theme
-                    val resolved = withContext(Dispatchers.IO) { runCatching { operation(current) } }
-                    resolved.fold(onSuccess = ::applyLoaded, onFailure = {
-                        themeError = scope.context.getString(R.string.settings_theme_import_failed)
-                    })
-                }
-            }
-        }
-        val ignoredReason = themeError.takeIf { it.isNotBlank() } ?: theme.ignoredReason
-        SettingsPageContent.Actions(buildList {
-            if (ignoredReason != null) {
-                add(SettingAction(stringResource(R.string.settings_theme_ignored_title),
-                    ignoredReason, isStatus = true))
-            }
-            val tokenRows = listOf(
-                Triple("background", R.string.settings_theme_token_background, MatrixTheme.formatColor(theme.background)),
-                Triple("panel", R.string.settings_theme_token_panel, MatrixTheme.formatColor(theme.panel)),
-                Triple("surface", R.string.settings_theme_token_surface, MatrixTheme.formatColor(theme.surface)),
-                Triple("text", R.string.settings_theme_token_text, MatrixTheme.formatColor(theme.text)),
-                Triple("textSecondary", R.string.settings_theme_token_text_secondary, MatrixTheme.formatColor(theme.textSecondary)),
-                Triple("accent", R.string.settings_theme_token_accent, MatrixTheme.formatColor(theme.accent)),
-                Triple("radius", R.string.settings_theme_token_radius, stringResource(R.string.settings_theme_value_dp, theme.radiusDp)),
-                Triple("gap", R.string.settings_theme_token_gap, stringResource(R.string.settings_theme_value_dp, theme.gapDp)),
-                Triple("focusScale", R.string.settings_theme_token_focus_scale, stringResource(R.string.settings_theme_value_scale, theme.focusScale)),
-                Triple("tileSize", R.string.settings_theme_token_tile_size, pluralStringResource(R.plurals.settings_theme_value_columns, theme.tileSize, theme.tileSize)),
+        if (scope.repository.safeMode) {
+            SettingsPageContent.Actions(
+                actions = listOf(
+                    SettingAction(
+                        stringResource(R.string.settings_safe_mode_active_title),
+                        "Custom theme tokens and theme.json are disabled while Safe mode is on. Exit Safe mode in Home settings to customize your theme.",
+                        isStatus = true
+                    )
+                ),
+                description = "Safe mode uses the default theme."
             )
-            for ((token, titleRes, detail) in tokenRows) {
-                add(SettingAction(stringResource(titleRes), detail) {
-                    applyTheme { current -> MatrixTheme.save(scope.context.filesDir, MatrixTheme.nextState(current, token)) }
-                })
+        } else {
+            val theme = MatrixLayout.theme
+            val effectiveTileSize = if (!theme.fromFile) {
+                MatrixSafeMode.effectiveColumns(scope.repository.prefs, false)
+            } else {
+                theme.tileSize
             }
-            add(SettingAction(stringResource(R.string.settings_theme_apply_title),
-                stringResource(R.string.settings_theme_apply_detail), role = MatrixControlRole.Action) {
-                applyTheme { MatrixTheme.load(scope.context.filesDir) }
-            })
-            add(SettingAction(stringResource(R.string.settings_theme_import_title),
-                stringResource(R.string.settings_theme_import_detail), role = MatrixControlRole.Action) {
-                scope.openDocument(arrayOf(MatrixBackup.MIME_TYPE)) { uri ->
-                    if (uri == null) return@openDocument
-                    applyTheme {
-                        scope.context.contentResolver.openInputStream(uri)?.use { input ->
-                            MatrixTheme.import(scope.context.filesDir, input)
-                        } ?: throw IllegalStateException("No input stream")
+            val ioScope = rememberCoroutineScope()
+            val themeEditLock = remember { Mutex() }
+            var themeError by remember { mutableStateOf("") }
+            fun applyLoaded(state: ThemeState) {
+                if (scope.repository.safeMode) return
+                if (state.ignoredReason != null) {
+                    themeError = state.ignoredReason
+                    return
+                }
+                themeError = ""
+                val previous = MatrixLayout.theme
+                MatrixTheme.apply(state)
+                // The tileSize token is the LIST_COLUMNS value; Apply makes it live.
+                scope.repository.prefs.edit { putInt(MatrixPrefs.LIST_COLUMNS, state.tileSize) }
+                if (MatrixTheme.needsDataRefresh(previous, state)) scope.refresh(false)
+            }
+            fun applyTheme(operation: (ThemeState) -> ThemeState) {
+                if (scope.repository.safeMode) return
+                ioScope.launch {
+                    themeEditLock.withLock {
+                        val current = if (!MatrixLayout.theme.fromFile) {
+                            MatrixLayout.theme.copy(tileSize = MatrixSafeMode.effectiveColumns(scope.repository.prefs, false))
+                        } else {
+                            MatrixLayout.theme
+                        }
+                        val resolved = withContext(Dispatchers.IO) { runCatching { operation(current) } }
+                        resolved.fold(onSuccess = ::applyLoaded, onFailure = {
+                            themeError = scope.context.getString(R.string.settings_theme_import_failed)
+                        })
                     }
                 }
-            })
-            add(SettingAction(stringResource(R.string.settings_theme_reset_title),
-                stringResource(R.string.settings_theme_reset_detail), role = MatrixControlRole.Action) {
-                applyTheme {
-                    java.io.File(scope.context.filesDir, THEME_FILE_NAME).delete()
-                    ThemeState.defaults()
+            }
+            val ignoredReason = themeError.takeIf { it.isNotBlank() } ?: theme.ignoredReason
+            SettingsPageContent.Actions(buildList {
+                if (ignoredReason != null) {
+                    add(SettingAction(stringResource(R.string.settings_theme_ignored_title),
+                        ignoredReason, isStatus = true))
                 }
+                val tokenRows = listOf(
+                    Triple("background", R.string.settings_theme_token_background, MatrixTheme.formatColor(theme.background)),
+                    Triple("panel", R.string.settings_theme_token_panel, MatrixTheme.formatColor(theme.panel)),
+                    Triple("surface", R.string.settings_theme_token_surface, MatrixTheme.formatColor(theme.surface)),
+                    Triple("text", R.string.settings_theme_token_text, MatrixTheme.formatColor(theme.text)),
+                    Triple("textSecondary", R.string.settings_theme_token_text_secondary, MatrixTheme.formatColor(theme.textSecondary)),
+                    Triple("accent", R.string.settings_theme_token_accent, MatrixTheme.formatColor(theme.accent)),
+                    Triple("radius", R.string.settings_theme_token_radius, stringResource(R.string.settings_theme_value_dp, theme.radiusDp)),
+                    Triple("gap", R.string.settings_theme_token_gap, stringResource(R.string.settings_theme_value_dp, theme.gapDp)),
+                    Triple("focusScale", R.string.settings_theme_token_focus_scale, stringResource(R.string.settings_theme_value_scale, theme.focusScale)),
+                    Triple("tileSize", R.string.settings_theme_token_tile_size, pluralStringResource(R.plurals.settings_theme_value_columns, effectiveTileSize, effectiveTileSize)),
+                )
+                for ((token, titleRes, detail) in tokenRows) {
+                    add(SettingAction(stringResource(titleRes), detail) {
+                        applyTheme { current -> MatrixTheme.save(scope.context.filesDir, MatrixTheme.nextState(current, token)) }
+                    })
+                }
+                add(SettingAction(stringResource(R.string.settings_theme_apply_title),
+                    stringResource(R.string.settings_theme_apply_detail), role = MatrixControlRole.Action) {
+                    applyTheme { MatrixTheme.load(scope.context.filesDir) }
+                })
+                add(SettingAction(stringResource(R.string.settings_theme_import_title),
+                    stringResource(R.string.settings_theme_import_detail), role = MatrixControlRole.Action) {
+                    scope.openDocument(arrayOf(MatrixBackup.MIME_TYPE)) { uri ->
+                        if (uri == null) return@openDocument
+                        applyTheme {
+                            scope.context.contentResolver.openInputStream(uri)?.use { input ->
+                                MatrixTheme.import(scope.context.filesDir, input)
+                            } ?: throw IllegalStateException("No input stream")
+                        }
+                    }
+                })
+                add(SettingAction(stringResource(R.string.settings_theme_reset_title),
+                    stringResource(R.string.settings_theme_reset_detail), role = MatrixControlRole.Action) {
+                    applyTheme {
+                        java.io.File(scope.context.filesDir, THEME_FILE_NAME).delete()
+                        ThemeState.defaults()
+                    }
+                })
             })
-        })
+        }
     },
     SettingsPageDef("backup", R.string.settings_backup_title, R.string.settings_backup_description) { scope ->
         val ioScope = rememberCoroutineScope()
@@ -564,7 +607,6 @@ internal fun MatrixSettingsPage(def: SettingsPageDef, scope: MatrixSettingsPageS
         onDispose { cancelPending?.invoke() }
     }
     val content = def.build(scope)
-    MatrixSettingsDiag.logMenuBuilt(def.id, content) // DIAG-BUG2
     val title = stringResource(def.titleRes)
     val description = content.description
         ?: if (def.descriptionRes != 0) stringResource(def.descriptionRes) else ""

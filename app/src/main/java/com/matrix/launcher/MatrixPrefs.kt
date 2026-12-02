@@ -92,9 +92,11 @@ internal object MatrixPrefs {
     const val WALLPAPER_MODE_DEFAULT = "both"
 
     /** Per-app card limit key, e.g. "row_limit:com.stremio.one". */
+    @JvmStatic
     fun rowLimit(pkg: String) = "row_limit:$pkg"
 
     /** Per-row card-order key, e.g. "item_order:<rowId>". */
+    @JvmStatic
     fun itemOrder(rowId: String) = "item_order:$rowId"
 
     /** Per-provider API key, e.g. "ai_api_key_DEEPSEEK". */

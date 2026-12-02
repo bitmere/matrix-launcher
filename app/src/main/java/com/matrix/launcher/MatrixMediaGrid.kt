@@ -1,22 +1,40 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.matrix.launcher
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
 
 /** Shared results/list geometry and focus observation; neither surface owns a duplicate grid. */
 @Composable
-internal fun MatrixMediaGrid(cards: List<MediaCard>, windowWidth: androidx.compose.ui.unit.Dp, columns: Int, state: LazyGridState, repository: ComposeHomeRepository,
-    restoreId: String?, initial: FocusRequester, focused: (Int, MediaCard) -> Unit, open: (MediaCard) -> Unit,
-    modifier: Modifier = Modifier, footer: LazyGridScope.() -> Unit = {}) {
+internal fun MatrixMediaGrid(
+    cards: List<MediaCard>,
+    windowWidth: androidx.compose.ui.unit.Dp,
+    columns: Int,
+    state: LazyGridState,
+    restoreId: String?,
+    initial: FocusRequester,
+    focused: (Int, MediaCard) -> Unit,
+    open: (MediaCard) -> Unit,
+    modifier: Modifier = Modifier,
+    footer: LazyGridScope.() -> Unit = {},
+) {
     val inspection = LocalMatrixUiInspection.current
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = 1f) }
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    // Explicit neutral/theme palette so secondary grids never inherit stale Home MatrixAppearance.palette.
+    val gridPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
     BoxWithConstraints(modifier) {
         val portraitOnly = cards.isNotEmpty() && cards.all { it.portrait }
         val posterWidth = MatrixLayout.preferredPortraitWidth(windowWidth, columns)
@@ -26,6 +44,7 @@ internal fun MatrixMediaGrid(cards: List<MediaCard>, windowWidth: androidx.compo
             LazyVerticalGrid(
                 columns = GridCells.Fixed(count),
                 state = state,
+                cacheWindow = cacheWindow,
                 modifier = Modifier
                     .fillMaxSize()
                     .matrixScrollEdges({ state.canScrollBackward }, { state.canScrollForward })
@@ -41,15 +60,22 @@ internal fun MatrixMediaGrid(cards: List<MediaCard>, windowWidth: androidx.compo
             ) {
                 itemsIndexed(cards, key = { _, card -> card.id }, contentType = { _, _ -> "media" }) { index, card ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        val width = if (portraitOnly) posterWidth.coerceAtMost(slotWidth) else MatrixLayout.mediaWidth(slotWidth, card.portrait, windowWidth, columns)
-                        MatrixMediaCard(card, width, onFocus = {
-                            // Grid card focus: do not mutate global Home backdrop palette during secondary grid navigation
-                        },
-                        modifier = (if (card.id == restoreId) Modifier.focusRequester(initial) else Modifier).onFocusChanged {
-                            if (it.isFocused) {
-                                focused(index, card); inspection?.focusedOption = index; inspection?.focusedState = "card"
-                            } else if (inspection?.focusedOption == index) { inspection.focusedOption = -1; inspection.focusedState = "none" }
-                        }) { open(card) }
+                        val cardWidth = if (portraitOnly) posterWidth.coerceAtMost(slotWidth) else slotWidth
+                        val artworkWidth = if (portraitOnly) cardWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, windowWidth, columns)
+                        MatrixMediaCard(
+                            card = card,
+                            width = cardWidth,
+                            onFocus = {
+                                // Grid card focus: do not mutate global Home backdrop palette during secondary grid navigation
+                            },
+                            modifier = (if (card.id == restoreId) Modifier.focusRequester(initial) else Modifier).onFocusChanged {
+                                if (it.isFocused) {
+                                    focused(index, card); inspection?.focusedOption = index; inspection?.focusedState = "card"
+                                } else if (inspection?.focusedOption == index) { inspection.focusedOption = -1; inspection.focusedState = "none" }
+                            },
+                            artworkWidth = artworkWidth,
+                            palette = gridPalette,
+                        ) { open(card) }
                     }
                 }
                 footer()
@@ -57,3 +83,19 @@ internal fun MatrixMediaGrid(cards: List<MediaCard>, windowWidth: androidx.compo
         }
     }
 }
+
+/** Compatibility overload for secondary screens still passing [repository]. */
+@Composable
+internal fun MatrixMediaGrid(
+    cards: List<MediaCard>,
+    windowWidth: androidx.compose.ui.unit.Dp,
+    columns: Int,
+    state: LazyGridState,
+    @Suppress("UNUSED_PARAMETER") repository: ComposeHomeRepository,
+    restoreId: String?,
+    initial: FocusRequester,
+    focused: (Int, MediaCard) -> Unit,
+    open: (MediaCard) -> Unit,
+    modifier: Modifier = Modifier,
+    footer: LazyGridScope.() -> Unit = {},
+) = MatrixMediaGrid(cards, windowWidth, columns, state, restoreId, initial, focused, open, modifier, footer)

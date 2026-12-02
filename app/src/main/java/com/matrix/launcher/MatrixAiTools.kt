@@ -17,23 +17,19 @@ internal fun MatrixAiClient.recordMcpToolAction(
     funcName: String,
     args: JSONObject,
     query: String,
-    searchActions: MutableList<String>,
     onProgress: ((String) -> Unit)?,
     actor: String
 ) {
     when (funcName) {
         "web_search" -> {
             val q = args.optString("query", query)
-            searchActions.add("Searched web: \"$q\"")
             onProgress?.invoke("$actor searched live web: \"$q\"…")
         }
         "tv_context" -> {
-            searchActions.add("Inspected TV apps & environment")
             onProgress?.invoke("$actor inspecting TV platform context…")
         }
         "lookup_stream_availability" -> {
             val t = args.optString("title", "")
-            searchActions.add("Checked Cinemeta stream availability: \"$t\"")
             onProgress?.invoke("$actor checking stream availability: \"$t\"…")
         }
         else -> onProgress?.invoke("$actor invoking tool: $funcName…")
@@ -46,7 +42,6 @@ internal suspend fun MatrixAiClient.executeGeminiMcpTools(
     execute: suspend (String, JSONObject) -> String = { name, args -> MatrixMcpEngine.executeTool(name, args, context, ctx.forceRefresh) }
 ): List<Pair<String, String>> {
     val query = ctx.query
-    val searchActions = ctx.searchActions
     val onProgress = ctx.onProgress
     require(funcCalls.size <= 16) { "Too many AI tool calls" }
     val throttle = kotlinx.coroutines.sync.Semaphore(4)
@@ -54,7 +49,7 @@ internal suspend fun MatrixAiClient.executeGeminiMcpTools(
         funcCalls.map { fc ->
             val funcName = fc.optString("name")
             val args = fc.optJSONObject("args") ?: JSONObject()
-            recordMcpToolAction(funcName, args, query, searchActions, onProgress, "Gemini")
+            recordMcpToolAction(funcName, args, query, onProgress, "Gemini")
             async(Dispatchers.IO) { throttle.withPermit {
                 val result = execute(funcName, args)
                 funcName to result
@@ -69,13 +64,12 @@ internal suspend fun MatrixAiClient.executeOpenAiMcpTools(
     execute: suspend (String, JSONObject) -> String = { name, args -> MatrixMcpEngine.executeTool(name, args, context, ctx.forceRefresh) }
 ): List<Pair<String, Pair<String, String>>> {
     val query = ctx.query
-    val searchActions = ctx.searchActions
     val onProgress = ctx.onProgress
     require(callsList.size <= 16) { "Too many AI tool calls" }
     val throttle = kotlinx.coroutines.sync.Semaphore(4)
     return coroutineScope {
         callsList.map { (callId, funcName, args) ->
-            recordMcpToolAction(funcName, args, query, searchActions, onProgress, "AI")
+            recordMcpToolAction(funcName, args, query, onProgress, "AI")
             async(Dispatchers.IO) { throttle.withPermit {
                 val toolResult = execute(funcName, args)
                 callId to (funcName to toolResult)

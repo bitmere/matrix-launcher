@@ -139,11 +139,18 @@ private const val toolbarLensShader = """
         float arcLength = length(arc);
         float distance = arcLength + min(max(q.x, q.y), 0.0) - lens.x;
         float weight = clamp(1.0 + distance / lens.y, 0.0, 1.0);
+        float sheen = 0.0;
         if (weight > 0.0) {
             float2 normal = q.x >= q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
             if (arcLength > 0.0) normal = arc / arcLength;
-            p -= normal * sign(local) * (lens.z * weight * weight);
+            float2 dir = normal * sign(local);
+            p -= dir * (lens.z * weight * weight);
+            float fresnel = weight * weight;
+            float topLeft = max(dot(dir, float2(-0.5145, -0.8575)), 0.0);
+            float bottomRight = max(dot(dir, float2(0.5145, 0.8575)), 0.0);
+            sheen = fresnel * (0.04 + 0.12 * topLeft + 0.06 * bottomRight);
         }
-        return frost.eval((cropOrigin + p) * frostScale);
+        half4 base = frost.eval((cropOrigin + p) * frostScale);
+        return half4(clamp(base.rgb + half3(sheen), 0.0, 1.0), base.a);
     }
 """

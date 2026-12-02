@@ -1,5 +1,8 @@
 package com.matrix.launcher
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
 /** Reveal clipped edges, but keep an already-visible card and its surrounding Home context in place. */
 internal object ComposeRevealPolicy {
     /** Let a held D-pad advance again when its previous reveal has settled; never queue repeats. */
@@ -16,6 +19,12 @@ internal object ComposeRevealPolicy {
             else -> 0f
         }
     }
+
+    /** Top-align atomic content rows cleanly while leaving already-aligned rows stationary on horizontal moves. */
+    fun contentRowDistance(offset: Float, extent: Float, viewport: Float): Float {
+        if (viewport <= 0f || extent <= 0f) return 0f
+        return offset
+    }
 }
 
 /** A Home card gets the safe list height, then measures its actual text before sizing its artwork. */
@@ -25,6 +34,39 @@ internal object HomePosterLayout {
         if (favoritesHeight <= 0 || favoritesExtent > viewport) return null
         return if (favoritesExtent + playbackHeight <= viewport) 0 else 1
     }
+
+    /**
+     * Computes open wallpaper space above the hero dock so the dock sits near the bottom
+     * on initial landing and pushes the first content row below the viewport fold.
+     */
+    fun heroTopSpace(
+        viewportHeight: Dp,
+        favoritesHeight: Dp,
+        playbackHeight: Dp,
+        bottomGap: Dp,
+        minHeroGap: Dp,
+        maxHeroGap: Dp,
+    ): Dp {
+        val upper = maxHeroGap.coerceAtLeast(minHeroGap)
+        val available = viewportHeight - favoritesHeight - playbackHeight - bottomGap
+        return available.coerceIn(minHeroGap, upper)
+    }
+
+    /**
+     * Expands the trailing hero gap on tall viewports when [heroTopSpace] reaches [maxHeroGap]
+     * so the first content row stays cleanly below the viewport fold.
+     */
+    fun heroBottomSpace(
+        viewportHeight: Dp,
+        heroTopSpace: Dp,
+        favoritesHeight: Dp,
+        playbackHeight: Dp,
+        minBottomGap: Dp,
+    ): Dp = maxOf(minBottomGap, viewportHeight - heroTopSpace - favoritesHeight - playbackHeight)
+
+    /** Budgets channel row card heights after reserving space for the row heading. */
+    fun rowSafeViewport(viewportHeight: Dp, headingHeight: Dp): Dp =
+        (viewportHeight - headingHeight.coerceAtLeast(0.dp)).coerceAtLeast(1.dp)
 
     fun safeHeight(viewport: Int, rowInset: Int, focusScale: Float): Int =
         ((viewport - 2 * rowInset) / focusScale).toInt()

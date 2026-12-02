@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.26 — stable
+
+- **Apple TV hero layout & row-scoped scroll framing**: Added open hero wallpaper breathing space between the top header/toolbar and the Favorites dock so wallpapers show clearly on landing without slicing the first channel row in half; added atomic `[heading + cards]` bring-into-view bounds and top-aligned row scrolling so navigating down cleanly clears Favorites instead of leaving it half-clipped under the clock.
+- **Android 12+ Liquid Glass & GPU qualification**: Fixed `MatrixGpuQualification` / `MatrixGpuEvidence` thresholds and probe triggers (decoupled 60 Hz budgets, bounded off-main probe without screen-off hibernation lockouts, `THERMAL_STATUS_LIGHT` support, consecutive bad-frame revocation), upgraded `MatrixWallpaperFrost` to 2-pass blur with zero extra allocations (removing dead `sharpBounds` scanning), fixed per-recomposition chrome tone resets so `CPU_WARP` / `AGSL_WARP` stay engaged, added ambient-blended glass tints, full-perimeter specular rims, translucent `MatrixPanel` with native cross-window blur passthrough, and API 31+ `QuickSettingsActivity` blur.
+- **SIMKL lists, "See all", cards, Search & cleanup**: Fixed `tvCardClickable` click lockout after long-press dialogs, rendered `"See all"` cards as Liquid Glass action tiles (`ic_matrix_list`, no hold-to-reorder), forwarded SIMKL metadata/ratings/mixed-list types and added 4-pin cap enforcement + Retry / Previous page controls, fixed badge overlap and Search badge truncation, fixed `MatrixOrderScreen` D-pad moving trap, fixed Search voice timeout/permission handling, `MatrixTextEntry` focus/maxLength/`Down` behavior, page-by-page Search pagination, AI/Ollama/Gemini/DuckDuckGo issues, App Grid favorite syncing, breadcrumbs, Compose 1.13 deprecations, and removed leftover `DIAG-BUG2` scaffolding and unused resources.
+
 ## 2.7.25 — stable
 
 - Removed rectangular dark text backings across Home clock, row headings, and card titles: replaced feathered box shaders with crisp shadow-backed typography and focused card title highlighting so bright wallpapers stay free of uneven dark blocks.
