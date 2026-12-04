@@ -281,7 +281,7 @@ def check_assets(release, work):
         require(existing.read_bytes() == (work / name).read_bytes(), 'Existing release asset differs; never overwrite')
 
 
-def publish(meta, tag, source, work):
+def publish(meta, tag, source, work, draft_only=False):
     sha = verified_checksum(work)
     releases = listing(repo_path() + '/releases')
     guard(releases, meta['versionCode'])
@@ -324,6 +324,9 @@ def publish(meta, tag, source, work):
     require(fresh['id'] == release_id, 'Release ID changed')
     fresh = dict(fresh, assets=release_assets(release_id))
     check_assets(fresh, work)
+    if draft_only:
+        require(fresh['draft'], 'Candidate is already public')
+        return
     if fresh['draft']:
         guard(listing(repo_path() + '/releases'), meta['versionCode'])
         endpoint = f'{repo_path()}/releases/{release_id}'
@@ -393,7 +396,7 @@ def anonymous(meta, tag, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['prepare', 'recover', 'verify', 'publish', 'anonymous'])
+    parser.add_argument('command', choices=['prepare', 'recover', 'verify', 'stage', 'publish', 'anonymous'])
     args = parser.parse_args()
     tag, source = os.environ['RELEASE_TAG'], os.environ['SOURCE_SHA']
     meta = metadata(tag)
@@ -406,8 +409,8 @@ def main():
         recover(meta, tag, source, work)
     elif args.command == 'verify':
         verify_apk(meta, apk)
-    elif args.command == 'publish':
-        publish(meta, tag, source, work)
+    elif args.command in ('stage', 'publish'):
+        publish(meta, tag, source, work, draft_only=args.command == 'stage')
     else:
         sha = anonymous(meta, tag, work)
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:

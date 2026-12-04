@@ -8,8 +8,8 @@ internal enum class ToolbarWarpBackend(val treatment: HeaderTreatment) {
 /** The bounded CPU lens needs held frost. AGSL also requires GPU qualification. */
 internal fun toolbarWarpBackend(tier: MatrixMaterialQuality, sdkInt: Int): ToolbarWarpBackend? = when {
     tier == MatrixMaterialQuality.CHEAP -> null
-    sdkInt in 31..32 -> ToolbarWarpBackend.CPU
     sdkInt >= 33 && tier == MatrixMaterialQuality.FULL -> ToolbarWarpBackend.AGSL
+    sdkInt >= 31 -> ToolbarWarpBackend.CPU
     else -> null
 }
 

@@ -61,7 +61,6 @@ class ComposeHomeActivity : ComponentActivity() {
     private var safeMode = false
     private var capabilities by mutableStateOf(MatrixCapabilities.STATIC)
     private var homeActive = true
-    private var stoppedSinceResume = true
     private val idleHandler = Handler(Looper.getMainLooper())
     private val idleClock = Runnable { if (homeActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) open(Intent(this, ClockActivity::class.java)) }
     private fun scheduleIdle() {
@@ -143,7 +142,9 @@ class ComposeHomeActivity : ComponentActivity() {
             HomeRequest.Page.SETTINGS -> "settings"
             else -> "home"
         }
-        val resetFocus = page == "home" && homeActive && !stoppedSinceResume
+        // An explicit Home request always wins, including while a dialog or another
+        // app is in front. Merely resuming after Back does not dispatch a request.
+        val resetFocus = page == "home"
         request = HomeNavigationRequest(page, request.sequence + 1, request.focusReset + if (resetFocus) 1 else 0)
         intent.action = null
         intent.removeCategory(Intent.CATEGORY_HOME)
@@ -255,11 +256,10 @@ class ComposeHomeActivity : ComponentActivity() {
         }
     }
     override fun onResume() {
-        super.onResume(); claimActiveInstance(); stoppedSinceResume = false
+        super.onResume(); claimActiveInstance()
     }
     override fun onStop() {
         nowPlayingJob?.cancel(); nowPlayingJob = null
-        stoppedSinceResume = true
         idleHandler.removeCallbacks(idleClock)
         if (observing) { contentResolver.unregisterContentObserver(observer); observing = false }
         refreshJob?.cancel(); super.onStop()

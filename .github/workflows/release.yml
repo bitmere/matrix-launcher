@@ -9,6 +9,10 @@ on:
         description: 'Existing approved version tag, e.g. v2.7.5 or v2.7.5-beta.1'
         required: true
         type: string
+      draft_only:
+        description: 'Stage exact signed bytes for device verification before publication'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -207,8 +211,13 @@ jobs:
           test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$SOURCE_SHA"
           git merge-base --is-ancestor "$SOURCE_SHA" origin/main
       - name: Publish or verify GitHub Release without replacing assets
+        if: ${{ !inputs.draft_only }}
         run: python3 "$RELEASE_WORK/release_gate.py" publish
+      - name: Stage verified APK for device testing
+        if: inputs.draft_only
+        run: python3 "$RELEASE_WORK/release_gate.py" stage
       - name: Verify public GitHub Release and downloaded assets
+        if: ${{ !inputs.draft_only }}
         env:
           GH_TOKEN: ''
         run: python3 "$RELEASE_WORK/release_gate.py" anonymous

@@ -55,6 +55,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 /** Read by Back's event handler; horizontal movement need not recompose the Home tree. */
@@ -96,6 +97,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     var backRow by remember { mutableStateOf("") }
     var backToken by remember { mutableIntStateOf(0) }
     var focusMove by remember { mutableStateOf<Job?>(null) }
+    var resettingHome by remember { mutableStateOf(false) }
+    var handledHomeRequest by remember { mutableIntStateOf(-1) }
+    var hadFavorites by remember { mutableStateOf(false) }
     val homeActive by rememberUpdatedState(active)
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { focusMove?.cancel() }
     LaunchedEffect(active, toolbarFocused) {
@@ -147,7 +151,6 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
         if (dockTargetKey() == editFavoritesKey) editFavRequester else dockRequesters[dockTargetKey()] ?: initialFocus
     val nowPlaying = snapshot.rows.firstOrNull { it.id == MatrixPrefs.NOW_PLAYING_ROW }?.nowPlaying
     val contentRows = remember(snapshot.rows) { snapshot.rows.filterNot { it.id == MatrixPrefs.NOW_PLAYING_ROW } }
-    val currentContentRows by rememberUpdatedState(contentRows)
     val favoritesIndex = if (nowPlaying == null) 0 else 1
     var favoritesContentHeight by remember { mutableIntStateOf(0) }
     var nowPlayingHeight by remember(nowPlaying != null) { mutableIntStateOf(0) }
@@ -156,12 +159,12 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     var heroTopPx by remember { mutableIntStateOf(0) }
     var lastRowHeight by remember(contentRows.lastOrNull()?.id) { mutableIntStateOf(0) }
 
-    // Restore the settled row anchor after focus reveal finishes: keep header/hero framed
-    // cleanly at the top when fit, and keep the focused content row aligned at offset 0.
+    // Only the hero needs a settled anchor. Channel rows already reveal their full
+    // heading/card bounds atomically; a second scroll here fights that animation.
     LaunchedEffect(list, active, favoritesIndex) {
         if (!active) return@LaunchedEffect
         snapshotFlow {
-            if (focusMove != null || list.isScrollInProgress) return@snapshotFlow null
+            if (resettingHome || focusMove != null || list.isScrollInProgress) return@snapshotFlow null
             when (focusedRow) {
                 "header", MatrixPrefs.NOW_PLAYING_ROW -> 0
                 favoritesKey -> {
@@ -174,26 +177,39 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                         playbackHeight = if (favoritesIndex == 0) 0 else heroTopPx + nowPlayingHeight,
                     )
                 }
-                else -> {
-                    val rowIndex = currentContentRows.indexOfFirst { it.id == focusedRow }
-                    if (rowIndex >= 0) favoritesIndex + 1 + rowIndex else null
-                }
+                else -> null
             }?.takeUnless { list.firstVisibleItemIndex == it && list.firstVisibleItemScrollOffset == 0 }
         }.collect { anchor ->
             if (anchor != null) list.requestScrollToItem(anchor)
         }
     }
 
-    suspend fun resetHome() {
-        focusedFavId = favorites.firstOrNull()?.id
-        list.scrollToItem(0)
-        if (favorites.isNotEmpty() && !list.shows(favoritesKey)) list.scrollToItem(favoritesIndex)
-        if (favorites.isNotEmpty()) dockState.scrollToItem(0)
-        withFrameNanos { }
-        if (homeActive) initialFocus.requestFocus()
+    suspend fun resetHome(): Boolean {
+        resettingHome = true
+        try {
+            focusMove?.cancelAndJoin()
+            focusMove = null
+            focusedRow = favoritesKey
+            focusedCard.index = 0
+            focusedFavId = favorites.firstOrNull()?.id
+            list.scrollToItem(0)
+            if (!list.shows(favoritesKey)) list.scrollToItem(favoritesIndex)
+            if (favorites.isNotEmpty()) dockState.scrollToItem(0)
+            // Dialog dismissal and lazy placement may settle on different frames.
+            // A failed focus attempt must not consume the explicit Home request.
+            repeat(3) {
+                withFrameNanos { }
+                if (!homeActive) return false
+                if ((if (favorites.isEmpty()) editFavRequester else initialFocus).requestFocus()) return true
+            }
+            return false
+        } finally {
+            resettingHome = false
+        }
     }
 
     BackHandler(enabled = active) {
+        if (resettingHome) return@BackHandler
         focusMove?.cancel()
         if (focusedRow != favoritesKey && focusedRow != "header" && focusedCard.index > 0) {
             backRow = focusedRow
@@ -247,7 +263,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 MatrixUiInspection.VerticalMove(if (down) "Down" else "Up", repeat, it.homeFocus())
                     .also { move -> it.verticalMove = move }
             }
-            if (focusMove != null || ComposeRevealPolicy.deferRepeat(repeat, list.isScrollInProgress)) {
+            if (resettingHome || focusMove != null || ComposeRevealPolicy.deferRepeat(repeat, list.isScrollInProgress)) {
                 if (repeat > 0 && inspection != null) inspection.deferredRepeats++
                 trace?.result = "deferred"
                 return@onPreviewKeyEvent true
@@ -477,11 +493,14 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             }
         }
     }
-    LaunchedEffect(favorites.isNotEmpty(), homeRequest) {
-        if (active) {
-            focusMove?.cancel()
-            resetHome()
+    LaunchedEffect(active, homeRequest, favorites.isNotEmpty()) {
+        // Home may arrive while a settings dialog still covers this retained
+        // composition. Consume it only after Home becomes active.
+        if (active && (handledHomeRequest != homeRequest ||
+                (!hadFavorites && favorites.isNotEmpty() && focusedRow == favoritesKey))) {
+            if (resetHome()) handledHomeRequest = homeRequest
         }
+        hadFavorites = favorites.isNotEmpty()
     }
 }
 

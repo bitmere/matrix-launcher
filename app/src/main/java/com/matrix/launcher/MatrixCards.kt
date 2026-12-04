@@ -613,8 +613,16 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
     val onSurface = MaterialTheme.colorScheme.onSurface
     val fallbackPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
     val borderHolder = remember { MatrixGlassBorderHolder() }
-    // Keep glow/rim drawing in separate leaf composables reading [focused] so sibling artwork/badges skip focus recomposition,
-    // and sample MatrixAppearance.palette in the draw phase so palette updates do not recompose cards.
+    val capabilities = LocalMatrixCapabilities.current
+    val isFocused = focused.value
+    val outline = animateFloatAsState(
+        if (isFocused) 1f else 0f,
+        if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
+        label = "artwork focus",
+    )
+    val rotation = rememberMatrixFocusRotation(isFocused, capabilities.animations)
+    // Rim and halo share animation clocks; frame values and the ambient palette
+    // are sampled only while drawing, so animation frames do not recompose artwork.
     // Fit during measurement, not subcomposition: every recycled card uses this hot path.
     Box(modifier.fillMaxWidth().aspectRatio(ratio)
             .layout { measurable, constraints ->
@@ -626,31 +634,26 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
                     bounds.width.roundToInt().coerceIn(0, width), bounds.height.roundToInt().coerceIn(0, height)))
                 layout(width, height) { artwork.placeRelative((width - artwork.width) / 2, (height - artwork.height) / 2) }
             }, contentAlignment = Alignment.Center) {
-        ArtworkFocusLayer(focused, borderHolder, palette, fallbackPalette, glow = true)
+        ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = true)
         Box(Modifier.fillMaxSize()
             .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
             .clip(shape).background(fill),
             contentAlignment = Alignment.Center, content = content)
-        ArtworkFocusLayer(focused, borderHolder, palette, fallbackPalette, glow = false)
+        ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = false)
     }
 }
 
 @Composable
 private fun BoxScope.ArtworkFocusLayer(
     focused: State<Boolean>,
+    outline: State<Float>,
+    rotation: State<Float>,
     borderHolder: MatrixGlassBorderHolder,
     palette: ArtworkPalette?,
     fallbackPalette: ArtworkPalette,
     glow: Boolean,
 ) {
     val isFocused = focused.value
-    val capabilities = LocalMatrixCapabilities.current
-    val outline = animateFloatAsState(
-        if (isFocused) 1f else 0f,
-        if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
-        label = if (glow) "artwork glow" else "artwork rim",
-    )
-    val rotation = rememberMatrixFocusRotation(isFocused, capabilities.animations)
     val lastActivePalette = remember { arrayOfNulls<ArtworkPalette>(1) }
     Spacer(Modifier.matchParentSize().drawBehind {
         val alpha = outline.value.coerceIn(0f, 1f)

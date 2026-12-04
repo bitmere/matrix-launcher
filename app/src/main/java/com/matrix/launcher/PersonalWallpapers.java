@@ -25,7 +25,10 @@ final class PersonalWallpapers {
         if (initialized) return;
         local.mkdirs(); downloaded.mkdirs();
         File[] interrupted = downloaded.listFiles((directory, name) -> name.endsWith(".part"));
-        if (interrupted != null) for (File file : interrupted) file.delete();
+        // Another repository instance may be downloading outside the collection
+        // lock. Only reap abandoned files, never a current download's temporary file.
+        long staleBefore = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
+        if (interrupted != null) for (File file : interrupted) if (file.lastModified() < staleBefore) file.delete();
         migratePreferences(prefs);
         initialized = true;
     }
