@@ -55,9 +55,8 @@ class MatrixGlassRenderingTest {
             val full = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = sdk, measuredGpu = true)
             val fallback = MatrixCapabilities.decide(safeMode = false, lowRam = false, sdkInt = sdk, measuredGpu = false)
             assertPixels(full.material, populated = true, frostReady = true, warpReady = true, sdkInt = sdk, expectedPath = expected)
-            // The bounded CPU lens needs only held frost, so on API 31/32 it still
-            // engages after the FULL -> STATIC fallback; AGSL on 33+ still needs FULL.
-            val fallbackExpected = if (sdk >= 33) HeaderTreatment.FROST else expected
+            // All tested API levels can display the prepared CPU lens after demotion.
+            val fallbackExpected = HeaderTreatment.CPU_WARP
             assertPixels(fallback.material, populated = true, frostReady = true, warpReady = true, sdkInt = sdk,
                 expectedPath = fallbackExpected)
             // Without a warp the fallback still clips verified frost.

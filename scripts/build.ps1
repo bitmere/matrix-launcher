@@ -27,9 +27,9 @@ $timer=[Diagnostics.Stopwatch]::StartNew()
 $variant=if($Mode -eq 'Preview'){'Preview'}else{'Release'}
 $tasks=@()
 if($Mode -eq 'Test'){
-    if($Tests.Count -eq 0){$tasks+=@(':core:test',":app:test${variant}UnitTest")}
+    if($Tests.Count -eq 0){$tasks+=@(':core:test',':app:testDebugUnitTest')}
 }
-elseif($Checks -or $Mode -eq 'Check'){$tasks+=@(':core:test',":app:test${variant}UnitTest",":app:lint${variant}")}
+elseif($Checks -or $Mode -eq 'Check'){$tasks+=@(':core:test',':app:testDebugUnitTest',":app:lint${variant}")}
 if($Mode -notin @('Check','Test')){$tasks+="assemble${variant}"}
 # Keep Gradle's daemon warm; Check never invokes R8 or packages an APK.
 $gradleArgs=@($tasks)
@@ -43,7 +43,8 @@ if($Mode -eq 'Test' -and $Tests.Count -gt 0){
         foreach($pattern in $coreFilters){$gradleArgs+=@('--tests',$pattern)}
     }
     if($appFilters.Count -gt 0){
-        $task=":app:test${variant}UnitTest";$tasks+=$task;$gradleArgs+=$task
+        # AGP enables host tests for debug; preview/release do not expose test tasks.
+        $task=':app:testDebugUnitTest';$tasks+=$task;$gradleArgs+=$task
         foreach($pattern in $appFilters){$gradleArgs+=@('--tests',$pattern)}
     }
 }

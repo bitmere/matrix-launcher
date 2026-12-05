@@ -14,7 +14,7 @@ internal data class WallpaperCredit(val title: String, val artist: String, val l
     val id: String get() = PersonalImages.hash(page)
 }
 
-/** One public metadata query, serial bounded downloads, no credentials or background service. */
+/** Bounded metadata pages and serial downloads, no credentials or background service. */
 internal object CommonsWallpapers {
     private const val AGENT = "MatrixLauncher/1.0 (https://github.com/bitmere/matrix-launcher)"
     /** Compiled once: candidate() runs per page, so building these per call (D-04). */
@@ -55,60 +55,72 @@ internal object CommonsWallpapers {
         var added = 0
         var suitable = 0
         try {
-            val offset = prefs.getInt("commons_offset", 0).coerceIn(0, 400)
+            var offset = prefs.getInt("commons_offset", 0).coerceIn(0, 400)
             val search = URLEncoder.encode("landscape filetype:bitmap incategory:\"Featured pictures on Wikimedia Commons\"", StandardCharsets.UTF_8.name())
-            val query = "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsroffset=$offset&gsrsearch=$search&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1920&maxlag=5"
-            val connection = PersonalImages.connect(query, null)
-            connection.setRequestProperty("User-Agent", AGENT)
-            val response = try {
-                if (connection.responseCode != 200) throw IOException("Commons HTTP ${connection.responseCode}")
-                connection.inputStream.use { JSONObject(PersonalImages.text(it, 1024 * 1024)) }
-            } finally { connection.disconnect() }
-            if (response.has("error")) throw IOException("Commons API unavailable")
-            val pages = response.optJSONObject("query")?.optJSONObject("pages") ?: return "No matching landscapes. Saved pictures kept."
-            val keys = pages.keys()
-            while (keys.hasNext() && added < 5 && active()) {
-                val item = candidate(pages.getJSONObject(keys.next())) ?: continue
-                val name = PersonalImages.hash(item.credit.page)
-                val image = File(directory, "$name.jpg")
-                if (image.exists()) continue
-                suitable++
-                val temp = File.createTempFile("commons", ".part", directory)
-                val credit = File(directory, "$name.json")
-                val creditPart = File(directory, "$name.json.part")
-                try {
-                    val download = PersonalImages.connect(item.url, null)
-                    download.setRequestProperty("User-Agent", AGENT)
+            // A page can consist entirely of saved or unsuitable images. Continue
+            // within a bounded request instead of making the user wait a minute.
+            var batches = 0
+            do {
+                if (!active()) break
+                batches++
+                val query = "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsroffset=$offset&gsrsearch=$search&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1920&maxlag=5"
+                val connection = PersonalImages.connect(query, null)
+                connection.setRequestProperty("User-Agent", AGENT)
+                val response = try {
+                    if (connection.responseCode != 200) throw IOException("Commons HTTP ${connection.responseCode}")
+                    connection.inputStream.use { JSONObject(PersonalImages.text(it, 1024 * 1024)) }
+                } finally { connection.disconnect() }
+                if (response.has("error")) throw IOException("Commons API unavailable")
+                val pages = response.optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
+                val keys = pages.keys()
+                while (keys.hasNext() && added < 5 && active()) {
+                    val item = candidate(pages.getJSONObject(keys.next())) ?: continue
+                    val name = PersonalImages.hash(item.credit.page)
+                    val image = File(directory, "$name.jpg")
+                    if (image.exists()) continue
+                    suitable++
+                    val temp = File.createTempFile("commons", ".part", directory)
+                    val credit = File(directory, "$name.json")
+                    val creditPart = File(directory, "$name.json.part")
                     try {
-                        if (download.responseCode != 200) throw IOException("Image unavailable")
-                        download.inputStream.use { PersonalImages.copy(it, temp, 8 * 1024 * 1024) }
-                    } finally { download.disconnect() }
-                    if (!active()) break
-                    creditPart.writeText(encode(item.credit).toString())
-                    PersonalWallpapers.saveImage(temp, image)
-                    if (!creditPart.renameTo(credit)) { image.delete(); throw IOException("Cannot save attribution") }
-                    added++
-                } catch (error: IOException) {
-                    android.util.Log.w("MatrixWallpapers", "Image download failed (${error.javaClass.simpleName})")
+                        val download = PersonalImages.connect(item.url, null)
+                        download.setRequestProperty("User-Agent", AGENT)
+                        try {
+                            if (download.responseCode != 200) throw IOException("Image unavailable")
+                            download.inputStream.use { PersonalImages.copy(it, temp, 8 * 1024 * 1024) { active() } }
+                        } finally { download.disconnect() }
+                        if (!active()) break
+                        creditPart.writeText(encode(item.credit).toString())
+                        PersonalWallpapers.saveImage(temp, image)
+                        if (!creditPart.renameTo(credit)) { image.delete(); throw IOException("Cannot save attribution") }
+                        added++
+                    } catch (error: IOException) {
+                        android.util.Log.w("MatrixWallpapers", "Image download failed (${error.javaClass.simpleName})")
+                    }
+                    finally { temp.delete(); creditPart.delete() }
                 }
-                finally { temp.delete(); creditPart.delete() }
-            }
-            val next = response.optJSONObject("continue")?.optInt("gsroffset", 0) ?: 0
-            prefs.edit { putInt("commons_offset", if (next > 400) 0 else next) }
+                val next = response.optJSONObject("continue")?.optInt("gsroffset", 0) ?: 0
+                val previous = offset
+                offset = if (next > 400) 0 else next
+                prefs.edit { putInt("commons_offset", offset) }
+                if (offset == 0 || offset <= previous) break
+            } while (added < 5 && batches < 3 && active())
         } catch (error: Exception) {
             android.util.Log.w("MatrixWallpapers", "Commons refresh failed (${error.javaClass.simpleName})")
             return "$added landscapes added. Commons is unavailable; saved pictures kept."
-        } finally {
-            directory.listFiles { file -> file.extension == "jpg" }?.sortedBy { it.lastModified() }
-                ?.dropLast(20)?.forEach { image -> if (image.delete()) File(directory, "${image.nameWithoutExtension}.json").delete() }
-            directory.listFiles { file -> file.extension == "json" }?.forEach { credit ->
-                if (!File(directory, "${credit.nameWithoutExtension}.jpg").isFile) credit.delete()
-            }
         }
         return when {
             added > 0 -> "$added Commons landscapes added. Ready for offline rotation."
             suitable > 0 -> "Could not download the landscape images. Saved pictures kept; retry in one minute."
             else -> "No new suitable HD landscapes in this batch. Saved pictures kept; try the next batch in one minute."
+        }
+    }
+
+    /** Called under the repository collection lock so selection cannot race eviction. */
+    fun trim(directory: File, selected: String) {
+        PersonalWallpapers.cap(directory, 20, selected)
+        directory.listFiles { file -> file.extension == "json" }?.forEach { credit ->
+            if (!File(directory, "${credit.nameWithoutExtension}.jpg").isFile) credit.delete()
         }
     }
 

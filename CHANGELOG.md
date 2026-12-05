@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.27 — stable
+
+- Home returns to the first Favorite even from a channel, settings dialog, or another app. Removed the second channel scroll correction that competed with Compose focus reveal.
+- Replaced visibly banded Android 12 focus halos with a softer outward falloff, shared the artwork rim/halo animation, and shortened the qualified-device focus sweep to one settling cycle.
+- Kept cached Liquid Glass refraction available on Android 13+ when GPU qualification is unavailable, with existing frost, solid, low-memory and reduced-motion fallbacks preserved.
+- Commons downloads search up to three batches for new landscapes, prevent concurrent refreshes, preserve the selected wallpaper, and avoid deleting another active download's temporary files.
+- Updated the stable Compose BOM to `2026.12.00`.
+
 ## 2.7.26 — stable
 
 - **Apple TV hero layout & row-scoped scroll framing**: Added open hero wallpaper breathing space between the top header/toolbar and the Favorites dock so wallpapers show clearly on landing without slicing the first channel row in half; added atomic `[heading + cards]` bring-into-view bounds and top-aligned row scrolling so navigating down cleanly clears Favorites instead of leaving it half-clipped under the clock.

@@ -76,8 +76,8 @@ internal object MatrixControlStyle {
         colors.onSurface.copy(alpha = .36f))))
 }
 
-/** Sweep for 12 s (three 4 s revolutions) when focus lands, then hold still: the
- * angle at 1080 equals the angle at 0 for the glow shader (sin/cos periodic),
+/** Sweep once when focus lands, then hold still: the
+ * angle at 360 equals the angle at 0 for the glow shader (sin/cos periodic),
  * so the held frame looks identical to the sweep start and Home draws 0 frames
  * at rest. The glow stays visible long enough to be seen. Read the angle
  * only during drawing. */
@@ -90,7 +90,7 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
         rotation.snapTo(0f)
         if (enabled && visible && focused) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             rotation.snapTo(0f)
-            rotation.animateTo(1080f, tween(12000, easing = LinearEasing))
+            rotation.animateTo(360f, tween(1200, easing = LinearEasing))
         }
     }
     return rotation.asState()
@@ -168,13 +168,16 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
         plume.setLocalMatrix(matrix)
         paint.shader = plume
         paint.style = android.graphics.Paint.Style.STROKE
-        // Four overlapping low-alpha bands soften the edge with half the GPU stroke overdraw on API 31/32.
-        val breath = .88f + .12f * kotlin.math.sin(degrees * Math.PI / 60).toFloat()
-        for (band in 4 downTo 1) {
-            val distance = band / 4f
-            paint.strokeWidth = stroke + spread * distance * breath * 2
-            paint.alpha = (255 * alpha * .34f * (1f - distance * .75f)).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(bounds, radius, radius, paint)
+        // Adjacent narrow rings avoid the four visible stacked outlines on API
+        // 31/32. Geometry is cached; no full-width overlapping halo strokes.
+        val step = spread / 12f
+        paint.strokeWidth = step + .5f
+        for (band in 0 until 12) {
+            val distance = step * (band + .5f)
+            val fade = 1f - distance / spread
+            paint.alpha = (255 * alpha * .32f * fade * fade).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(bounds.left - distance, bounds.top - distance,
+                bounds.right + distance, bounds.bottom + distance, radius + distance, radius + distance, paint)
         }
     }
     fun draw(canvas: android.graphics.Canvas, degrees: Float, alpha: Float = 1f) {

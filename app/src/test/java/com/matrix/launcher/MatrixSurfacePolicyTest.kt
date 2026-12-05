@@ -11,10 +11,9 @@ class MatrixSurfacePolicyTest {
             val failedProbe = MatrixCapabilities.decide(false, false, sdk, measuredGpu = false)
             val lowRam = MatrixCapabilities.decide(false, true, sdk, measuredGpu = true)
             assertEquals(expected, toolbarWarpBackend(qualified.material, sdk))
-            // The bounded CPU lens needs only held frost, so on API 31/32 it still
-            // engages when the GPU probe never ran; AGSL on 33+ still needs FULL.
-            if (sdk >= 33) assertNull(toolbarWarpBackend(failedProbe.material, sdk))
-            else assertEquals(expected, toolbarWarpBackend(failedProbe.material, sdk))
+            // Cached CPU refraction remains available on every API 31+ device
+            // with held frost. Only the AGSL enhancement needs qualification.
+            assertEquals(ToolbarWarpBackend.CPU, toolbarWarpBackend(failedProbe.material, sdk))
             assertEquals(HeaderTreatment.FROST, homeFrostTreatment(failedProbe.material, wallpaperReady = true))
             assertEquals(HeaderTreatment.SOLID, homeFrostTreatment(failedProbe.material, wallpaperReady = false))
             assertNull(toolbarWarpBackend(lowRam.material, sdk))

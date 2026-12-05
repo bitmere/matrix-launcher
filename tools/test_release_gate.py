@@ -304,11 +304,21 @@ class ReleaseLifecycleTest(unittest.TestCase):
         gate.publish(self.meta, 'v2.7.6', 'abc', self.work)
 
     def test_stable_rollback_prevents_publication(self):
+        self.assertTrue(self.release['draft'])
         self.releases.append(dict(tag_name='v2.7.7', draft=False, prerelease=False,
                                   body='Reviewed notes\n\nAndroid-Version-Code: 156'))
         with self.assertRaisesRegex(ValueError, 'rollback'):
             self.publish()
         self.assertTrue(all(call[1] == 'GET' for call in self.calls))
+
+    def test_stage_keeps_verified_asset_private_until_publish(self):
+        gate.publish(self.meta, 'v2.7.6', 'abc', self.work, draft_only=True)
+        self.assertTrue(self.release['draft'])
+        self.assertEqual(len(self.release['assets']), 1)
+        self.calls.clear()
+        self.publish()
+        self.assertFalse(self.release['draft'])
+        self.assertFalse(any(call[3] is not None for call in self.calls))
 
     def test_stable_rollback_rechecked_before_making_draft_public(self):
         def after_uploads(asset, destination):
@@ -555,7 +565,7 @@ class WorkflowAndSigningTest(unittest.TestCase):
                 exec(code, {})
                 self.assertEqual((Path(directory) / 'release.jks').read_bytes(), b'fixture')
                 restored = (Path(directory) / 'keystore.properties').read_text()
-                self.assertTrue(restored.endswith(f'\n\nstoreFile={directory}/release.jks\n'))
+                self.assertTrue(restored.endswith(f'\n\nstoreFile={Path(directory) / "release.jks"}\n'))
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, RELEASE_WORK=directory, KEYSTORE='invalid!', PROPS='fixture'), self.assertRaises(ValueError):
             exec(code, {})
 

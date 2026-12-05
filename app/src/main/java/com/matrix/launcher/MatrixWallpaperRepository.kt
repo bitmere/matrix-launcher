@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
@@ -15,7 +16,10 @@ import kotlinx.coroutines.withContext
 /** Disk/network operations never run in composition or on the main thread. */
 internal class MatrixWallpaperRepository(context: Context, private val prefs: SharedPreferences) {
     private val store by lazy { PersonalWallpapers(context.applicationContext, prefs) }
-    companion object { private val gate = Mutex() }
+    companion object {
+        private val gate = Mutex()
+        private val refreshGate = Mutex()
+    }
     suspend fun current(next: Boolean = false) = withContext(Dispatchers.IO) { gate.withLock { store.current(next)?.absolutePath } }
     /** Fast stat identity for immediate startup display before full-file hash verification. */
     suspend fun fastIdentity(path: String?): String? = withContext(Dispatchers.IO) {
@@ -50,20 +54,34 @@ internal class MatrixWallpaperRepository(context: Context, private val prefs: Sh
     suspend fun select(path: String): Boolean = withContext(Dispatchers.IO) { gate.withLock { store.select(path) } }
     suspend fun credits(): List<WallpaperCredit> = withContext(Dispatchers.IO) { gate.withLock { store.initialize(); CommonsWallpapers.credits(store.downloaded) } }
     suspend fun refresh(force: Boolean): String? = withContext(Dispatchers.IO) {
-        val downloadDir = gate.withLock {
-            store.initialize()
-            val now = System.currentTimeMillis()
-            val elapsed = now - prefs.getLong("commons_attempt", 0)
-            if (!force && (!prefs.getBoolean("commons_enabled", false) || elapsed < 24L * 60 * 60 * 1000)) return@withLock null
-            if (force && elapsed < 60_000) return@withLock null to "Recently checked Commons. Try again in one minute; saved images still rotate offline."
-            prefs.edit { putLong("commons_attempt", now) }
-            store.downloaded to null
-        } ?: return@withContext null
-        val (dir, cooldownMessage) = downloadDir
-        if (dir == null || cooldownMessage != null) return@withContext cooldownMessage
-        val job = currentCoroutineContext()
-        CommonsWallpapers.refresh(dir, prefs) { job.isActive }.also {
-            prefs.edit { putString("commons_status", it) }
-        }
+        if (!refreshGate.tryLock()) return@withContext "A Commons download is already running. Saved images still rotate offline."
+        try {
+            val downloadDir = gate.withLock {
+                store.initialize()
+                val now = System.currentTimeMillis()
+                val elapsed = now - prefs.getLong("commons_attempt", 0)
+                if (!force && (!prefs.getBoolean("commons_enabled", false) || elapsed in 0 until 24L * 60 * 60 * 1000)) return@withLock null
+                if (force && elapsed in 0 until 60_000L) return@withLock null to "Recently checked Commons. Try again in one minute; saved images still rotate offline."
+                prefs.edit { putLong("commons_attempt", now) }
+                store.downloaded to null
+            } ?: return@withContext null
+            val (dir, cooldownMessage) = downloadDir
+            if (dir == null || cooldownMessage != null) return@withContext cooldownMessage
+            val job = currentCoroutineContext()
+            try {
+                CommonsWallpapers.refresh(dir, prefs) { job.isActive }.also {
+                    job.ensureActive()
+                    prefs.edit { putString("commons_status", it) }
+                }
+            } finally {
+                // Already-saved images still need bounded retention if the user
+                // leaves mid-download. Serialize pruning with selection, not I/O.
+                withContext(NonCancellable) {
+                    gate.withLock {
+                        CommonsWallpapers.trim(dir, prefs.getString("wallpaper_current", "").orEmpty())
+                    }
+                }
+            }
+        } finally { refreshGate.unlock() }
     }
 }
