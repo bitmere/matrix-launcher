@@ -32,6 +32,7 @@ internal object PendingUpdateSession {
         return id >= 0 && state.getInt("id", -1) == id && state.getLong("version", -1) == version && state.getString("path", null) == path
     }
     fun savedId(context: Context): Int = prefs(context).getInt("id", -1)
+    fun savedPath(context: Context): String? = prefs(context).getString("path", null)
 
     fun clear(context: Context, id: Int) = clear(prefs(context), id)
 

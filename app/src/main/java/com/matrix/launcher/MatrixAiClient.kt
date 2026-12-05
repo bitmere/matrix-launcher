@@ -260,7 +260,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
             "  * Every single recommendation MUST strictly feature that specific person, actor, director, or language/industry requested.\n" +
             "  * Disambiguate remakes and homonyms: DO NOT confuse regional originals with remakes in other languages or Hollywood movies with similar names (e.g. Ravi Teja's Telugu 'Kick' 2009 vs Salman Khan's Hindi 'Kick' 2014 vs 'Kick-Ass' 2010; Ravi Teja's Telugu 'Dhamaka' 2022 vs Hindi 'Dhamaka' 2021).\n" +
             "  * Output the exact official release title with its true release year and type.\n" +
-            (if (webSearch && !isPerplexity) "- Live in-app MCP tools (`web_search`, `tv_context`, `lookup_stream_availability`) are active. You can invoke them in parallel to verify true titles, release years, and stream availability.\n" else "") +
+            (if (webSearch && !isPerplexity) "- Use the in-app tools to check catalog titles and release years. Catalog matches do not verify streaming availability.\n" else "") +
             "- Respond with a valid JSON object containing:\n" +
             "  \"summary\": a natural 1-2 sentence plain-language synthesis explaining what you researched, why you picked these titles, and what was verified in plain English (string)\n" +
             "  \"recommendations\": array of $count recommendation objects, each with:\n" +
@@ -306,16 +306,12 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
             lastSummary = extracted.trim()
             return
         }
-        // Natural plain language synthesis (ZERO robotic tool calls)
-        val sb = StringBuilder()
-        if (explicitYear != null) {
-            sb.append("Researched confirmed $explicitYear releases for \"$query\", verified release calendar accuracy to strictly exclude other years, and finalized ${recs.size} standout titles cross-referenced for Stremio & Nuvio streaming playback.")
-        } else if (isRecency) {
-            sb.append("Researched newly debuted theatrical and streaming releases matching \"$query\", verified availability, and finalized ${recs.size} standout titles ready for streaming playback.")
-        } else {
-            sb.append("Explored cinema and TV catalogs for \"$query\", cross-referencing critical acclaim and streaming playback to finalize ${recs.size} curated recommendations.")
+        val scope = when {
+            explicitYear != null -> " for $explicitYear"
+            isRecency -> " with an emphasis on recent releases"
+            else -> ""
         }
-        lastSummary = sb.toString()
+        lastSummary = "Found ${recs.size} recommendations for \"$query\"$scope. Availability depends on the playback app."
     }
 
     internal var lastExtractedSummary: String? = null

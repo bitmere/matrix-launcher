@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.7.28 — stable
+
+- Show local Home content before optional SIMKL sync finishes on startup. Fetch later SIMKL search pages and honor server retry delays.
+- Reduce full wallpaper reads and keep import decoding outside the wallpaper collection lock.
+- Open installed apps without resolving packages on the UI thread. Use playback callbacks to reduce repeated Android media-session reads.
+- Reuse verified updater downloads and clear stale files while protecting the pending install.
+- Limit GPU probes to one at a time and respect Matrix safe mode in Quick Settings. Startup recovery repairs the accessibility master switch without changing which helpers are selected.
+- If firmware leaves Home control selected but unbound after an update, re-enable it in Android Accessibility.
+- Stop canceled AI discovery from starting another provider request, and distinguish catalog matches from verified streaming availability.
+
 ## 2.7.27 — stable
 
 - Home returns to the first Favorite even from a channel, settings dialog, or another app. Removed the second channel scroll correction that competed with Compose focus reveal.

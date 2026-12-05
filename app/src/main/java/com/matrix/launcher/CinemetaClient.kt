@@ -117,7 +117,7 @@ internal object CinemetaClient {
             val rating = movieMeta.optString("imdbRating", "")
             val rel = movieMeta.optString("releaseInfo", year)
             val name = movieMeta.optString("name", cleanTitle)
-            return "Found on Cinemeta: \"$name\" ($rel), IMDb: $id, Rating: ${rating.ifBlank { "Unrated" }}. Playable on Nuvio and Stremio."
+            return "Catalog match: \"$name\" ($rel), IMDb: $id, Rating: ${rating.ifBlank { "Unrated" }}. Streaming availability was not checked."
         }
 
         // Try series
@@ -127,7 +127,7 @@ internal object CinemetaClient {
             val rating = seriesMeta.optString("imdbRating", "")
             val rel = seriesMeta.optString("releaseInfo", year)
             val name = seriesMeta.optString("name", cleanTitle)
-            return "Found on Cinemeta (Series): \"$name\" ($rel), IMDb: $id, Rating: ${rating.ifBlank { "Unrated" }}. Playable on Nuvio and Stremio."
+            return "Series catalog match: \"$name\" ($rel), IMDb: $id, Rating: ${rating.ifBlank { "Unrated" }}. Streaming availability was not checked."
         }
 
         if (movieCode == -1 && seriesCode == -1) {

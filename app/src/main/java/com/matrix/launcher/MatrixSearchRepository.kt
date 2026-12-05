@@ -287,7 +287,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         }
     }
 
-    /** Executes a page-by-page search across the selected provider (24 titles per page for Catalog/AI/SIMKL, native pages for TMDB). */
+    /** SIMKL and TMDB paginate remotely. Catalog and AI paginate cached results. */
     suspend fun searchPage(provider: MatrixSearchProvider, rawQuery: String, page: Int = 1, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): SearchPage = withContext(Dispatchers.IO) {
         require(provider in providers()) { "Enable and configure this provider in Settings → Integrations." }
         val query = rawQuery.trim().replace(WHITESPACE_REGEX, " ")
@@ -295,11 +295,13 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         val safePage = page.coerceAtLeast(1)
         val key = searchCacheKey(provider, rawQuery)
         val now = System.currentTimeMillis()
-        if (provider == MatrixSearchProvider.TMDB) {
-            val pageKey = if (safePage == 1) key else "$key:p$safePage"
+        if (provider == MatrixSearchProvider.TMDB || provider == MatrixSearchProvider.SIMKL) {
+            val pageKey = "$key:p$safePage"
             val saved = cachedSearchEntry(pageKey, forceRefresh)
             if (saved != null) return@withContext SearchPage(saved.cards, safePage, saved.hasMore)
-            val (cards, hasMore) = tmdbPage(query, safePage).let { it.first.distinctBy { card -> card.id } to it.second }
+            val (results, hasMore) = if (provider == MatrixSearchProvider.SIMKL) simklPage(query, safePage)
+                else tmdbPage(query, safePage)
+            val cards = results.distinctBy { it.id }
             if (cards.isNotEmpty()) {
                 addRecentSearch(query)
                 synchronized(cache) { cache[pageKey] = Cached(now, cards, hasMore = hasMore) }
@@ -338,21 +340,24 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         MatrixSearchProvider.CATALOG -> cinemetaSearch(query, onProgress).getOrElse {
             throw CatalogUnavailableException(it)
         }
-        MatrixSearchProvider.SIMKL -> simklGate.withLock {
-            try {
-                simkl?.search(query)?.items?.map { item ->
-                    MediaCard(item.intent, item.title.orEmpty(), item.poster.orEmpty(), item.intent,
-                        MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), item.summary.orEmpty(), item.simklReference.orEmpty())
-                } ?: emptyList()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                throw IllegalStateException(friendlySimklSearchError(error), error)
-            }
-        }
+        MatrixSearchProvider.SIMKL -> simklPage(query, 1).first
         MatrixSearchProvider.TMDB -> tmdb(query)
         MatrixSearchProvider.AI -> searchAi(query, onProgress, forceRefresh)
     }.distinctBy { it.id }
+
+    private suspend fun simklPage(query: String, page: Int): Pair<List<MediaCard>, Boolean> = simklGate.withLock {
+        try {
+            val result = simkl?.search(query, page) ?: return@withLock emptyList<MediaCard>() to false
+            result.items.map { item ->
+                MediaCard(item.intent, item.title.orEmpty(), item.poster.orEmpty(), item.intent,
+                    MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), item.summary.orEmpty(), item.simklReference.orEmpty())
+            } to result.hasMore
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw IllegalStateException(friendlySimklSearchError(error), error)
+        }
+    }
 
     /**
      * Searches both movie and TV series catalogs on Cinemeta in parallel,

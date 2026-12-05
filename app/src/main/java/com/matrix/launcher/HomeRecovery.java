@@ -7,16 +7,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
-import android.os.Handler;
-import android.os.Looper;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 /** Event-driven repair for firmware that retains a selected helper but clears the master switch. */
 public final class HomeRecovery extends BroadcastReceiver {
     static final String KEY = "startup_recovery";
-    private static boolean checking;
+    private static final Executor REPAIRS = Executors.newSingleThreadExecutor();
     static boolean enabled(Context context) {
         return context.createDeviceProtectedStorageContext().getSharedPreferences("matrix_boot",0).getBoolean(KEY,false);
     }
@@ -39,44 +36,24 @@ public final class HomeRecovery extends BroadcastReceiver {
         if(!selected(list,mine.flattenToString()) && !selected(list,mine.flattenToShortString()))return;
         if(Settings.Secure.getInt(context.getContentResolver(),Settings.Secure.ACCESSIBILITY_ENABLED,0)==0)
             Settings.Secure.putInt(context.getContentResolver(),Settings.Secure.ACCESSIBILITY_ENABLED,1);
-        }catch(SecurityException ignored){/* A revoked ADB grant must not prevent Home opening. */}
+        }catch(RuntimeException ignored){/* Provider failure or a revoked grant must not prevent Home opening. */}
     }
     // Enabled/selected is not proof that vendor firmware actually connected the service.
     static boolean bound(Context context) { return HomeKeyService.isConnected(); }
-    /** One bounded check on foreground entry also handles vendor failure to rebind after an APK update. */
+    /** Repair the master switch without changing the selected accessibility services. */
     static void verifyWhenVisible(Context context) {
-        repair(context);
-        if (enabled(context)) checkBinding(context, () -> { });
-    }
-    private static void checkBinding(Context context,Runnable complete){
-        if(checking){complete.run();return;}checking=true;
-        Context app=context.getApplicationContext();Handler main=new Handler(Looper.getMainLooper());
-        main.postDelayed(()->{
-            try{
-                if(!enabled(app) || bound(app) || app.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)!=PackageManager.PERMISSION_GRANTED){checking=false;complete.run();return;}
-                String before=Settings.Secure.getString(app.getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-                ComponentName mine=MatrixComponents.homeService(app);List<String> others=new ArrayList<>();boolean found=false;
-                if(before!=null)for(String entry:before.split(":")){if(mine.equals(ComponentName.unflattenFromString(entry)))found=true;else if(!entry.isEmpty())others.add(entry);}
-                if(!found){checking=false;complete.run();return;}
-                String without=String.join(":",others);
-                Settings.Secure.putString(app.getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,without);
-                main.postDelayed(()->{
-                    try{
-                        // A concurrent user edit wins; never overwrite another helper's settings.
-                        if(enabled(app) && Objects.equals(without,Settings.Secure.getString(app.getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES))){
-                            Settings.Secure.putString(app.getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,before);
-                            Settings.Secure.putInt(app.getContentResolver(),Settings.Secure.ACCESSIBILITY_ENABLED,1);
-                        }
-                    }catch(RuntimeException ignored){/* Permission may be revoked during the repair. */}finally{checking=false;complete.run();}
-                },600);
-            }catch(RuntimeException ignored){checking=false;complete.run();}
-        },1200);
+        Context app = context.getApplicationContext();
+        if (enabled(app)) REPAIRS.execute(() -> repair(app));
     }
     @Override public void onReceive(Context context, Intent intent) {
         String action=intent.getAction();
         if(Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action) || Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             PendingResult pending=goAsync();
-            try {repair(context);checkBinding(context,pending::finish);}catch(RuntimeException ignored){pending.finish();}
+            Context app = context.getApplicationContext();
+            REPAIRS.execute(() -> {
+                try { repair(app); }
+                finally { pending.finish(); }
+            });
         }
     }
 }

@@ -41,6 +41,9 @@ internal class MatrixGpuQualification(
     private val homeVisible: () -> Boolean,
     private val onResult: (Boolean) -> Unit,
 ) : LifecycleEventObserver {
+    private companion object {
+        val probePermit = kotlinx.coroutines.sync.Mutex()
+    }
     private val evidence = MatrixGpuEvidence()
     private val foreground = AtomicBoolean(true)
     private var screenOff = false
@@ -183,17 +186,24 @@ internal class MatrixGpuQualification(
         if ((!foreground.get() || screenOff || !homeVisible()) && !attempted && evidence.baselineReady && safeEnvironment()) {
             attempted = true
             probeJob = owner.lifecycleScope.launch {
+                if (!probePermit.tryLock()) {
+                    attempted = false
+                    return@launch
+                }
                 // On API 31/32 the probe waits on the planes lock, which has no
                 // timeout: run it on a dedicated daemon thread so a wedged GPU
                 // cannot pin a shared pool thread. API 33+ keeps Dispatchers.Default.
                 // Cancellation is cooperative: withTimeout and the finally below
                 // cannot finish until a blocked native lock returns. A permanently
                 // wedged driver retains this thread and its resources until exit.
-                val probeDispatcher = if (Build.VERSION.SDK_INT >= 33) Dispatchers.Default else
-                    Executors.newSingleThreadExecutor { runnable ->
-                        Thread(runnable, "MatrixGpuProbe31").apply { isDaemon = true }
-                    }.asCoroutineDispatcher()
+                var dedicatedDispatcher: ExecutorCoroutineDispatcher? = null
                 try {
+                    if (Build.VERSION.SDK_INT < 33) {
+                        dedicatedDispatcher = Executors.newSingleThreadExecutor { runnable ->
+                            Thread(runnable, "MatrixGpuProbe31").apply { isDaemon = true }
+                        }.asCoroutineDispatcher()
+                    }
+                    val probeDispatcher = dedicatedDispatcher ?: Dispatchers.Default
                     delay(250)
                     if (foreground.get() && !screenOff && homeVisible()) {
                         attempted = false
@@ -214,7 +224,10 @@ internal class MatrixGpuQualification(
                 }
                 catch (_: Exception) { revoke() }
                 catch (_: OutOfMemoryError) { revoke() }
-                finally { (probeDispatcher as? ExecutorCoroutineDispatcher)?.close() }
+                finally {
+                    try { dedicatedDispatcher?.close() }
+                    finally { probePermit.unlock() }
+                }
             }
         }
     }

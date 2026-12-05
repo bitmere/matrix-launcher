@@ -44,6 +44,7 @@ internal class AndroidNowPlaying(context: Context) : NowPlayingSessionStore, Now
     private val manager by lazy { app.getSystemService(MediaSessionManager::class.java) }
     private val listenerComponent = ComponentName(app.packageName, "com.gathin.tvhome.GuardRevival")
     private data class Entry(val id: String, val controller: MediaController, val callback: MediaController.Callback,
+        var playback: PlaybackState?, var metadata: MediaMetadata?,
         var metadataLoaded: Boolean = false, var artwork: Any? = null)
     private val entries = linkedMapOf<MediaSession.Token, Entry>()
     private var registered = false
@@ -82,10 +83,13 @@ internal class AndroidNowPlaying(context: Context) : NowPlayingSessionStore, Now
             val token = controller.sessionToken
             ordered[token] = entries[token] ?: run {
                 val callback = object : MediaController.Callback() {
-                    override fun onPlaybackStateChanged(state: PlaybackState?) { guarded { publish() } }
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        guarded { entries[token]?.playback = state; publish() }
+                    }
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         guarded {
                             entries[token]?.let {
+                                it.metadata = metadata
                                 it.metadataLoaded = true
                                 it.artwork = runCatching { artwork(metadata) }.getOrNull()
                             }
@@ -99,10 +103,12 @@ internal class AndroidNowPlaying(context: Context) : NowPlayingSessionStore, Now
                         }
                     }
                 }
-                val entry = Entry(UUID.randomUUID().toString(), controller, callback)
+                val entry = Entry(UUID.randomUUID().toString(), controller, callback, null, null)
                 // Track before registration so partial failures also unregister new callbacks.
                 entries[token] = entry
                 controller.registerCallback(callback, handler)
+                entry.playback = controller.playbackState
+                entry.metadata = controller.metadata
                 entry
             }
         }
@@ -113,7 +119,7 @@ internal class AndroidNowPlaying(context: Context) : NowPlayingSessionStore, Now
 
     override fun sessions(): List<NowPlayingSession> = entries.values.map { entry ->
         val controller = entry.controller
-        val state = controller.playbackState
+        val state = entry.playback
         val status = when (state?.state) {
             PlaybackState.STATE_PLAYING -> NowPlayingStatus.Playing
             PlaybackState.STATE_PAUSED -> NowPlayingStatus.Paused
@@ -122,7 +128,7 @@ internal class AndroidNowPlaying(context: Context) : NowPlayingSessionStore, Now
         }
         val actions = state?.actions ?: 0L
         fun supports(action: Long) = actions and action != 0L
-        val metadata = controller.metadata
+        val metadata = entry.metadata
         val title = metadata?.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.toString()?.takeIf { it.isNotBlank() }
             ?: metadata?.getText(MediaMetadata.METADATA_KEY_TITLE)?.toString()?.takeIf { it.isNotBlank() }
             ?: app.getString(R.string.now_playing_title)
@@ -136,7 +142,7 @@ internal class AndroidNowPlaying(context: Context) : NowPlayingSessionStore, Now
         val entry = entries.values.firstOrNull { it.id == selected?.id }
         if (entry != null && !entry.metadataLoaded) {
             entry.metadataLoaded = true
-            entry.artwork = runCatching { artwork(entry.controller.metadata) }.getOrNull()
+            entry.artwork = runCatching { artwork(entry.metadata) }.getOrNull()
         }
         NowPlayingMedia.publish(this, selected?.let { NowPlayingItem(it, entry?.artwork) })
     }

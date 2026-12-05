@@ -46,6 +46,16 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
     val pageState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val page = history.lastOrNull() ?: "home"
+    fun openApp(app: LaunchApp) {
+        val origin = history.lastOrNull()
+        mediaJob?.cancel()
+        mediaJob = scope.launch {
+            val intent = repository.appIntent(app.id)
+            if (history.lastOrNull() == origin && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                if (intent != null) open(intent) else notice("Cannot open ${app.title}")
+            }
+        }
+    }
     LaunchedEffect(page) { pageChanged(page) }
     var orderPage by remember { mutableStateOf<OrderPage?>(null) }
     var destination by rememberSaveable { mutableStateOf("") }
@@ -167,7 +177,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     MatrixHome(snapshot, loading, clockProvider, repository, page == "home", if (glassCapabilities.wallpaper) wallpaper else null, network, request.focusReset,
         settings = { push("settings") }, apps = { push("apps") }, refresh = { refresh(true) },
         inputs = { push("inputs") }, wifi = { open(SystemSettings.intent(context, Settings.ACTION_WIFI_SETTINGS)) }, search = { push("search") },
-        appClick = { repository.appIntent(it.id)?.let(open) }, favoritesEdit = { push("favorites") },
+        appClick = ::openApp, favoritesEdit = { push("favorites") },
         mediaClick = ::activate, mediaHold = ::mediaOrder,
         appHold = { managedApp = it; push("app-options") })
     }
@@ -219,12 +229,12 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                             if (def != null) MatrixSettingsPage(def, settingsScope)
                         }
                         "apps", "favorites", "sources" -> MatrixAppGrid(page, snapshot, repository, refresh, ::back, ::favoritesOrder,
-                            { managedApp = it; push("app-options") }) { app -> repository.appIntent(app.id)?.let(open) }
+                            { managedApp = it; push("app-options") }, ::openApp)
                         "app-options" -> managedApp?.let { app -> SettingsPage(app.title, "Changes affect only Matrix. App removal always uses the system confirmation.", listOf(
                             SettingAction(if (app.id in snapshot.favorites) "Remove favorite" else "Add favorite") {
                                 repository.saveFavorites(if (app.id in snapshot.favorites) snapshot.favorites - app.id else snapshot.favorites + app.id); refresh(false); back()
                             },
-                            SettingAction("Open", role = MatrixControlRole.Action) { repository.appIntent(app.id)?.let(open) },
+                            SettingAction("Open", role = MatrixControlRole.Action) { openApp(app) },
                             SettingAction("Reorder favorites") { favoritesOrder(snapshot.favorites) },
                             SettingAction(if (AppManagement.canUninstall(context, app.id)) "Uninstall app" else "App info", role = if (AppManagement.canUninstall(context, app.id)) MatrixControlRole.Destructive else MatrixControlRole.Option) { AppManagement.intent(context, app.id)?.let(open) }
                         ), ::back) }

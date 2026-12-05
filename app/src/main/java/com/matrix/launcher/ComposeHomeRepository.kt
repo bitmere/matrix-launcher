@@ -20,9 +20,7 @@ internal class ComposeHomeRepository(private val context: Context) {
     val settingsState = MatrixSettingsState(prefs)
     private val simkl = SimklClient(context)
     private val artwork = HomeArtwork(context)
-    /** Two locks, one order (D-03): Home work under homeGate, SIMKL client calls
-     * under simklGate, then the client's own monitor — never the reverse. The
-     * single gate used to serialize a slow SIMKL call against Home load itself. */
+    /** Local reads and SIMKL requests have separate locks, never held together. */
     private val homeGate = Mutex()
     private val simklGate = Mutex()
     val accounts = MatrixAccountsRepository(simkl, simklGate)
@@ -50,25 +48,39 @@ internal class ComposeHomeRepository(private val context: Context) {
         if (result is coil.request.SuccessResult) ArtworkColor.ambientColors(result.drawable).let { ArtworkPalette(it[0], it[1]) }.also { colors.put(uri, it) } else null
     }
 
-    suspend fun load(force: Boolean = false): HomeSnapshot = withContext(Dispatchers.IO) { homeGate.withLock {
-        val apps = installedApps()
-        val safeMode = this@ComposeHomeRepository.safeMode
-        if (!prefs.contains(MatrixPrefs.FAVORITES)) saveFavorites(apps.take(4).map { it.id })
-        val favorites = runCatching { val array = JSONArray(prefs.getString(MatrixPrefs.FAVORITES, "[]"));
-            List(array.length()) { array.getString(it) } }.getOrDefault(emptyList()).filter { id -> apps.any { it.id == id } }
-        val result = TvFeed.read(context, prefs.getStringSet(MatrixPrefs.SOURCES, emptySet()).orEmpty())
-        // Safe mode skips SIMKL sections/pins and custom lists: only app channels + favorites.
-        if (!safeMode && simkl.connected() && prefs.getBoolean(MatrixPrefs.SIMKL_HOME_ENABLED, false)) {
-            // SIMKL feed sections under the SIMKL lock (home → SIMKL order):
-            // a slow SIMKL call stalls only this section, not Home load itself.
-            runCatching { simklGate.withLock {
-                if (force) simkl.refreshOnNextRead()
-                HomeFeedSource.append(result, prefs, simkl)
-            } }
-                .onFailure { result.status += " · SIMKL: sync unavailable; cached app rows remain usable" }
+    suspend fun load(force: Boolean, publishLocal: suspend (HomeSnapshot) -> Unit): HomeSnapshot = withContext(Dispatchers.IO) {
+        val (apps, favorites, result) = homeGate.withLock {
+            val apps = installedApps()
+            if (!prefs.contains(MatrixPrefs.FAVORITES)) saveFavorites(apps.take(4).map { it.id })
+            val installedIds = apps.mapTo(HashSet()) { it.id }
+            val favorites = runCatching {
+                val array = JSONArray(prefs.getString(MatrixPrefs.FAVORITES, "[]"))
+                List(array.length()) { array.getString(it) }
+            }.getOrDefault(emptyList()).filter { it in installedIds }
+            val result = TvFeed.read(context, prefs.getStringSet(MatrixPrefs.SOURCES, emptySet()).orEmpty())
+            Triple(apps, favorites, result)
         }
-        HomeSnapshot(apps, favorites, HomeRows.visible(result, prefs).map(::row), HomeRows.orderedRows(result, prefs).map(::row), result.status)
-    } }
+        fun snapshot() = HomeSnapshot(apps, favorites, HomeRows.visible(result, prefs).map(::row),
+            HomeRows.orderedRows(result, prefs).map(::row), result.status)
+        val local = snapshot()
+        if (!safeMode && simkl.connected() && prefs.getBoolean(MatrixPrefs.SIMKL_HOME_ENABLED, false)) {
+            publishLocal(local)
+            try {
+                simklGate.withLock {
+                    kotlinx.coroutines.runInterruptible {
+                        if (force) simkl.refreshOnNextRead()
+                        HomeFeedSource.append(result, prefs, simkl)
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                result.status += " · SIMKL: sync unavailable; app rows remain usable"
+            }
+            return@withContext snapshot()
+        }
+        local
+    }
     fun withNowPlaying(snapshot: HomeSnapshot, item: NowPlayingItem? = NowPlayingMedia.state.value): HomeSnapshot {
         val content = snapshot.rows.filterNot { it.id == MatrixPrefs.NOW_PLAYING_ROW }
         val shown = MatrixPrefs.NOW_PLAYING_ROW !in prefs.getStringSet(MatrixPrefs.HIDDEN_ROWS, emptySet()).orEmpty()
@@ -143,10 +155,12 @@ internal class ComposeHomeRepository(private val context: Context) {
         if (liveTv.isNotBlank()) appIntent(liveTv)?.let { targets.add(InputTarget("live-tv", "Live TV", it)) }
         targets
     }
-    fun appIntent(pkg: String): Intent? = (context.packageManager.getLeanbackLaunchIntentForPackage(pkg)
-        ?: context.packageManager.getLaunchIntentForPackage(pkg))?.apply {
+    suspend fun appIntent(pkg: String): Intent? = withContext(Dispatchers.IO) {
+        (context.packageManager.getLeanbackLaunchIntentForPackage(pkg)
+            ?: context.packageManager.getLaunchIntentForPackage(pkg))?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+    }
     val media = MatrixMediaRouter(context, prefs) { type, id, reference ->
         if (reference.isNotBlank()) simklGate.withLock { simkl.imdb(reference) }
         else if (id.startsWith("tmdb:")) search.imdbId(type, id.removePrefix("tmdb:"))

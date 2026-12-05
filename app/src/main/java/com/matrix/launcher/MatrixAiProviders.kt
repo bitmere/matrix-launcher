@@ -57,7 +57,7 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
                 })
             }
             onProgress?.invoke("Consulting Gemini ($model) with in-app MCP tools…")
-            val (gCode, gResponse) = postJson(endpoint, geminiAuth, geminiBody)
+            val (gCode, gResponse) = postProviderJson(endpoint, geminiAuth, geminiBody)
             if (gCode in 200..299) {
                 val gJson = runCatching { JSONObject(gResponse) }.getOrNull()
                 val candidate = gJson?.optJSONArray("candidates")?.optJSONObject(0)
@@ -102,7 +102,7 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
                             put("maxOutputTokens", maxTokens)
                         })
                     }
-                    val (g2Code, g2Response) = postJson(endpoint, geminiAuth, turn2Body)
+                    val (g2Code, g2Response) = postProviderJson(endpoint, geminiAuth, turn2Body)
                     if (g2Code in 200..299) {
                         val g2Json = runCatching { JSONObject(g2Response) }.getOrNull()
                         val parts2 = g2Json?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
@@ -134,7 +134,7 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
             })
         }
         onProgress?.invoke("Generating recommendations with Gemini ($model)…")
-        val (dirCode, dirResponse) = postJson(endpoint, geminiAuth, directBody)
+        val (dirCode, dirResponse) = postProviderJson(endpoint, geminiAuth, directBody)
         if (dirCode in 200..299) {
             val gJson = runCatching { JSONObject(dirResponse) }.getOrNull()
             val candidate = gJson?.optJSONArray("candidates")?.optJSONObject(0)
@@ -168,7 +168,7 @@ internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContex
             put("stream", false)
         }
         onProgress?.invoke("Searching live web with Perplexity ($model)…")
-        val (pCode, pResponse) = postJson(endpoint, "Bearer $key", perpBody)
+        val (pCode, pResponse) = postProviderJson(endpoint, "Bearer $key", perpBody)
         if (pCode in 200..299) {
             val json = runCatching { JSONObject(pResponse) }.getOrNull()
             val text = json?.optString("output")?.takeIf { it.isNotBlank() }
@@ -224,7 +224,7 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
             while (currentIteration < maxToolTurns) {
                 currentIteration++
                 onProgress?.invoke("Consulting $model (MCP turn $currentIteration)…")
-                val (tCode, tResponse) = postJson(endpoint, authHeader, currentBody)
+                val (tCode, tResponse) = postProviderJson(endpoint, authHeader, currentBody)
                 if (tCode !in 200..299) {
                     if (isTerminalHttpError(tCode)) {
                         throw IllegalStateException("${provider.label} error ($tCode): ${extractApiError(tResponse)}")
@@ -352,7 +352,7 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
         }
 
         onProgress?.invoke("Generating recommendations with $model…")
-        val (finalCode, finalResponse) = postJson(endpoint, authHeader, directBody)
+        val (finalCode, finalResponse) = postProviderJson(endpoint, authHeader, directBody)
         if (finalCode in 200..299) {
             val json = runCatching { JSONObject(finalResponse) }.getOrNull()
             val content = json?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: finalResponse

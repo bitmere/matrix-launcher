@@ -99,6 +99,7 @@ internal object CommonsWallpapers {
                     }
                     finally { temp.delete(); creditPart.delete() }
                 }
+                if (!active()) break
                 val next = response.optJSONObject("continue")?.optInt("gsroffset", 0) ?: 0
                 val previous = offset
                 offset = if (next > 400) 0 else next

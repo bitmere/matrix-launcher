@@ -54,6 +54,7 @@ internal object ApkDownload {
         release: LatestRelease,
         connect: (String) -> HttpURLConnection = { PersonalImages.connect(it, null) },
         maxBytes: Long = MAX_APK_BYTES,
+        protectedPath: String? = null,
         onProgress: (downloaded: Long, total: Long?) -> Unit
     ): File = gate.withLock {
         val operation = coroutineContext
@@ -64,6 +65,28 @@ internal object ApkDownload {
         val expectedHash = checksum(release, connect, active)
 
         val dir = updatesDir(filesDir)
+        val staleBefore = System.currentTimeMillis() - 24 * 60 * 60_000L
+        dir.listFiles { file ->
+            file.name.startsWith("Matrix-") && file.extension == "apk" &&
+                file.absolutePath != protectedPath && file.lastModified() in 1 until staleBefore
+        }?.forEach { it.delete() }
+        val cached = File(dir, "Matrix-${release.versionCode}-$expectedHash.apk")
+        if (cached.absolutePath != protectedPath && cached.isFile && cached.length() == expectedSize) {
+            val hash = MessageDigest.getInstance("SHA-256")
+            cached.inputStream().use { stream ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    active()
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    hash.update(buffer, 0, count)
+                }
+            }
+            if (hex(hash.digest()) == expectedHash) {
+                cached.setLastModified(System.currentTimeMillis())
+                return@withLock cached
+            }
+        }
         val target = File.createTempFile("Matrix-${release.versionCode}-", ".apk", dir)
         var verified = false
         try {
@@ -91,8 +114,12 @@ internal object ApkDownload {
                     throw UpdateVerificationException("The downloaded file didn't match the published hash.")
                 }
             }
-            verified = true
-            target
+            if (cached.absolutePath != protectedPath && target.renameTo(cached)) {
+                cached
+            } else {
+                verified = true
+                target
+            }
         } finally {
             if (!verified) target.delete()
         }
