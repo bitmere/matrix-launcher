@@ -13,9 +13,8 @@ import java.util.UUID
 internal class MatrixBackupFiles(private val external: File?, private val internal: File) {
     companion object { const val MAX_FILES = 32 }
 
-    data class Listing(val files: List<File>, val storageUnavailable: Boolean)
-
-    private data class Entry(val file: File, val modified: FileTime)
+    data class Cursor(val file: File, val modified: FileTime)
+    data class Listing(val files: List<File>, val storageUnavailable: Boolean, val next: Cursor? = null)
 
     private fun roots(): List<File> =
         listOfNotNull(external?.let { File(it, "backups") }, File(internal, "backups")).distinct()
@@ -40,8 +39,8 @@ internal class MatrixBackupFiles(private val external: File?, private val intern
     }
 
     /** Bound retained entries while iterating; never allocate the entire directory listing. */
-    fun list(): Listing {
-        val order = compareByDescending<Entry> { it.modified }.thenBy { it.file.absolutePath }
+    fun list(after: Cursor? = null, checkActive: () -> Unit = {}): Listing {
+        val order = compareByDescending<Cursor> { it.modified }.thenBy { it.file.absolutePath }
         val files = java.util.TreeSet(order)
         var storageUnavailable = false
         for (root in roots()) {
@@ -51,12 +50,15 @@ internal class MatrixBackupFiles(private val external: File?, private val intern
                 if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw IOException("Backup directory is unavailable")
                 Files.newDirectoryStream(path, "*.json").use { entries ->
                     for (entry in entries) {
+                        checkActive()
                         val attrs = try {
                             Files.readAttributes(entry, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
                         } catch (_: NoSuchFileException) { continue }
                         if (!attrs.isRegularFile) continue
-                        files.add(Entry(entry.toFile().absoluteFile, attrs.lastModifiedTime()))
-                        if (files.size > MAX_FILES) files.pollLast()
+                        val candidate = Cursor(entry.toFile().absoluteFile, attrs.lastModifiedTime())
+                        if (after != null && order.compare(candidate, after) <= 0) continue
+                        files.add(candidate)
+                        if (files.size > MAX_FILES + 1) files.pollLast()
                     }
                 }
             } catch (_: IOException) {
@@ -67,7 +69,9 @@ internal class MatrixBackupFiles(private val external: File?, private val intern
                 storageUnavailable = true
             }
         }
-        return Listing(files.map { it.file }, storageUnavailable)
+        val hasMore = files.size > MAX_FILES
+        if (hasMore) files.pollLast()
+        return Listing(files.map { it.file }, storageUnavailable, if (hasMore) files.last() else null)
     }
 
     fun read(file: File): MatrixBackupData {

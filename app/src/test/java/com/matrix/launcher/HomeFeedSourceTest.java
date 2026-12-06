@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.json.JSONArray;
@@ -21,39 +22,46 @@ public final class HomeFeedSourceTest {
 
     @Test public void outOfOrderArrivalsAndAFailingSectionKeepAssemblyOrder() throws Exception {
         Map<String, Object> values = new HashMap<>();
-        values.put("simkl_sections", new HashSet<>(Arrays.asList("shows:watching", "movies:plantowatch", "anime:watching")));
+        values.put("simkl_sections", new HashSet<>(Arrays.asList("shows:watching", "movies:plantowatch", "shows:plantowatch", "anime:watching")));
         values.put("simkl_pins", new HashSet<>(Collections.singletonList("42")));
         TvFeed.Result result = new TvFeed.Result();
         result.rows.add(new TvFeed.Row("Nuvio · Continue watching"));
 
-        HomeFeedSource.append(result, new MapPreferences(values), new SlowFirstFetcher());
+        SlowFirstFetcher fetcher = new SlowFirstFetcher();
+        HomeFeedSource.append(result, new MapPreferences(values), fetcher);
+        assertEquals(Collections.singletonList(Arrays.asList("watching", "plantowatch")), fetcher.showRequests);
 
         // Sections in LIBRARY order, then pins, inserted after the Nuvio
         // rows — even though shows:watching finished last (300 ms sleep)
         // and anime:watching failed outright.
-        assertEquals(4, result.rows.size());
+        assertEquals(5, result.rows.size());
         assertEquals("Nuvio · Continue watching", result.rows.get(0).title);
         assertEquals("SIMKL · Watching TV", result.rows.get(1).title);
         assertEquals("SIMKL · Plan to watch movies", result.rows.get(2).title);
-        assertEquals("SIMKL · My pin", result.rows.get(3).title);
+        assertEquals("SIMKL · Plan to watch TV", result.rows.get(3).title);
+        assertEquals("SIMKL · My pin", result.rows.get(4).title);
         // The pin actually assembled its content (1 item + "See all").
-        assertEquals(2, result.rows.get(3).items.size());
-        assertEquals("Valid", result.rows.get(3).items.get(0).title);
+        assertEquals(2, result.rows.get(4).items.size());
+        assertEquals("Valid", result.rows.get(4).items.get(0).title);
         // The failure is isolated to the status message, exactly as before.
         assertTrue(result.status.contains("Some lists could not be refreshed"));
     }
 
     /** Slowest section first, one failing section, one pin. */
     private static final class SlowFirstFetcher implements HomeFeedSource.FeedFetcher {
-        @Override public TvFeed.Row library(String type, String status) throws Exception {
-            if ("shows".equals(type) && "watching".equals(status)) {
+        final List<List<String>> showRequests = Collections.synchronizedList(new java.util.ArrayList<>());
+
+        @Override public Map<String, TvFeed.Row> libraryPreviews(String type, List<String> statuses) throws Exception {
+            if ("shows".equals(type)) {
+                showRequests.add(statuses);
                 Thread.sleep(300);
-                return new TvFeed.Row("shows-watching");
             }
-            if ("anime".equals(type) && "watching".equals(status)) {
+            if ("anime".equals(type)) {
                 throw new IOException("simkl down");
             }
-            return new TvFeed.Row(type + "-" + status);
+            Map<String, TvFeed.Row> rows = new HashMap<>();
+            for (String status : statuses) rows.put(status, new TvFeed.Row(type + "-" + status));
+            return rows;
         }
 
         @Override public JSONObject list(String id, int page) throws Exception {

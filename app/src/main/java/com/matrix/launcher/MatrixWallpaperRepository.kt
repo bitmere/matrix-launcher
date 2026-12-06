@@ -21,11 +21,15 @@ internal class MatrixWallpaperRepository(context: Context, private val prefs: Sh
         private val refreshGate = Mutex()
     }
     suspend fun current(next: Boolean = false) = withContext(Dispatchers.IO) { gate.withLock { store.current(next)?.absolutePath } }
-    /** Fast stat identity for immediate startup display before full-file hash verification. */
-    suspend fun fastIdentity(path: String?): String? = withContext(Dispatchers.IO) {
-        if (path == null) return@withContext null
-        val file = java.io.File(path)
-        if (!file.isFile) null else "${file.length()}:${file.lastModified()}"
+    data class Selection(val path: String, val stamp: String?)
+
+    /** Resolve the selection and its fast identity before returning to the UI. */
+    suspend fun currentSelection(): Selection? = withContext(Dispatchers.IO) {
+        gate.withLock {
+            store.current(false)?.let { file ->
+                Selection(file.absolutePath, if (file.isFile) "${file.length()}:${file.lastModified()}" else null)
+            }
+        }
     }
 
     /** Polling is cheap in retained memory; byte identity detects same-path rewrites, even with equal mtime/length. */

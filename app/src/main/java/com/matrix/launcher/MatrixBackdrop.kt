@@ -156,6 +156,7 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
     val base = if (panel) MaterialTheme.colorScheme.surface.toArgb() else MaterialTheme.colorScheme.background.toArgb()
     val fallback = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val source = LocalMatrixGlassSource.current
+    val wallpaperTiming = LocalMatrixUiInspection.current?.wallpaperTiming
     val state = remember(base) { MatrixBackdropState(base) }
     // Menu/grid edge fades sample panel pixels, never activity coordinates across a Dialog window.
     state.glassSource = source
@@ -201,7 +202,13 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
         }
     }
     val backdropDraw = Modifier.drawBehind { drawIntoCanvas { state.draw(it.nativeCanvas) } }
-    Box(modifier.fillMaxSize().onSizeChanged { state.size = it; if (!panel) source?.size = it }.onGloballyPositioned {
+    Box(modifier.fillMaxSize().onSizeChanged {
+            state.size = it
+            if (!panel && source != null) {
+                source.size = it
+                if (it.width > 0 && it.height > 0) wallpaperTiming?.boundsReady()
+            }
+        }.onGloballyPositioned {
             state.coordinates = it
             if (panel) {
                 state.panelOffset = it.positionInWindow()

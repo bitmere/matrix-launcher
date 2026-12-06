@@ -12,7 +12,10 @@
     <string name="backup_local_list_failed">Some backup storage is unavailable. Any backups found are listed below.</string>
     <string name="backup_local_empty">No local backups found. Choose Save on this TV to create one.</string>
     <string name="backup_local_restore_detail">Find backups saved by Matrix.</string>
-    <string name="backup_local_list">Choose a backup below. The 32 most recent are shown.</string>
+    <string name="backup_local_list">Choose a backup below.</string>
+    <string name="backup_local_newer">Newer backups</string>
+    <string name="backup_local_older">Older backups</string>
+    <string name="backup_local_page_empty">No backups on this page.</string>
     <string name="backup_local_restoring">Restoring backup…</string>
     <string name="backup_download_copy">Copy latest backup to Downloads</string>
     <string name="backup_download_detail">Keeps a copy after uninstall.</string>

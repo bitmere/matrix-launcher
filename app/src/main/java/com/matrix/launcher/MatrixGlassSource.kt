@@ -190,6 +190,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
     val density = LocalDensity.current.density
     val capabilities = LocalMatrixCapabilities.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val wallpaperTiming = LocalMatrixUiInspection.current?.wallpaperTiming
     val source = remember(lifecycle) { MatrixGlassSource() }
     val fading by rememberUpdatedState(fadeFrost && capabilities.transitions)
     LaunchedEffect(source, fadeFrost, capabilities.transitions) {
@@ -226,6 +227,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
     var lastPressureRecoveryMs by remember(source) { mutableLongStateOf(0L) }
     LaunchedEffect(source, work) {
         if (!work.pressured) return@LaunchedEffect
+        wallpaperTiming?.pressured()
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastPressureRecoveryMs > 15_000L) pressureRecoveries = 0
         val am = context.getSystemService(ActivityManager::class.java)
@@ -241,6 +243,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             if (am == null || !info.lowMemory) {
                 lastPressureRecoveryMs = android.os.SystemClock.uptimeMillis()
                 pressureRecoveries++
+                wallpaperTiming?.recovered()
                 source.changeWork(source.work.recoverFromPressure())
                 return@LaunchedEffect
             }
@@ -259,9 +262,13 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             density, GlassCrop(), 18f, base, GlassDim())
         if (key == source.key && source.homeFrost != null) return@LaunchedEffect
         source.loadWallpaper(work, load = {
+            wallpaperTiming?.decodeStarted()
             val bitmap = withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
             withContext(Dispatchers.Main) {
-                if (source.work.accepts(work)) source.publishDecoded(bitmap)
+                if (source.work.accepts(work)) {
+                    source.publishDecoded(bitmap)
+                    wallpaperTiming?.decodeFinished()
+                }
             }
             withContext(Dispatchers.Default) {
                 val colors = ArtworkColor.ambientColors(bitmap.toDrawable(context.resources))
@@ -275,6 +282,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             coroutineContext.ensureActive()
             if (!source.work.accepts(work)) return@loadWallpaper
             source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading)
+            wallpaperTiming?.frostReady()
             if (source.blurred?.previous != null) {
                 source.fraction.animateTo(1f, tween(320))
                 source.dropPreviousFrost()

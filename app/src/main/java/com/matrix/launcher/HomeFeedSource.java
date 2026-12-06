@@ -7,7 +7,7 @@ import org.json.*;
 final class HomeFeedSource {
     /** Fetch seam for tests: production uses the real SimklClient. */
     interface FeedFetcher {
-        TvFeed.Row library(String type, String status) throws Exception;
+        Map<String,TvFeed.Row> libraryPreviews(String type, List<String> statuses) throws Exception;
         JSONObject list(String id, int page) throws Exception;
     }
 
@@ -24,31 +24,38 @@ final class HomeFeedSource {
 
     static void append(TvFeed.Result result,android.content.SharedPreferences prefs,SimklClient simkl)throws Exception{
         append(result, prefs, new FeedFetcher() {
-            @Override public TvFeed.Row library(String type, String status) throws Exception { return simkl.library(type, status); }
+            @Override public Map<String,TvFeed.Row> libraryPreviews(String type, List<String> statuses) throws Exception {
+                return simkl.libraryPreviews(type, statuses);
+            }
             @Override public JSONObject list(String id, int page) throws Exception { return simkl.list(id, page); }
         });
     }
 
-    /** Fetches sections (LIBRARY order) and pins (sorted) concurrently and
-     * assembles them in the same order as the sequential version: sections
-     * first, then pins, inserted after the Nuvio rows. Each fetch runs on
-     * the pool; assembly runs here, on the calling thread, in submission
-     * order — so out-of-order arrivals cannot reorder rows. A failing
-     * section or pin is isolated to the status message, exactly as before.
-     * Interrupted while waiting: the interrupt flag is restored and the
-     * interruption propagates (append declares throws Exception), so a
-     * cancelled Home load is not mistaken for a failed section. */
+    /** One fetch per library type, plus one per pin, on the shared pool.
+     * Assemble results in section order followed by sorted pins, regardless of
+     * which requests complete first. One failure leaves other results usable. */
     static void append(TvFeed.Result result,android.content.SharedPreferences prefs,FeedFetcher fetcher)throws Exception{
-        List<Callable<TvFeed.Row>> jobs=new ArrayList<>();
+        Map<String,List<String>> statusesByType=new LinkedHashMap<>();
+        Map<String,String> sectionTitles=new LinkedHashMap<>();
         Set<String> enabled=new HashSet<>(prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS,new HashSet<>(Arrays.asList("shows:watching","movies:plantowatch","shows:plantowatch","anime:watching"))));
         for(String[] section:HomeSections.LIBRARY){
             if(!enabled.contains(section[0]))continue;
             String[] parts=section[0].split(":");
-            String title=section[1];
-            String key=section[0];
+            statusesByType.computeIfAbsent(parts[0], ignored -> new ArrayList<>()).add(parts[1]);
+            sectionTitles.put(section[0],section[1]);
+        }
+        List<Callable<Map<String,TvFeed.Row>>> jobs=new ArrayList<>();
+        for(Map.Entry<String,List<String>> entry:statusesByType.entrySet()){
+            String type=entry.getKey();
+            List<String> statuses=entry.getValue();
             jobs.add(() -> {
-                TvFeed.Row full=fetcher.library(parts[0],parts[1]);
-                return HomeSections.preview("SIMKL · "+title,full,"simkl-library:"+key);
+                Map<String,TvFeed.Row> rows=new HashMap<>();
+                for(Map.Entry<String,TvFeed.Row> preview:fetcher.libraryPreviews(type,statuses).entrySet()){
+                    String key=type+":"+preview.getKey();
+                    String title=sectionTitles.get(key);
+                    if(title!=null)rows.put(key,HomeSections.preview("SIMKL · "+title,preview.getValue(),"simkl-library:"+key));
+                }
+                return rows;
             });
         }
         Set<String> pins=new TreeSet<>(prefs.getStringSet(MatrixPrefs.SIMKL_PINS,Collections.emptySet()));
@@ -57,23 +64,29 @@ final class HomeFeedSource {
                 JSONObject opened=fetcher.list(id,1);
                 TvFeed.Row full=new TvFeed.Row("SIMKL · "+opened.optString("name","Custom list"));JSONArray items=opened.optJSONArray("items");
                 full.items.addAll(SimklClient.mediaItems(items,opened.optString("media_type"),HomeSections.PREVIEW_ITEMS));
-                return HomeSections.preview(full.title,full,"simkl-list:"+id);
+                String key="simkl-list:"+id;
+                return Collections.singletonMap(key,HomeSections.preview(full.title,full,key));
             });
         }
-        List<Future<TvFeed.Row>> futures=new ArrayList<>();
-        for(Callable<TvFeed.Row> job:jobs)futures.add(FEED_POOL.submit(job));
-        List<TvFeed.Row> added=new ArrayList<>();
-        for(Future<TvFeed.Row> future:futures){
+        List<Future<Map<String,TvFeed.Row>>> futures=new ArrayList<>();
+        for(Callable<Map<String,TvFeed.Row>> job:jobs)futures.add(FEED_POOL.submit(job));
+        Map<String,TvFeed.Row> completed=new HashMap<>();
+        for(Future<Map<String,TvFeed.Row>> future:futures){
             try {
-                TvFeed.Row row=future.get();
-                if(row!=null)added.add(row);
+                completed.putAll(future.get());
             } catch(ExecutionException | CancellationException failed) {
                 simklStatus(result,"Some lists could not be refreshed");
             } catch(InterruptedException interrupted) {
-                for (Future<TvFeed.Row> pending : futures) pending.cancel(true);
+                for (Future<?> pending : futures) pending.cancel(true);
                 Thread.currentThread().interrupt();
                 throw interrupted;
             }
+        }
+        List<TvFeed.Row> added=new ArrayList<>();
+        for(String key:sectionTitles.keySet())if(completed.containsKey(key))added.add(completed.get(key));
+        for(String id:pins){
+            TvFeed.Row row=completed.get("simkl-list:"+id);
+            if(row!=null)added.add(row);
         }
         int at=0;while(at<result.rows.size() && result.rows.get(at).title.startsWith("Nuvio"))at++;
         result.rows.addAll(at,added);
