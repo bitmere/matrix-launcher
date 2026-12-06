@@ -70,6 +70,7 @@ internal suspend fun decodeMatrixWallpaper(key: GlassSourceKey): Bitmap = FileIn
             rotate(rotation.toFloat())
             drawBitmap(decoded, null, RectF(-halfWidth, -halfHeight, halfWidth, halfHeight), Paint(Paint.FILTER_BITMAP_FLAG))
         }
+        if (android.graphics.Color.alpha(key.theme) == 255) bitmap.setHasAlpha(false)
         bitmap
     } finally {
         decoded.recycle()

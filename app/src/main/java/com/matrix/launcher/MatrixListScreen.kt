@@ -39,13 +39,17 @@ internal fun MatrixList(
     val ids = remember(cards) { cards.map { it.id } }
     val resultsVisible = matrixResultsVisible(cards.size, data == null, error)
     val errorHasRetry = error.isNotBlank() && retry != null
+    val previousPage = previous?.takeIf { page > 1 }
+    val nextPage = next.takeIf { data?.second == true }
+    val canPage = previousPage != null || nextPage != null
+    val emptyPageHasControls = data != null && cards.isEmpty() && error.isBlank() && canPage
     val restoreIndex = remember(page, resetToken, ids) { matrixRestoreIndex(ids, focusedCard) }
     val restoreId = ids.getOrNull(restoreIndex)
     val listId = if (destination.startsWith("simkl-list:")) destination.removePrefix("simkl-list:") else null
     val pinned = listId != null && listId in repository.prefs.getStringSet(MatrixPrefs.SIMKL_PINS, emptySet()).orEmpty()
     Column {
         MatrixPageHeader((data?.first?.title ?: "SIMKL list") + " · Page $page", back,
-            if (!resultsVisible && !errorHasRetry) initial else null, if (page > 1) "Page one" else "Back") {
+            if (!resultsVisible && !errorHasRetry && !emptyPageHasControls) initial else null, if (page > 1) "Page one" else "Back") {
             if (listId != null && togglePin != null) {
                 MatrixButton(onClick = { togglePin(listId) }, role = if (pinned) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
                     Text(if (pinned) "On Home ✓" else "Add to Home")
@@ -63,7 +67,10 @@ internal fun MatrixList(
                 }
             }
             data == null -> MatrixLoadState("Loading your list…", true)
-            data.first.cards.isEmpty() -> MatrixLoadState("No titles in this list yet. Use Back to choose another list.")
+            cards.isEmpty() -> {
+                MatrixLoadState(if (canPage) "No playable titles on this page." else "No titles in this list yet. Use Back to choose another list.")
+                if (canPage) MatrixListPageControls(previousPage, nextPage, initial)
+            }
             else -> {
                 val pageSummary = buildString {
                     append("Page $page · ${cards.size} ${if (cards.size == 1) "title" else "titles"}")
@@ -77,29 +84,32 @@ internal fun MatrixList(
                 )
                 MatrixMediaGrid(data.first.cards, windowWidth, columns, grid, restoreId, initial,
                     { index, card -> focusedCard = card.id; atFirst(index == 0) }, open, Modifier.weight(1f)) {
-                    if ((page > 1 && previous != null) || data.second) {
+                    if (canPage) {
                         item(key = "page-controls", contentType = "action", span = { GridItemSpan(maxLineSpan) }) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (page > 1 && previous != null) {
-                                    MatrixButton(onClick = previous, role = MatrixControlRole.Secondary) { Text("Previous page") }
-                                }
-                                if (data.second) {
-                                    MatrixButton(onClick = next, role = MatrixControlRole.Secondary) { Text("Next page") }
-                                }
-                            }
+                            MatrixListPageControls(previousPage, nextPage)
                         }
                     }
                 }
             }
         }
     }
-    LaunchedEffect(page, resetToken, ids, resultsVisible, error) {
+    LaunchedEffect(page, resetToken, ids, resultsVisible, emptyPageHasControls, error) {
         if (resultsVisible) grid.scrollToItem(restoreIndex)
         withFrameNanos { }
         initial.requestFocus()
+    }
+}
+
+@Composable
+private fun MatrixListPageControls(previous: (() -> Unit)?, next: (() -> Unit)?, initial: FocusRequester? = null) {
+    val first = if (initial != null) Modifier.focusRequester(initial) else Modifier
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (previous != null) MatrixButton(onClick = previous, modifier = first, role = MatrixControlRole.Secondary) { Text("Previous page") }
+        if (next != null) MatrixButton(onClick = next, modifier = if (previous == null) first else Modifier,
+            role = MatrixControlRole.Secondary) { Text("Next page") }
     }
 }

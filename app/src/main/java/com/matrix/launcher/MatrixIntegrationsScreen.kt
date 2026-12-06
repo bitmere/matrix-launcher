@@ -102,16 +102,20 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
         "ai-model" -> {
             val currentProvider = search.ai.provider
             val current = search.ai.activeModel
-            val liveModelsState = produceState<List<AiModelChoice>?>(initialValue = null, key1 = currentProvider, key2 = revision) {
-                value = search.ai.fetchModels().getOrNull()
+            val liveModelsState = produceState<Result<List<AiModelChoice>>?>(initialValue = null, key1 = currentProvider, key2 = revision) {
+                value = null
+                value = search.ai.fetchModels()
             }
-            val liveModels = liveModelsState.value
+            val liveResult = liveModelsState.value
+            val liveModels = liveResult?.getOrNull()
             val models = if (!liveModels.isNullOrEmpty()) liveModels else currentProvider.recommendedModels
             val isLive = !liveModels.isNullOrEmpty()
             val subtitle = if (isLive) {
                 "${models.size} live models available from ${currentProvider.label} API."
-            } else if (liveModelsState.value == null) {
+            } else if (liveResult == null) {
                 "Loading live models from ${currentProvider.label} API…"
+            } else if (liveResult.isFailure) {
+                "Couldn't load live models. Choose a recommended model or retry."
             } else {
                 "Showing recommended models for ${currentProvider.label}."
             }
@@ -120,7 +124,8 @@ internal fun MatrixIntegrationsScreen(page: String, repository: ComposeHomeRepos
                 SettingAction(model.label, model.description + " · " + model.id, selected = current == model.id, id = model.id) {
                     search.ai.selectedModel = model.id; search.clearCache(); revision++; back()
                 }
-            } + listOf(
+            } + listOfNotNull(
+                if (liveResult?.isFailure == true) SettingAction(stringResource(R.string.integrations_retry_title), id = "retry-live-models") { revision++ } else null,
                 SettingAction(stringResource(R.string.integrations_ai_model_custom_title), "Enter any model ID supported by ${currentProvider.label} (Current: $current)") {
                     push("ai-model-custom")
                 }

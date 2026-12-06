@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.30 — stable
+
+- Skip drawing hidden backdrop layers when an opaque wallpaper fills Home.
+- Keep SIMKL pagination reachable when a page contains no playable titles.
+- Show recommended AI models and a retry action when the live model list fails.
+
 ## 2.7.29 — stable
 
 - Browse older and newer local backups from TV settings, including backups beyond the 32 most recent.

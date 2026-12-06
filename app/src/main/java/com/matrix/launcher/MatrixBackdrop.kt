@@ -95,16 +95,26 @@ internal class MatrixBackdropState(val base: Int) {
     private val windowInPanel = RectF()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
+    private val defaultDim = GlassDim()
     fun draw(canvas: Canvas) {
         if (panelLocal) { drawPanel(canvas); return }
+        val source = glassSource
+        val bitmap = source?.decoded
+        val dim = source?.key?.dim ?: defaultDim
+        if (bitmap != null && !bitmap.hasAlpha() && size.width > 0 && size.height > 0) {
+            drawWallpaper(canvas, bitmap, dim)
+            return
+        }
         val value = frame.takeIf { artworkEnabled }
-        if (value == null) { canvas.drawColor(base); drawWallpaper(canvas); return }
-        rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
-        paint.alpha = 255
-        value.previous?.let { canvas.drawBitmap(it, null, rect, paint) }
-        paint.alpha = if (value.previous == null) 255 else (255 * fraction.value).toInt().coerceIn(0, 255)
-        canvas.drawBitmap(value.current, null, rect, paint)
-        drawWallpaper(canvas)
+        if (value == null) canvas.drawColor(base)
+        else {
+            rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
+            paint.alpha = 255
+            value.previous?.let { canvas.drawBitmap(it, null, rect, paint) }
+            paint.alpha = if (value.previous == null) 255 else (255 * fraction.value).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(value.current, null, rect, paint)
+        }
+        if (bitmap != null) drawWallpaper(canvas, bitmap, dim)
     }
     private fun drawPanel(canvas: Canvas) {
         val material = panelMaterial ?: return
@@ -126,13 +136,10 @@ internal class MatrixBackdropState(val base: Int) {
         }
         canvas.drawRect(rect, panelPaint)
     }
-    private fun drawWallpaper(canvas: Canvas) {
-        val source = glassSource ?: return
-        val bitmap = source.decoded ?: return
+    private fun drawWallpaper(canvas: Canvas, bitmap: Bitmap, dim: GlassDim) {
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
         paint.alpha = 255
         canvas.drawBitmap(bitmap, null, rect, paint)
-        val dim = source.key?.dim ?: GlassDim()
         // Cached by source/configuration, not generated per frame.
         if (dimHeight != size.height || dimValue != dim) {
             dimHeight = size.height; dimValue = dim
