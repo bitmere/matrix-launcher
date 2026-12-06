@@ -20,7 +20,8 @@ public final class SimklRequestPolicy {
         if(status==429){
             boolean daily=error.equals("user_limit_exceeded") || error.equals("app_limit_exceeded");
             long seconds=number(retry);
-            blockedUntil=daily?(seconds>0?now+Math.min(seconds,172800L)*1000:nextReset(now)):now+1500;
+            blockedUntil=seconds>0 ? now+Math.min(seconds,172800L)*1000
+                    : daily ? nextReset(now) : now+1500;
             reason=daily?error:"rate_limit";
         }else if(status>=200 && status<300 && count==0 && maximum>0){
             blockedUntil=nextReset(now);reason="user_limit_exceeded";

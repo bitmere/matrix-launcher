@@ -501,15 +501,20 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                         modifier = if (index == 0) Modifier.focusRequester(firstApp) else Modifier,
                                         showTitle = true,
                                         onClick = {
-                                            val appIntent = repository.appIntent(app.id)
-                                            if (appIntent != null) {
-                                                try {
-                                                    context.startActivity(appIntent)
-                                                } catch (_: Exception) {
+                                            scope.launch {
+                                                val appIntent = repository.appIntent(app.id)
+                                                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                                                    return@launch
+                                                }
+                                                if (appIntent != null) {
+                                                    try {
+                                                        context.startActivity(appIntent)
+                                                    } catch (_: Exception) {
+                                                        error = "Cannot open ${app.title}"
+                                                    }
+                                                } else {
                                                     error = "Cannot open ${app.title}"
                                                 }
-                                            } else {
-                                                error = "Cannot open ${app.title}"
                                             }
                                         }
                                     )

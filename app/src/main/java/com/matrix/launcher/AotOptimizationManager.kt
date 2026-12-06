@@ -9,9 +9,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 object AotOptimizationManager {
+    private val compilation = Mutex()
+    private val pending = mutableSetOf<String>()
     val TRACKED_PACKAGES = mapOf(
         "com.stremio.one" to "Stremio",
         "com.nuvio.tv" to "Nuvio"
@@ -37,7 +41,15 @@ object AotOptimizationManager {
     }
 
     suspend fun compilePackage(context: Context, packageName: String): Result<String> {
-        return runShell(context, "cmd package compile -m speed -f $packageName")
+        require(packageName in TRACKED_PACKAGES)
+        if (!synchronized(pending) { pending.add(packageName) }) {
+            return Result.failure(IllegalStateException("This app is already queued for optimization."))
+        }
+        return try {
+            compilation.withLock { runShell(context, "cmd package compile -m speed -f $packageName") }
+        } finally {
+            synchronized(pending) { pending.remove(packageName) }
+        }
     }
 
     suspend fun checkStatus(context: Context, packageName: String): String = withContext(Dispatchers.IO) {

@@ -4,6 +4,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+
+internal suspend fun MatrixAiClient.postProviderJson(endpoint: String, authHeader: String, body: JSONObject): Pair<Int, String> =
+    runInterruptible(Dispatchers.IO) { postJson(endpoint, authHeader, body) }
 
 
 /** HTTP transport for the AI client (P0/P1 split). [MatrixAiClient.postJson] was a private

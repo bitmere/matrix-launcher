@@ -23,13 +23,14 @@ import androidx.compose.ui.platform.isCrossWindowBlurEnabled
 class QuickSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val safeMode = MatrixSafeMode.isOn(getSharedPreferences(MatrixPrefs.FILE, MODE_PRIVATE))
         setContent { MatrixTvTheme {
             BackHandler { finish() }
             val lowRam = remember { getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
             val crossWindowSupported = LocalWindowInfo.current.isCrossWindowBlurEnabled
             val capabilities = remember(lowRam, crossWindowSupported) {
                 MatrixCapabilities.decide(
-                    safeMode = false,
+                    safeMode = safeMode,
                     lowRam = lowRam,
                     sdkInt = Build.VERSION.SDK_INT,
                     measuredGpu = crossWindowSupported,

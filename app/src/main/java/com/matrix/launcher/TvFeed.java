@@ -61,10 +61,11 @@ final class TvFeed {
             try (Cursor c = query(context, "watch_next_program")) {
                 int scanned = 0;
                 while (c != null && c.moveToNext() && scanned++ < 1000) {
+                    String pkg = string(c, "package_name");
+                    // Nuvio publishes its canonical queue as a preview channel.
+                    if (!sources.contains(pkg) || pkg.equals("com.nuvio.tv")) continue;
                     Item item = item(c);
-                    if (!sources.contains(item.pkg) || !valid(item)) continue;
-                    // Nuvio beta.9 publishes its canonical queue as a preview channel, not Watch Next.
-                    if (item.pkg.equals("com.nuvio.tv")) continue;
+                    if (!valid(item)) continue;
                     if (!FeedRules.useful(item.position, item.duration,
                             number(c, "last_engagement_time_utc_millis"), System.currentTimeMillis())) continue;
                     Row next = continuing.get(item.pkg);

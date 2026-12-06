@@ -46,10 +46,17 @@ internal class MatrixWallpaperRepository(context: Context, private val prefs: Sh
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: java.io.IOException) { null }
     }
-    suspend fun import(uris: List<Uri>) = withContext(Dispatchers.IO) { gate.withLock {
+    suspend fun import(uris: List<Uri>) = withContext(Dispatchers.IO) {
+        gate.withLock { store.initialize() }
         val job = currentCoroutineContext()
-        store.importImages(uris) { job.isActive }
-    } }
+        val staged = store.stageImports(uris) { job.isActive }
+        try {
+            job.ensureActive()
+            gate.withLock { store.finishImports(staged) }
+        } finally {
+            staged.forEach { it.delete() }
+        }
+    }
     suspend fun collection(): List<java.io.File> = withContext(Dispatchers.IO) { gate.withLock { store.collection() } }
     suspend fun select(path: String): Boolean = withContext(Dispatchers.IO) { gate.withLock { store.select(path) } }
     suspend fun credits(): List<WallpaperCredit> = withContext(Dispatchers.IO) { gate.withLock { store.initialize(); CommonsWallpapers.credits(store.downloaded) } }

@@ -29,6 +29,11 @@ final class PersonalWallpapers {
         // lock. Only reap abandoned files, never a current download's temporary file.
         long staleBefore = System.currentTimeMillis() - 24L * 60 * 60 * 1000;
         if (interrupted != null) for (File file : interrupted) if (file.lastModified() < staleBefore) file.delete();
+        File[] unfinishedImports = local.listFiles((directory, name) ->
+                name.startsWith("local-") && (name.endsWith(".incoming") || name.endsWith(".incoming.part")));
+        if (unfinishedImports != null) for (File file : unfinishedImports) {
+            if (file.lastModified() < staleBefore) file.delete();
+        }
         migratePreferences(prefs);
         initialized = true;
     }
@@ -89,9 +94,8 @@ final class PersonalWallpapers {
                 .putLong("wallpaper_changed", System.currentTimeMillis()).apply();
         return selected;
     }
-    int importImages(List<Uri> uris, java.util.function.BooleanSupplier active) {
-        initialize();
-        int imported = 0;
+    List<File> stageImports(List<Uri> uris, java.util.function.BooleanSupplier active) {
+        List<File> staged = new ArrayList<>();
         for (Uri uri : uris.subList(0, Math.min(20, uris.size()))) {
             if (!active.getAsBoolean()) break;
             File temp = null;
@@ -99,10 +103,19 @@ final class PersonalWallpapers {
                 temp = File.createTempFile("wallpaper", ".part", context.getCacheDir());
                 try (InputStream in = context.getContentResolver().openInputStream(uri)) { PersonalImages.copy(in, temp, 10 * 1024 * 1024, active); }
                 if (!active.getAsBoolean()) break;
-                File target = new File(local, "local-" + System.nanoTime() + ".jpg");
-                saveImage(temp, target); imported++;
+                File target = new File(local, "local-" + UUID.randomUUID() + ".incoming");
+                saveImage(temp, target);
+                staged.add(target);
             } catch (Exception ignored) { /* One bad image must not lose the existing collection. */ }
             finally { if (temp != null) temp.delete(); }
+        }
+        return staged;
+    }
+    int finishImports(List<File> staged) {
+        int imported = 0;
+        for (File file : staged) {
+            File target = new File(local, file.getName().replace(".incoming", ".jpg"));
+            if (file.renameTo(target)) imported++;
         }
         cap(local, 20, prefs.getString("wallpaper_current", ""));
         return imported;

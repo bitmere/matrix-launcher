@@ -70,6 +70,7 @@ final class HomeFeedSource {
             } catch(ExecutionException | CancellationException failed) {
                 simklStatus(result,"Some lists could not be refreshed");
             } catch(InterruptedException interrupted) {
+                for (Future<TvFeed.Row> pending : futures) pending.cancel(true);
                 Thread.currentThread().interrupt();
                 throw interrupted;
             }

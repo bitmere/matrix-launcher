@@ -52,6 +52,7 @@ class ComposeHomeActivity : ComponentActivity() {
     private val remoteConfig = RemoteConfig.Loader()
     private var request by mutableStateOf(HomeNavigationRequest())
     private var wallpaperContentIdentity: String? = null
+    private var wallpaperVerifiedAt = 0L
     private var wallpaperGeneration by mutableLongStateOf(0L)
     private var wallpaper by mutableStateOf<String?>(null)
     private var network by mutableStateOf(NetworkState())
@@ -167,7 +168,6 @@ class ComposeHomeActivity : ComponentActivity() {
             if (inputState != desiredState) packageManager.setComponentEnabledSetting(inputComponent, desiredState, PackageManager.DONT_KILL_APP)
             if (remote.restoreKeyServices) ServiceRepair.restore(this)
         }
-        HomeRecovery.repair(this)
         if (!repository.prefs.contains("matrix_home_redirect")) {
             repository.prefs.edit {
                 putBoolean("matrix_home_redirect", true)
@@ -227,8 +227,10 @@ class ComposeHomeActivity : ComponentActivity() {
                 // Cheap variant: no wallpaper (plain background).
                 if (capabilities.wallpaper) {
                     updateWallpaperSource(verifyHash = false)
-                    val refreshed = repository.wallpapers.refresh(false)
-                    if (refreshed != null || wallpaper != null) updateWallpaperSource(verifyHash = true)
+                    val hashDue = wallpaper != null && (wallpaperContentIdentity == null ||
+                        android.os.SystemClock.elapsedRealtime() - wallpaperVerifiedAt >= 15 * 60_000L)
+                    if (hashDue) updateWallpaperSource(verifyHash = true)
+                    if (repository.wallpapers.refresh(false) != null) updateWallpaperSource(verifyHash = false)
                 }
                 delay(60_000)
             } }
@@ -301,13 +303,17 @@ class ComposeHomeActivity : ComponentActivity() {
             wallpaperFastStamp = stamp
             wallpaperContentIdentity = null
             wallpaperGeneration++
-            if (verifyHash) wallpaperContentIdentity = repository.wallpapers.contentIdentity(path)
+            if (verifyHash) {
+                wallpaperContentIdentity = repository.wallpapers.contentIdentity(path)
+                wallpaperVerifiedAt = android.os.SystemClock.elapsedRealtime()
+            }
             return@withLock
         }
         if (verifyHash) {
             val identity = repository.wallpapers.contentIdentity(path)
             val previous = wallpaperContentIdentity
             wallpaperContentIdentity = identity
+            wallpaperVerifiedAt = android.os.SystemClock.elapsedRealtime()
             if (previous != null && identity != previous) wallpaperGeneration++
         }
     }
@@ -324,7 +330,13 @@ class ComposeHomeActivity : ComponentActivity() {
         loading = true
         if (force) { reloadStatus = "Reloading Home…"; notice(reloadStatus) }
         try {
-            snapshot = repository.withNowPlaying(repository.load(force))
+            val updated = repository.load(force) { local ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    // Keep visible SIMKL rows during refresh; publish immediately on cold Home.
+                    if (snapshot.apps.isEmpty()) snapshot = repository.withNowPlaying(local)
+                }
+            }
+            snapshot = repository.withNowPlaying(updated)
             if (force) {
                 reloadStatus = "Home reload finished. " + snapshot.status
                 notice(reloadStatus)

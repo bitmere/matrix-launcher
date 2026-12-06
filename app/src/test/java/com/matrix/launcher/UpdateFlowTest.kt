@@ -77,6 +77,9 @@ class UpdateFlowTest {
             }) { _, total -> assertEquals(3L, total ?: -1L) }
             assertEquals("apk", file.readText())
             assertTrue(connection.closed)
+            val reused = ApkDownload.download(dir, notesRelease,
+                connect = { throw AssertionError("Verified APK should be reused") }) { _, _ -> }
+            assertEquals(file, reused)
         } finally { dir.deleteRecursively() }
     }
 

@@ -21,7 +21,7 @@ internal class AndroidUpdateBackend(private val context: Context) : UpdateBacken
     override fun canInstall() = ApkInstaller.canInstallUnknownSources(context)
     override suspend fun check() = UpdateCheck.check(context)
     override suspend fun download(release: LatestRelease, progress: (Long, Long?) -> Unit) =
-        ApkDownload.download(context.filesDir, release, onProgress = progress)
+        ApkDownload.download(context.filesDir, release, protectedPath = PendingUpdateSession.savedPath(context), onProgress = progress)
     override fun install(file: File, release: LatestRelease, operation: String) = ApkInstaller.install(context, file, release, operation)
     override fun openSettings(): Boolean {
         val intents = listOf(

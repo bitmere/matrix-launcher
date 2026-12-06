@@ -21,9 +21,11 @@ public class SimklRequestPolicyTest {
         SimklRequestPolicy p=new SimklRequestPolicy();p.observe(10000,429,"user_limit_exceeded","1000","0","60");
         assertEquals(70000,p.blockedUntil);
     }
-    @Test public void burstIgnoresDailyRetryHeader(){
-        SimklRequestPolicy p=new SimklRequestPolicy();p.observe(10000,429,"rate_limit","1000","25","45000");
-        assertEquals(11500,p.blockedUntil);assertEquals(25,p.remaining);
+    @Test public void burstHonorsRetryAfterWithoutChangingRemainingQuota(){
+        SimklRequestPolicy p=new SimklRequestPolicy();p.observe(10000,429,"rate_limit","1000","25","12");
+        assertEquals(22000,p.blockedUntil);assertEquals(25,p.remaining);
+        p.observe(22000,429,"rate_limit","1000","25",null);
+        assertEquals(23500,p.blockedUntil);
     }
     @Test public void resetUsesTimezoneAcrossDst(){
         assertEquals(time("2026-11-02T05:00:00Z"),SimklRequestPolicy.nextReset(time("2026-11-01T04:30:00Z")));

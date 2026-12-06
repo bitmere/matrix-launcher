@@ -16,6 +16,8 @@ adb shell pm grant com.matrix.launcher android.permission.WRITE_SECURE_SETTINGS
 
 Enable recovery through Matrix's Home setup. It restores the accessibility master switch only while this service remains selected; it does not re-add a helper the user disabled. Do not infer successful startup from a checked toggle: reboot and verify actual Home/binding.
 
+If firmware leaves Home control selected but unbound after an update, reopen Android Accessibility and toggle Matrix Home control off and on. Startup recovery leaves service selections alone so an interrupted repair cannot silently deselect the helper.
+
 On the tested TCL, boot logs reported OP_AUTO_START denial for the Compose package. This permission does not transfer from the Java app. Only where firmware supports it and logs confirm the cause, record the previous mode before an authorized change:
 
 ```text
