@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.29 — stable
+
+- Browse older and newer local backups from TV settings, including backups beyond the 32 most recent.
+- Load each enabled SIMKL library once per Home refresh and reuse it across status rows.
+- Start wallpaper lookup earlier and check the selected file in the same background operation. Add wallpaper startup timings to TV diagnostics.
+
 ## 2.7.28 — stable
 
 - Show local Home content before optional SIMKL sync finishes on startup. Fetch later SIMKL search pages and honor server retry delays.
