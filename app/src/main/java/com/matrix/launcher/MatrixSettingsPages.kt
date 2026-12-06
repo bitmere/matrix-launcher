@@ -16,6 +16,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -462,6 +463,7 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
             }
         }
         var localListing by remember { mutableStateOf<MatrixBackupFiles.Listing?>(null) }
+        var backupPages by remember { mutableStateOf<List<MatrixBackupFiles.Cursor?>>(listOf(null)) }
         var localStatus by remember { mutableStateOf("") }
         var localDetail by remember { mutableStateOf("") }
         var localBusy by remember { mutableStateOf(false) }
@@ -475,6 +477,21 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
             if (localBusy) return
             localBusy = true
             ioScope.launch { try { work() } finally { localBusy = false } }
+        }
+        suspend fun readBackups(after: MatrixBackupFiles.Cursor?) = withContext(Dispatchers.IO) {
+            backupFiles().list(after) { coroutineContext.ensureActive() }
+        }
+        fun showBackups(pages: List<MatrixBackupFiles.Cursor?>) = runBackup {
+            updateStatus(R.string.backup_local_loading)
+            val listing = readBackups(pages.last())
+            backupPages = pages
+            localListing = listing
+            updateStatus(when {
+                listing.storageUnavailable -> R.string.backup_local_list_failed
+                listing.files.isEmpty() && pages.size == 1 -> R.string.backup_local_empty
+                listing.files.isEmpty() -> R.string.backup_local_page_empty
+                else -> R.string.backup_local_list
+            })
         }
         fun restore(read: () -> MatrixBackupData) = runBackup {
             updateStatus(R.string.backup_local_restoring)
@@ -506,7 +523,10 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                     saved.fold(onSuccess = { file ->
                         updateStatus(R.string.backup_local_saved, file.absolutePath)
                         scope.notice(localStatus)
-                        if (localListing != null) localListing = withContext(Dispatchers.IO) { backupFiles().list() }
+                        if (localListing != null) {
+                            localListing = readBackups(null)
+                            backupPages = listOf(null)
+                        }
                     }, onFailure = { failure ->
                         updateStatus(R.string.backup_local_failed, backupFailureDetail(scope.context, failure))
                         scope.notice(localDetail)
@@ -569,18 +589,17 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
             })
             add(SettingAction(stringResource(R.string.backup_local_restore),
                 stringResource(R.string.backup_local_restore_detail), role = MatrixControlRole.Action) {
-                runBackup {
-                    updateStatus(R.string.backup_local_loading)
-                    val listing = withContext(Dispatchers.IO) { backupFiles().list() }
-                    localListing = listing
-                    updateStatus(when {
-                        listing.storageUnavailable -> R.string.backup_local_list_failed
-                        listing.files.isEmpty() -> R.string.backup_local_empty
-                        else -> R.string.backup_local_list
-                    })
-                }
+                showBackups(listOf(null))
             })
             if (localStatus.isNotEmpty()) add(SettingAction(localStatus, localDetail, id = "local-backup-status", isStatus = true))
+            if (backupPages.size > 1) add(SettingAction(stringResource(R.string.backup_local_newer), id = "local-backup-newer") {
+                showBackups(backupPages.dropLast(1))
+            })
+            localListing?.next?.let { next ->
+                add(SettingAction(stringResource(R.string.backup_local_older), id = "local-backup-older") {
+                    showBackups(backupPages + next)
+                })
+            }
             localListing?.files.orEmpty().forEach { file ->
                 add(SettingAction(file.name, file.absolutePath, id = file.absolutePath) {
                     restore { backupFiles().read(file) }

@@ -41,6 +41,7 @@ internal class MatrixUiInspection {
     var searchProvider = "none"
     var searchResults = 0
     var searchBusy = false
+    val wallpaperTiming = WallpaperTiming()
 
     fun updateHomeMaterial(tier: MatrixMaterialQuality, path: HeaderTreatment, wallpaper: Boolean, frost: Boolean, generation: Long?) {
         if (tier != homeMaterial || path != headerPath) materialChanges++
@@ -72,6 +73,35 @@ internal class MatrixUiInspection {
     }
 }
 internal val LocalMatrixUiInspection = staticCompositionLocalOf<MatrixUiInspection?> { null }
+
+/** Activity-relative elapsed milliseconds. Updates occur at work boundaries, never during drawing. */
+internal class WallpaperTiming {
+    private val started = android.os.SystemClock.elapsedRealtime()
+    private var pathMs = -1L
+    private var boundsMs = -1L
+    private var decodeStartMs = -1L
+    private var decodeEndMs = -1L
+    private var sharpMs = -1L
+    private var frostMs = -1L
+    private var pressureMs = -1L
+    private var pressureRecoveryMs = -1L
+    private var decodeAttempts = 0
+    private var pressureEvents = 0
+
+    private fun elapsed() = android.os.SystemClock.elapsedRealtime() - started
+    fun pathReady() { if (pathMs < 0) pathMs = elapsed() }
+    fun boundsReady() { if (boundsMs < 0) boundsMs = elapsed() }
+    fun decodeStarted() { decodeAttempts++; decodeStartMs = elapsed(); decodeEndMs = -1L }
+    fun decodeFinished() { decodeEndMs = elapsed(); if (sharpMs < 0) sharpMs = decodeEndMs }
+    fun frostReady() { if (frostMs < 0) frostMs = elapsed() }
+    fun pressured() { pressureEvents++; if (pressureMs < 0) pressureMs = elapsed() }
+    fun recovered() { if (pressureRecoveryMs < 0) pressureRecoveryMs = elapsed() }
+
+    fun summary(): String =
+        "pathMs=$pathMs boundsMs=$boundsMs decodeAttempts=$decodeAttempts lastDecodeStartMs=$decodeStartMs " +
+            "lastDecodeEndMs=$decodeEndMs firstSharpPublishedMs=$sharpMs firstFrostPublishedMs=$frostMs " +
+            "pressureEvents=$pressureEvents firstPressureMs=$pressureMs firstRecoveryMs=$pressureRecoveryMs"
+}
 
 internal class MatrixHomeCardBounds {
     var card: LayoutCoordinates? = null

@@ -29,6 +29,8 @@ import java.util.*;
 public final class SimklClient {
     interface Transport { JSONObject request(String path, JSONObject body, boolean authenticated) throws Exception; }
     private Transport transport;
+    private static final List<String> LIBRARY_TYPES = Arrays.asList("shows", "movies", "anime");
+    private static final List<String> LIBRARY_STATUSES = Arrays.asList("watching", "plantowatch", "hold", "completed", "dropped");
     private final Object[] libraryLocks = {new Object(), new Object(), new Object()};
     private final SharedPreferences prefs;
     private final File cache;
@@ -264,9 +266,10 @@ public final class SimklClient {
             prefs.edit().putLong("activities_checked",now).apply();return response;
         }catch(Exception error){return fallback(old,error);}
     }
-    synchronized JSONObject index()throws Exception {
+    JSONObject index()throws Exception { return index(null); }
+    private synchronized JSONObject index(JSONObject activity)throws Exception {
         JSONObject index=read("lists");
-        try{JSONObject activity=activities();
+        try{if(activity==null)activity=activities();
         JSONObject custom=activity.optJSONObject("custom_lists");String stamp=custom==null?activity.optString("all"):custom.toString();
         if(index!=null && stamp.equals(prefs.getString("lists_stamp","")))return index;
         if(!prefs.contains("user_id")) {
@@ -281,7 +284,7 @@ public final class SimklClient {
     JSONObject list(String id,int page)throws Exception {
         if(!id.matches("[0-9]+"))throw new IOException("Invalid list");
         String key="list-"+id+"-"+Math.max(1,page);JSONObject saved=read(key);
-        try{JSONObject activity=activities();String stamp=SimklCachePolicy.listStamp(activity,index(),id);
+        try{JSONObject activity=activities();String stamp=SimklCachePolicy.listStamp(activity,index(activity),id);
         // Auto lists can change daily without activity timestamps; cap this cache at one day as well.
         if(saved!=null && stamp.equals(saved.optString("_stamp")) && System.currentTimeMillis()-saved.optLong("_saved")<86400000)return saved;
         JSONObject result=request("/lists/"+id+"?limit=24&page="+Math.max(1,page)+"&extended=full",null,true);
@@ -292,8 +295,28 @@ public final class SimklClient {
         return library(type,status,1);
     }
     TvFeed.Row library(String type,String status,int page)throws Exception {
-        if(!Arrays.asList("shows","movies","anime").contains(type) || !Arrays.asList("watching","plantowatch","hold","completed","dropped").contains(status))throw new IOException("Invalid library");
-        synchronized (libraryLocks[Arrays.asList("shows","movies","anime").indexOf(type)]) {
+        if(!LIBRARY_STATUSES.contains(status))throw new IOException("Invalid library");
+        synchronized (libraryLock(type)) {
+            return libraryPage(librarySnapshot(type).optJSONArray(type),type,status,page);
+        }
+    }
+
+    /** Parse the library snapshot once per type and keep only the compact Home rows. */
+    Map<String,TvFeed.Row> libraryPreviews(String type, List<String> statuses)throws Exception {
+        if(!LIBRARY_STATUSES.containsAll(statuses))throw new IOException("Invalid library");
+        synchronized (libraryLock(type)) {
+            return libraryPreviews(librarySnapshot(type).optJSONArray(type),type,statuses);
+        }
+    }
+
+    private Object libraryLock(String type)throws IOException {
+        int index=LIBRARY_TYPES.indexOf(type);
+        if(index<0)throw new IOException("Invalid library");
+        return libraryLocks[index];
+    }
+
+    /** Caller holds the lock for this type across read, refresh and snapshot use. */
+    private JSONObject librarySnapshot(String type)throws Exception {
         String key="library-"+type;JSONObject saved=read(key);
         try{JSONObject activity=activities();String stamp=activity.optString("all");
         String typeStamp=SimklCachePolicy.libraryStamp(activity,type);
@@ -311,17 +334,40 @@ public final class SimklClient {
         }
         if(changed){saved.put("_stamp",stamp).put("_type_stamp",typeStamp);write(key,saved);}
         }catch(Exception error){saved=fallback(saved,error);}
-        return libraryPage(saved.optJSONArray(type),type,status,page);
+        return saved;
+    }
+
+    private static Map<String,TvFeed.Row> libraryPreviews(JSONArray values,String type,List<String> statuses) {
+        Map<String,TvFeed.Row> rows=new LinkedHashMap<>();
+        for(String status:statuses)rows.put(status,new TvFeed.Row("SIMKL · "+status+" · "+type));
+        int remaining=rows.size();
+        for(int i=0;values!=null && i<values.length() && remaining>0;i++){
+            JSONObject entry=values.optJSONObject(i);
+            if(entry==null)continue;
+            TvFeed.Row row=rows.get(entry.optString("status"));
+            if(row==null || row.items.size()>=HomeSections.PREVIEW_ITEMS)continue;
+            TvFeed.Item item=libraryItem(entry,type);
+            if(item==null)continue;
+            row.items.add(item);
+            if(row.items.size()==HomeSections.PREVIEW_ITEMS)remaining--;
         }
+        return rows;
+    }
+
+    private static TvFeed.Item libraryItem(JSONObject entry,String type) {
+        JSONObject value=entry.optJSONObject(type.equals("movies")?"movie":"show");
+        if(value==null)value=entry.optJSONObject("anime");
+        if(value==null)return null;
+        TvFeed.Item item=media(value,type);
+        return item.intent.isEmpty()?null:item;
     }
     static TvFeed.Row libraryPage(JSONArray values,String type,String status,int page)throws Exception {
         TvFeed.Row row=new TvFeed.Row("SIMKL · "+status+" · "+type);
         int skip=(Math.max(1,page)-1)*24,matched=0;
         if(values!=null)for(int i=0;i<values.length();i++){
             JSONObject entry=values.optJSONObject(i);if(entry==null || !status.equals(entry.optString("status")))continue;
-            JSONObject media=entry.optJSONObject(type.equals("movies")?"movie":"show");if(media==null)media=entry.optJSONObject("anime");if(media==null)continue;
-            TvFeed.Item item=media(media,type);
-            if(item.intent.isEmpty())continue;
+            TvFeed.Item item=libraryItem(entry,type);
+            if(item==null)continue;
             if(matched++<skip)continue;
             if(row.items.size()==24){row.hasMore=true;break;}
             row.items.add(item);

@@ -12,6 +12,32 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class SimklConcurrentClientTest {
+    @Test fun homeBatchKeepsTheFirstSixValidItemsPerStatus() {
+        val dir = Files.createTempDirectory("simkl-home-batch").toFile()
+        val shows = org.json.JSONArray().put(JSONObject("""{"status":"watching","show":{"title":"No ID"}}"""))
+        repeat(8) { index ->
+            listOf("watching", "plantowatch").forEachIndexed { statusIndex, status ->
+                val id = index * 2 + statusIndex + 1
+                shows.put(JSONObject().put("status", status).put("show", JSONObject()
+                    .put("title", "$status $index").put("ids", JSONObject().put("imdb", "tt000$id"))))
+            }
+        }
+        val client = SimklClient(mapBackedPrefs(), mapBackedPrefs(), dir) { path, _, _ ->
+            when (path) {
+                "/sync/activities" -> JSONObject("""{"all":"stamp","tv_shows":{"all":"stamp"}}""")
+                "/sync/all-items/shows" -> JSONObject().put("shows", shows)
+                else -> error("Unexpected request: $path")
+            }
+        }
+        try {
+            val previews = client.libraryPreviews("shows", listOf("watching", "plantowatch", "completed"))
+            assertEquals((0..5).map { "watching $it" }, previews.getValue("watching").items.map { it.title })
+            assertEquals((0..5).map { "plantowatch $it" }, previews.getValue("plantowatch").items.map { it.title })
+            assertTrue(previews.getValue("completed").items.isEmpty())
+            assertEquals((0..7).map { "watching $it" }, client.library("shows", "watching").items.map { it.title })
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun concurrentStatusesShareOneClientSnapshotAndActivitiesRequest() {
         val dir = Files.createTempDirectory("simkl-client").toFile()
         val pool = Executors.newFixedThreadPool(2)

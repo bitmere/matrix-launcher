@@ -190,6 +190,7 @@ class ComposeHomeActivity : ComponentActivity() {
         // One capability decision for old and new TVs: safe mode or a low-RAM
         // device gets the cheap variant (no glow sweep, no wallpaper).
         capabilities = MatrixCapabilities.decide(safeMode, getSystemService(ActivityManager::class.java)?.isLowRamDevice == true, android.os.Build.VERSION.SDK_INT)
+        if (capabilities.wallpaper) lifecycleScope.launch { updateWallpaperSource(verifyHash = false) }
         MatrixGpuQualification(this, this, capabilities.material != MatrixMaterialQuality.CHEAP,
             homeVisible = { homeActive }, onResult = { measured ->
                 inspection.gpuQualified = measured
@@ -204,7 +205,6 @@ class ComposeHomeActivity : ComponentActivity() {
             }
             MatrixTheme.apply(theme)
         }
-        if (capabilities.wallpaper) lifecycleScope.launch { updateWallpaperSource(verifyHash = false) }
         // Wire the SAF launchers for the settings pages (backup + theme import).
         MatrixSaf.owner = this
         MatrixSaf.cancelPending = { documentResult.cancel() }
@@ -287,8 +287,8 @@ class ComposeHomeActivity : ComponentActivity() {
     private var wallpaperFastStamp: String? = null
 
     private suspend fun updateWallpaperSource(verifyHash: Boolean = true) = wallpaperMutex.withLock {
-        val path = repository.wallpapers.current()
-        if (path == null) {
+        val selection = repository.wallpapers.currentSelection()
+        if (selection == null) {
             if (wallpaper != null) {
                 wallpaper = null
                 wallpaperFastStamp = null
@@ -297,7 +297,8 @@ class ComposeHomeActivity : ComponentActivity() {
             }
             return@withLock
         }
-        val stamp = repository.wallpapers.fastIdentity(path)
+        val (path, stamp) = selection
+        inspection.wallpaperTiming.pathReady()
         if (path != wallpaper || stamp != wallpaperFastStamp) {
             wallpaper = path
             wallpaperFastStamp = stamp
@@ -367,6 +368,7 @@ class ComposeHomeActivity : ComponentActivity() {
         writer.println("${prefix}HomeViewport ${inspection.verticalSummary()}")
         writer.println("${prefix}HomeLayout ${inspection.homeLayoutSummary()}")
         writer.println("${prefix}HomeMaterial tier=${inspection.homeMaterial} header=${inspection.headerPath} changes=${inspection.materialChanges} gpuQualified=${inspection.gpuQualified ?: "unmeasured"} wallpaperReady=${inspection.wallpaperReady} frostReady=${inspection.frostReady} generation=$wallpaperGeneration readyGeneration=${inspection.readyGeneration ?: "none"}")
+        writer.println("${prefix}WallpaperTiming ${inspection.wallpaperTiming.summary()}")
         writer.println("${prefix}HomeVerticalMove ${inspection.verticalMove?.summary() ?: "waiting"}")
         writer.println("${prefix}SearchUi available=${repository.search.providers().joinToString(",") { it.name }.ifEmpty { "none" }} selected=${inspection.searchProvider} results=${inspection.searchResults} busy=${inspection.searchBusy}")
         writer.println("${prefix}Simkl connected=${repository.accounts.connected} enabled=${repository.prefs.getBoolean("simkl_home_enabled", false)} pins=${repository.prefs.getStringSet("simkl_pins", emptySet()).orEmpty().size} visibleCustom=${snapshot.rows.count { it.id.startsWith("simkl-list:") }} availableCustom=${snapshot.allRows.count { it.id.startsWith("simkl-list:") }}")

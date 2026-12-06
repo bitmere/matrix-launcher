@@ -102,6 +102,27 @@ class MatrixBackupFilesTest {
         assertTrue(runCatching { store().read(file) }.isFailure)
     }
 
+    @Test fun pagesReachOlderFilesAcrossBothRootsWithTimestampTies() {
+        val external = temporary.newFolder("external")
+        val roots = listOf(temporary.newFolder("backups"), File(external, "backups").apply { mkdir() })
+        val count = 2 * MatrixBackupFiles.MAX_FILES
+        val expected = List(count) { index ->
+            File(roots[index % roots.size], "backup-%02d.json".format(index)).apply {
+                writeText(json())
+                assertTrue(setLastModified(1_700_000_000_000L + (index % 3) * 2_000L))
+            }
+        }.sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.absolutePath })
+
+        val backups = store(external)
+        val first = backups.list()
+        val second = backups.list(requireNotNull(first.next))
+
+        assertEquals(expected, first.files + second.files)
+        assertEquals(MatrixBackupFiles.MAX_FILES, first.files.size)
+        assertNull(second.next)
+        assertEquals(first, backups.list())
+    }
+
     @Test fun failedRenameLeavesNoPartialJson() {
         val saved = store().save(json())
         assertTrue(runCatching {
