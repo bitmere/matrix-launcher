@@ -417,7 +417,8 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
             }
         }
 
-        var conn = openConnection(key)
+        var conn = runCatching { openConnection(key) }
+            .getOrElse { return@withContext Result.failure(it) }
         try {
             var code = conn.responseCode
             // If the provider rejected the stored key with 401, retry anonymously to fetch the public model catalog
