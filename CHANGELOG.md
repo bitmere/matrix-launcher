@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.31 — stable
+
+- Reduce unnecessary Home work as D-pad focus moves between rows.
+- Keep upcoming rows and cards prepared while retaining fewer items behind the scroll direction.
+- Skip scroll-edge rendering setup when neither edge needs a fade.
+
 ## 2.7.30 — stable
 
 - Skip drawing hidden backdrop layers when an opaque wallpaper fills Home.
