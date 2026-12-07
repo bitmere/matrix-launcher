@@ -78,8 +78,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE d MMMM", locale) }
     val focusArtwork = rememberMatrixArtworkFocus(repository, active)
     val initialFocus = remember { FocusRequester() }
-    // Retain nearby rows across direction changes instead of repeatedly disposing their focus/layout nodes.
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
+    // Keep the next viewport prepared so vertical moves do not have to compose an entire row at once.
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
     val list = rememberLazyListState()
     val dockCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
     val dockState = rememberLazyListState()
@@ -115,10 +115,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val readyGeneration = glassSource?.key?.generation
 
     val revealInset = with(LocalDensity.current) { MatrixLayout.focusInset.toPx() }
-    val currentFocusedRow by rememberUpdatedState(focusedRow)
     val verticalReveal = remember(revealInset) { object : BringIntoViewSpec {
         override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-            val row = currentFocusedRow
+            // Read the current focus during reveal. Updating it does not recompose all of Home.
+            val row = focusedRow
             return if (row != "header" && row != MatrixPrefs.NOW_PLAYING_ROW && row != favoritesKey) {
                 ComposeRevealPolicy.contentRowDistance(offset, size, containerSize)
             } else {
@@ -564,7 +564,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                              onFocus: (Int, MediaCard) -> Unit, click: (MediaCard) -> Unit, hold: (MediaCard) -> Unit, backHandled: () -> Unit) {
     val portraitOnly = remember(row.cards) { row.cards.isNotEmpty() && row.cards.all { it.portrait } }
     val preferred = MatrixLayout.mediaWidth(width, portraitOnly, availableWidth, columns)
-    val rowCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
+    val rowCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
     val state = rememberLazyListState()
     val first = remember { FocusRequester() }
     val retained = remember { FocusRequester() }

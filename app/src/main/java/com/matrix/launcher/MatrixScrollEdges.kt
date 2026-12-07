@@ -36,8 +36,12 @@ internal fun Modifier.matrixScrollEdges(backward: () -> Boolean, forward: () -> 
         val topMask = mask(true); val bottomMask = mask(false)
         onDrawWithContent {
             drawContent()
+            if (height <= 0) return@onDrawWithContent
+            val fadeTop = backward()
+            val fadeBottom = forward()
+            if (!fadeTop && !fadeBottom) return@onDrawWithContent
             val parent = backdrop.coordinates; val child = location[0]
-            if (parent?.isAttached == true && child?.isAttached == true && height > 0) {
+            if (parent?.isAttached == true && child?.isAttached == true) {
                 val offset = child.positionInRoot() - parent.positionInRoot()
                 drawIntoCanvas { wrapper ->
                     val canvas = wrapper.nativeCanvas
@@ -50,8 +54,8 @@ internal fun Modifier.matrixScrollEdges(backward: () -> Boolean, forward: () -> 
                         canvas.drawRect(0f, start, size.width, end, if (top) topMask else bottomMask)
                         canvas.restoreToCount(layer)
                     }
-                    if (backward()) strip(true)
-                    if (forward()) strip(false)
+                    if (fadeTop) strip(true)
+                    if (fadeBottom) strip(false)
                 }
             }
         }
