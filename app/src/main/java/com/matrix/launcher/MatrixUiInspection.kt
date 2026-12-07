@@ -27,6 +27,7 @@ internal class MatrixUiInspection {
     var deferredRepeats = 0
     var navigationDowns = 0
     var navigationRepeats = 0
+    var entryChannelPinned = false
     var traceHomeNavigation = false
     var homeMaterial = MatrixMaterialQuality.STATIC
     var headerPath = HeaderTreatment.SOLID
@@ -69,7 +70,7 @@ internal class MatrixUiInspection {
     fun verticalSummary(): String {
         val state = homeColumn ?: return "pending"
         val info = state.layoutInfo
-        return "first=${state.firstVisibleItemIndex} offset=${state.firstVisibleItemScrollOffset} last=${info.visibleItemsInfo.lastOrNull()?.index ?: -1} total=${info.totalItemsCount} scrolling=${state.isScrollInProgress} downs=$navigationDowns repeats=$navigationRepeats deferred=$deferredRepeats"
+        return "first=${state.firstVisibleItemIndex} offset=${state.firstVisibleItemScrollOffset} last=${info.visibleItemsInfo.lastOrNull()?.index ?: -1} total=${info.totalItemsCount} scrolling=${state.isScrollInProgress} downs=$navigationDowns repeats=$navigationRepeats deferred=$deferredRepeats entryPinned=$entryChannelPinned"
     }
 }
 internal val LocalMatrixUiInspection = staticCompositionLocalOf<MatrixUiInspection?> { null }
