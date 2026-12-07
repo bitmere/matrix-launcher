@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.32 — stable
+
+- Keep the first playable channel ready when moving between Favorites and that channel, reducing repeated layout work. Release it when focus moves deeper or Home is covered.
+
 ## 2.7.31 — stable
 
 - Reduce unnecessary Home work as D-pad focus moves between rows.
