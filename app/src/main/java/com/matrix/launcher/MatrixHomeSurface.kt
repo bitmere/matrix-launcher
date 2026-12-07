@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
@@ -151,6 +152,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
         if (dockTargetKey() == editFavoritesKey) editFavRequester else dockRequesters[dockTargetKey()] ?: initialFocus
     val nowPlaying = snapshot.rows.firstOrNull { it.id == MatrixPrefs.NOW_PLAYING_ROW }?.nowPlaying
     val contentRows = remember(snapshot.rows) { snapshot.rows.filterNot { it.id == MatrixPrefs.NOW_PLAYING_ROW } }
+    val firstPlayableRow = remember(contentRows) { contentRows.firstOrNull { it.cards.isNotEmpty() }?.id }
     val favoritesIndex = if (nowPlaying == null) 0 else 1
     var favoritesContentHeight by remember { mutableIntStateOf(0) }
     var nowPlayingHeight by remember(nowPlaying != null) { mutableIntStateOf(0) }
@@ -477,6 +479,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                         }
                         itemsIndexed(contentRows, key = { _, row -> row.id }, contentType = { _, _ -> "channel" }) { rowIndex, row ->
                             val isLast = rowIndex == contentRows.lastIndex
+                            if (active && row.id == firstPlayableRow && (focusedRow == favoritesKey || focusedRow == row.id)) {
+                                KeepEntryChannelPlaced(inspection)
+                            }
                             MatrixChannelRow(row, mediaWidth, availableWidth, viewportHeight, mediaColumns,
                                 "channel-${rowIndex + 1}", backRow, backToken,
                                 scrolling = { list.isScrollInProgress },
@@ -501,6 +506,20 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             if (resetHome()) handledHomeRequest = homeRequest
         }
         hadFavorites = favorites.isNotEmpty()
+    }
+}
+
+/** Keep just the first usable channel available during the Favorites handoff. */
+@Composable
+private fun KeepEntryChannelPlaced(inspection: MatrixUiInspection?) {
+    val container = LocalPinnableContainer.current ?: return
+    DisposableEffect(container, inspection) {
+        val pin = container.pin()
+        inspection?.entryChannelPinned = true
+        onDispose {
+            pin.release()
+            inspection?.entryChannelPinned = false
+        }
     }
 }
 
