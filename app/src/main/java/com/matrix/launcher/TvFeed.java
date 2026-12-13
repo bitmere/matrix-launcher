@@ -16,7 +16,7 @@ import java.util.Set;
 /** Reads only rows Android makes visible with READ_TV_LISTINGS. Never queries another app's database. */
 final class TvFeed {
     static final class Item {
-        String title, poster, intent, pkg, metadata, mediaType, summary;
+        String title, poster, intent, pkg, metadata, mediaType, summary, backdrop, logo;
         String simklReference = "";
         long position, duration, engaged, weight;
         boolean portrait;
@@ -131,6 +131,13 @@ final class TvFeed {
     }
     private static Item item(Cursor c) {
         Item i = new Item();
+        i.backdrop = string(c, "thumbnail_uri");
+        i.logo = string(c, "logo_uri");
+        i.summary = string(c, "short_description");
+        if (i.summary.isEmpty()) i.summary = string(c, "long_description");
+        i.metadata = string(c, "release_date");
+        String rating = string(c, "review_rating");
+        if (!rating.isEmpty()) i.metadata += (i.metadata.isEmpty() ? "" : " · ") + rating;
         i.title = string(c, "title"); i.poster = string(c, "poster_art_uri");
         i.intent = string(c, "intent_uri"); i.pkg = string(c, "package_name");
         i.position = number(c, "last_playback_position_millis"); i.duration = number(c, "duration_millis");

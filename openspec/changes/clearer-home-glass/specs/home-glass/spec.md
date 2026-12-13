@@ -1,0 +1,25 @@
+## ADDED Requirements
+
+### Requirement: Cinematic Home
+The launcher SHALL allow viewers to opt in to focused title artwork and details in Wallpapers.
+
+#### Scenario: A title is focused
+- **WHEN** focus settles on a channel title
+- **THEN** show available metadata and use a suitable landscape image with the existing glass sampler
+
+#### Scenario: Artwork cannot be used
+- **WHEN** the image is missing, too small or portrait, or the TV is in safe mode
+- **THEN** retain the usual wallpaper or safe background and keep playback available
+
+## MODIFIED Requirements
+
+### Requirement: Home glass clarity
+Home SHALL preserve readable controls while revealing more wallpaper detail on API 33+.
+
+#### Scenario: Settled Home
+- **WHEN** the wallpaper is ready on API 33 or later
+- **THEN** use 10 dp cached frost and 10% toolbar tint before contrast correction
+
+#### Scenario: Android 12 or 12L
+- **WHEN** Home renders on API 31 or 32
+- **THEN** retain 18 dp frost and 18% toolbar tint

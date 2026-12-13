@@ -70,6 +70,7 @@ private fun LazyListState.shows(key: String) = layoutInfo.visibleItemsInfo.any {
 @Composable
 internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider: () -> LocalDateTime, repository: ComposeHomeRepository, active: Boolean,
                        wallpaper: String?, network: NetworkState, homeRequest: Int,
+                       cinema: MediaCard?, movieFocus: (MediaCard?) -> Unit,
                        settings: () -> Unit, apps: () -> Unit, refresh: () -> Unit, inputs: () -> Unit, wifi: () -> Unit, search: () -> Unit,
                        appClick: (LaunchApp) -> Unit, favoritesEdit: () -> Unit,
                        mediaClick: (MediaCard) -> Unit, mediaHold: (MediaRow, MediaCard) -> Unit, appHold: (LaunchApp) -> Unit) {
@@ -301,7 +302,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             }
             false
         }) {
-            HomeHeader(clockProvider, locale, timeFormat, dateFormat, rowGlass, toolbarWarp, active, dockEntry, inputsEntry,
+            HomeHeader(cinema, clockProvider, locale, timeFormat, dateFormat, rowGlass, toolbarWarp, active, dockEntry, inputsEntry,
                 initialFocus, favorites.isEmpty(), searchEnabled, network, loading,
                 search, inputs, wifi, refresh, apps, settings,
                 scrolling = { false },
@@ -311,6 +312,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 onToolbarFocus = { toolbarFocused = it },
                 onToolFocus = { requester, label ->
                     lastTool = requester
+                    movieFocus(null)
                     focusedRow = "header"
                     focusedCard.index = 0
                     inspection?.homeRow = -1
@@ -396,6 +398,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                             Box(Modifier.padding(top = heroTop)) {
                                 NowPlayingRowSlot(nowPlaying, { focusedRow == MatrixPrefs.NOW_PLAYING_ROW }, nowPlayingEntry, rowGlass,
                                     Modifier.onSizeChanged { nowPlayingHeight = it.height }, scrolling = { list.isScrollInProgress }) {
+                                    movieFocus(null)
                                     focusedRow = MatrixPrefs.NOW_PLAYING_ROW
                                     focusedCard.index = 0
                                     inspection?.homeRow = -2
@@ -445,7 +448,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         focusedFavId = app.id
                                                         inspection?.homeRow = 0
                                                         inspection?.homeCard = index
-                                                        focusArtwork("")
+                                                        movieFocus(null); focusArtwork("")
                                                         title = name
                                                         MatrixAppearance.focusApp(color)
                                                     },
@@ -464,7 +467,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                     inspection?.homeRow = 0
                                                     inspection?.homeCard = favorites.size
                                                     title = "Edit favorites"
-                                                    focusArtwork("")
+                                                    movieFocus(null); focusArtwork("")
                                                 }
                                             }
                                         }
@@ -490,7 +493,14 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                 headingBottom = headingBottom,
                                 isLastRow = isLast,
                                 onRowHeight = if (isLast) { height -> lastRowHeight = height } else null,
-                                onFocus = { index, card -> focusedRow = row.id; focusedCard.index = index; inspection?.homeRow = rowIndex + 1; inspection?.homeCard = index; focusArtwork(card.image) },
+                                onFocus = { index, card ->
+                                    focusedRow = row.id
+                                    focusedCard.index = index
+                                    inspection?.homeRow = rowIndex + 1
+                                    inspection?.homeCard = index
+                                    movieFocus(card)
+                                    focusArtwork(card.image)
+                                },
                                 click = mediaClick, hold = { mediaHold(row, it) }, backHandled = { backRow = "" })
                         }
                     }
@@ -647,7 +657,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
 }
 
 @Composable
-private fun HomeHeader(clockProvider: () -> LocalDateTime, locale: Locale, timeFormat: DateTimeFormatter, dateFormat: DateTimeFormatter,
+private fun HomeHeader(cinema: MediaCard?, clockProvider: () -> LocalDateTime, locale: Locale, timeFormat: DateTimeFormatter, dateFormat: DateTimeFormatter,
                        path: HeaderTreatment, warpBackend: ToolbarWarpBackend?, active: Boolean, dockEntry: FocusRequester,
                        inputsEntry: FocusRequester, initialFocus: FocusRequester, emptyDock: Boolean, searchEnabled: Boolean,
                        network: NetworkState, loading: Boolean, search: () -> Unit, inputs: () -> Unit, wifi: () -> Unit,
@@ -659,7 +669,8 @@ private fun HomeHeader(clockProvider: () -> LocalDateTime, locale: Locale, timeF
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
         Box(Modifier.weight(1f)) {
-            Column(Modifier.width(IntrinsicSize.Max)) {
+            if (cinema != null) CinemaHeading(cinema, text)
+            else Column(Modifier.width(IntrinsicSize.Max)) {
                 Text("WELCOME HOME", color = text.color, style = text.style(MaterialTheme.typography.labelLarge),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 HomeClockText(clockProvider, timeFormat, dateFormat, locale, text)

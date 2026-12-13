@@ -84,7 +84,7 @@ internal class ToolbarWarpGeometry private constructor(
             val rim = minOf(16f * key.density, halfShortSide * .8f)
             if (rim <= 0f) return null
             return ToolbarWarpGeometry(request, boundedWidth, boundedHeight,
-                minOf(request.cornerPx, halfShortSide), rim, minOf(8f * key.density, rim * .5f))
+                minOf(request.cornerPx, halfShortSide), rim, minOf(10f * key.density, rim * .625f))
         }
     }
 }

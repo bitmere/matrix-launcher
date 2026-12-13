@@ -63,7 +63,8 @@ internal fun HomeChrome(
     val tint = HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val toolbar = role == MatrixGlass.Role.Toolbar
-    val tintStrength = if (toolbar) HomeGlassPolicy.toolbarTintAlpha else HomeGlassPolicy.tintAlpha
+    val tintStrength = if (toolbar) HomeGlassPolicy.toolbarTintAlpha(android.os.Build.VERSION.SDK_INT)
+        else HomeGlassPolicy.tintAlpha
     val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
     val cornerPx = with(LocalDensity.current) { corner.toPx() }
     val fallbackTone = remember(preferred, tint, fallback) {
@@ -218,7 +219,7 @@ private fun Modifier.homeGlass(
         )
         val sheenHeight = 4.dp.toPx().coerceIn(1f, (size.height * .25f).coerceAtLeast(1f))
         val topSheen = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (rimBase == Color.Black) .06f else .11f),
+            0f to Color.White.copy(alpha = if (rimBase == Color.Black) .09f else .15f),
             1f to Color.Transparent,
             startY = 0f,
             endY = sheenHeight,
