@@ -1,0 +1,4 @@
+- [x] Adjust cached Home frost, reflection and toolbar lens.
+- [x] Add opt-in focused artwork and details using the existing TV channels.
+- [x] Cover missing artwork, progress and older API fallbacks with tests.
+- [x] Validate focus changes and channel artwork on the TCL preview.

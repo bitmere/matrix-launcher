@@ -184,7 +184,7 @@ internal fun rememberMatrixReducedMotion(): Boolean {
 
 @Composable
 internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
-                                       fadeFrost: Boolean): MatrixGlassSource {
+                                       fadeFrost: Boolean, picture: Bitmap? = null): MatrixGlassSource {
     val context = LocalContext.current.applicationContext
     val base = MaterialTheme.colorScheme.background.toArgb()
     val density = LocalDensity.current.density
@@ -259,13 +259,14 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
         source.dropPreviousFrost()
         val (width, height) = GlassBudget.size(source.size.width, source.size.height)
         val key = GlassSourceKey(uri, generation, width, height, source.size.width, source.size.height,
-            density, GlassCrop(), 18f, base, GlassDim())
+            density, GlassCrop(), HomeGlassPolicy.wallpaperRadiusDp(android.os.Build.VERSION.SDK_INT),
+            base, GlassDim())
         if (key == source.key && source.homeFrost != null) return@LaunchedEffect
         source.loadWallpaper(work, load = {
             wallpaperTiming?.decodeStarted()
-            val bitmap = withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
+            val bitmap = picture ?: withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
             withContext(Dispatchers.Main) {
-                if (source.work.accepts(work)) {
+                if (source.work.accepts(work) && picture == null) {
                     source.publishDecoded(bitmap)
                     wallpaperTiming?.decodeFinished()
                 }

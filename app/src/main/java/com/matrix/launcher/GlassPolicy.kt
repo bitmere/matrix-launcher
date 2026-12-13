@@ -112,7 +112,9 @@ internal object HomeGlassPolicy {
     const val white = -1
     const val glyphAlpha = .96f
     const val tintAlpha = .08
-    const val toolbarTintAlpha = .18
+    // Keep more wallpaper structure for the lens after the two box blur passes.
+    fun wallpaperRadiusDp(sdk: Int) = if (sdk >= 33) 10f else 18f
+    fun toolbarTintAlpha(sdk: Int) = if (sdk >= 33) .10 else .18
     const val dockTintAlpha = .18f
     const val rimAlpha = .18f
     val chromeDim = GlassDim(0f, 0f, 0f)

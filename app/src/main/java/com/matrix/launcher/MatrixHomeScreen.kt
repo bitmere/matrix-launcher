@@ -166,7 +166,15 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     BackHandler(enabled = page != "home" && page != "order") { back() }
 
     val reducedMotion = rememberMatrixReducedMotion()
-    val glassSource = rememberMatrixGlassSource(wallpaper, wallpaperGeneration, fadeFrost = page != "home" && !reducedMotion)
+    val focus = remember { kotlinx.coroutines.flow.MutableStateFlow<MediaCard?>(null) }
+    val cinematic = repository.prefs.getBoolean(CINEMATIC_HOME, false)
+    val cinema = rememberCinema(focus, cinematic && page == "home")
+    val picture = cinema?.picture
+    val background = remember(picture, wallpaper) {
+        if (picture != null) "cinema:" + picture.generationId else wallpaper
+    }
+    val glassSource = rememberMatrixGlassSource(background, wallpaperGeneration,
+        fadeFrost = page != "home" && !reducedMotion, picture = picture)
     val inheritedCapabilities = LocalMatrixCapabilities.current
     val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)
@@ -174,7 +182,8 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     val clockProvider = remember { { latestClock } }
     CompositionLocalProvider(LocalMatrixGlassSource provides glassSource, LocalMatrixCapabilities provides glassCapabilities) {
     CompositionLocalProvider(LocalMatrixSurfaceVisible provides (page == "home")) {
-    MatrixHome(snapshot, loading, clockProvider, repository, page == "home", if (glassCapabilities.wallpaper) wallpaper else null, network, request.focusReset,
+    MatrixHome(snapshot, loading, clockProvider, repository, page == "home", if (glassCapabilities.wallpaper) background else null, network, request.focusReset,
+        cinema = cinema?.card, movieFocus = { focus.value = it },
         settings = { push("settings") }, apps = { push("apps") }, refresh = { refresh(true) },
         inputs = { push("inputs") }, wifi = { open(SystemSettings.intent(context, Settings.ACTION_WIFI_SETTINGS)) }, search = { push("search") },
         appClick = ::openApp, favoritesEdit = { push("favorites") },

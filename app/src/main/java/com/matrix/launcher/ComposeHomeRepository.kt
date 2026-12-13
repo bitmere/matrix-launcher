@@ -95,6 +95,8 @@ internal class ComposeHomeRepository(private val context: Context) {
             id = it.pkg + ":" + it.intent,
             title = it.title.orEmpty(),
             image = it.poster.orEmpty(),
+            backdrop = it.backdrop.orEmpty(),
+            logo = it.logo.orEmpty(),
             link = it.intent.orEmpty(),
             source = it.pkg.orEmpty(),
             portrait = it.portrait,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.33 — stable
+
+- Turn on Cinematic Home in Wallpapers to see focused titles, channel-provided artwork, descriptions, ratings and progress. The clock and saved wallpaper remain the default.
+- Give glass panels clearer wallpaper detail on Android 13 and newer, with stronger toolbar edge refraction and cached frost on older TVs.
+
 ## 2.7.32 — stable
 
 - Keep the first playable channel ready when moving between Favorites and that channel, reducing repeated layout work. Release it when focus moves deeper or Home is covered.

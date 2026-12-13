@@ -16,6 +16,10 @@ internal fun MatrixWallpaperScreen(page: String, repository: ComposeHomeReposito
     revision
     when (page) {
         "wallpapers" -> SettingsPage("Wallpapers", if (busy) "Working with your local collection…" else "Import your own pictures or download Commons landscapes. Up to 20 imports and 20 Commons images, stored at Full HD for offline rotation. Earlier saved pictures are kept.", listOf(
+            SettingAction("Cinematic Home", if (prefs.getBoolean(CINEMATIC_HOME, false)) "On · Show artwork and details when browsing titles" else "Off · Keep the clock and wallpaper",
+                checked = prefs.getBoolean(CINEMATIC_HOME, false)) {
+                save { putBoolean(CINEMATIC_HOME, !prefs.getBoolean(CINEMATIC_HOME, false)) }
+            },
             SettingAction("Import pictures", "Remote-friendly albums and pictures on this TV", MatrixControlRole.Action) { push("wallpaper-device") },
             SettingAction("Choose saved wallpaper", "Browse imported pictures and saved Commons landscapes") { push("wallpaper-gallery") },
             SettingAction("Source · ${prefs.getString("wallpaper_mode", "both")}", "Use pictures or the focused artwork's ambient color", id = "wallpaper-source") { push("wallpaper-source") },
