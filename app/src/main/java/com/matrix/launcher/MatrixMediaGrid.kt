@@ -16,6 +16,12 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 
+// Reserve room for the focus halo, title, metadata and the two-line synopsis.
+internal fun gridArtworkLimit(height: androidx.compose.ui.unit.Dp, portrait: Boolean, fontScale: Float): androidx.compose.ui.unit.Dp {
+    val available = (height - 40.dp - 110.dp * fontScale).coerceAtLeast(72.dp)
+    return available * if (portrait) (2f / 3f) else (16f / 9f)
+}
+
 /** Shared results/list geometry and focus observation; neither surface owns a duplicate grid. */
 @Composable
 internal fun MatrixMediaGrid(
@@ -36,7 +42,10 @@ internal fun MatrixMediaGrid(
     // Explicit neutral/theme palette so secondary grids never inherit stale Home MatrixAppearance.palette.
     val gridPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
     BoxWithConstraints(modifier) {
-        val portraitOnly = cards.isNotEmpty() && cards.all { it.portrait }
+        val portraitOnly = remember(cards) { cards.isNotEmpty() && cards.all { it.portrait } }
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val portraitLimit = gridArtworkLimit(maxHeight, true, scale)
+        val landscapeLimit = gridArtworkLimit(maxHeight, false, scale)
         val posterWidth = MatrixLayout.preferredPortraitWidth(windowWidth, columns)
         val count = if (portraitOnly) MatrixLayout.fittingColumns(maxWidth, posterWidth, 10.dp) else columns.coerceIn(3, 6)
         val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 10.dp)
@@ -61,7 +70,8 @@ internal fun MatrixMediaGrid(
                 itemsIndexed(cards, key = { _, card -> card.id }, contentType = { _, _ -> "media" }) { index, card ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         val cardWidth = if (portraitOnly) posterWidth.coerceAtMost(slotWidth) else slotWidth
-                        val artworkWidth = if (portraitOnly) cardWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, windowWidth, columns)
+                        val artworkWidth = if (card.portrait) minOf(portraitLimit, MatrixLayout.mediaWidth(cardWidth, true, windowWidth, columns))
+                            else minOf(landscapeLimit, cardWidth)
                         MatrixMediaCard(
                             card = card,
                             width = cardWidth,
