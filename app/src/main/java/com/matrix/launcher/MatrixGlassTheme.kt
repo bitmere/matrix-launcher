@@ -13,7 +13,7 @@ internal object MatrixGlass {
     enum class Role { Toolbar, NowPlaying }
     val blurRadius = 18.dp // Never exceed 24dp; raising this requires device measurement. Used by dialog blur-behind.
     val edgeWidth = .75.dp
-    val toolbarCorner = 28.dp
+    val toolbarCorner = 34.dp
     data class Material(val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
     fun panelMaterial(analysis: WallpaperAnalysis, foreground: Color): Material {
         val light = analysis.luminance.toFloat().coerceIn(0f, 1f)
