@@ -296,7 +296,7 @@ private fun matrixControlColors(role: MatrixControlRole, chrome: HomeGlassPolicy
     if (chrome != null) {
         val foreground = Color(chrome.foreground)
         return ButtonDefaults.colors(
-            containerColor = foreground.copy(alpha = matrixButtonFaceAlpha), contentColor = foreground,
+            containerColor = Color.Transparent, contentColor = foreground,
             focusedContainerColor = foreground, focusedContentColor = Color(chrome.focusedGlyph))
     }
     val colors = MaterialTheme.colorScheme

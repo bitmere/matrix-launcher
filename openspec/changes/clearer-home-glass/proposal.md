@@ -1,5 +1,3 @@
 # Clearer Home glass
 
-The TCL Android 14 capture shows little wallpaper detail behind the toolbar.
-Reduce cached wallpaper blur and toolbar tint on API 33+, including CPU fallback.
-Keep Android 12 and 12L styling, contrast checks and bitmap budgets.
+Use a light-reflecting rim and transparent resting controls. Keep white toolbar labels readable by adjusting the dark tint to the brightest sampled pixel. Use cached 4 dp frost on Android 12+ and 8 dp on older TVs. Retain existing memory limits and safe mode.
