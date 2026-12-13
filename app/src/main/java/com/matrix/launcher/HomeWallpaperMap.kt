@@ -98,11 +98,11 @@ internal class HomeChromeSamples(
 
     /** Supplies the same solver and rim region for frost and warped pixels. */
     fun chromeTone(crop: HomeCrop, preferred: Int, tint: Int, fallback: Int,
-                   tintStrength: Double = HomeGlassPolicy.tintAlpha): HomeGlassPolicy.ChromeTone? {
+                   tintStrength: Double = HomeGlassPolicy.tintAlpha, toolbar: Boolean = false): HomeGlassPolicy.ChromeTone? {
         val samples = samples(crop)
         if (samples.isEmpty()) return null
         val rim = HomeCrop(crop.left, crop.top, crop.left + crop.width * .35f, crop.top + crop.height * .25f)
-        return HomeGlassPolicy.chrome(samples, preferred, tint, fallback, samples(rim), tintStrength)
+        return HomeGlassPolicy.chrome(samples, preferred, tint, fallback, samples(rim), tintStrength, toolbar)
     }
 
     fun withDim(override: GlassDim): HomeChromeSamples =

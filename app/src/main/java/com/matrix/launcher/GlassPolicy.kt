@@ -113,8 +113,8 @@ internal object HomeGlassPolicy {
     const val glyphAlpha = .96f
     const val tintAlpha = .08
     // Keep more wallpaper structure for the lens after the two box blur passes.
-    fun wallpaperRadiusDp(sdk: Int) = if (sdk >= 33) 10f else 18f
-    fun toolbarTintAlpha(sdk: Int) = if (sdk >= 33) .10 else .18
+    fun wallpaperRadiusDp(sdk: Int) = if (sdk >= 31) 4f else 8f
+    const val toolbarTintAlpha = .12
     const val dockTintAlpha = .18f
     const val rimAlpha = .18f
     val chromeDim = GlassDim(0f, 0f, 0f)
@@ -164,7 +164,8 @@ internal object HomeGlassPolicy {
     }
 
     fun chrome(samples: List<HomeWallpaperRange>, preferred: Int, tint: Int, fallback: Int,
-               rimSamples: List<HomeWallpaperRange> = samples, tintStrength: Double = tintAlpha): ChromeTone {
+               rimSamples: List<HomeWallpaperRange> = samples, tintStrength: Double = tintAlpha,
+               toolbar: Boolean = false): ChromeTone {
         val candidates = intArrayOf(GlassContrast.onBase(preferred, fallback), white, black)
         if (samples.isEmpty()) {
             val foreground = candidates.firstOrNull { controlsPass(it, fallback, fallback) }
@@ -204,6 +205,12 @@ internal object HomeGlassPolicy {
             }
             return ChromeTone(foreground, GlassContrast.contrastingBase(foreground), rgb, alpha,
                 if (light >= dark) white else black)
+        }
+        // Keep toolbar labels stable across artwork changes. Darken only as far as
+        // required by the brightest filtered pixel under the controls.
+        if (toolbar) {
+            val opacity = GlassContrast.minimumOpacity(0.0) { passes(white, black, it) }
+            return tone(white, black, opacity)
         }
         for (foreground in candidates) {
             if (passes(foreground, black, 0.0)) return tone(foreground, black, 0.0)

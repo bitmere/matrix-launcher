@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.34 — stable
+
+- Browse with a clearer Home toolbar, transparent resting controls, light labels and a curved reflective rim. Wallpaper detail stays visible under the glass.
+- Includes Cinematic Home from 2.7.33. Enable it in Wallpapers to see channel artwork, logos and playback progress as you browse.
+
 ## 2.7.33 — stable
 
 - Turn on Cinematic Home in Wallpapers to see focused titles, channel-provided artwork, descriptions, ratings and progress. The clock and saved wallpaper remain the default.

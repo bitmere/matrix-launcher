@@ -40,6 +40,19 @@ class GlassPolicyTest {
         assertEquals(1.0, rule.alpha, 0.0); assertEquals(0.0, rule.tintAlpha, 0.0)
         assertEquals(0.0, rule.highlightAlpha, 0.0)
     }
+    @Test fun clearToolbarKeepsWhiteLabelsReadableAcrossMixedArtwork() {
+        val black = HomeGlassPolicy.black
+        val white = HomeGlassPolicy.white
+        for (peak in listOf(black, 0xff808080.toInt(), white)) {
+            val tone = HomeGlassPolicy.chrome(listOf(HomeWallpaperRange(black, peak)), black,
+                black, black, tintStrength = HomeGlassPolicy.toolbarTintAlpha, toolbar = true)
+            assertEquals(white, tone.foreground)
+            assertEquals(black, tone.fill)
+            assertTrue(tone.fillAlpha < .75)
+            assertTrue(GlassContrast.ratio(white, GlassContrast.over(tone.fill, tone.fillAlpha, peak)) >= 4.5)
+        }
+    }
+
     @Test fun toolbarUsesTheRoundedCompositeInTheContrastSearch() {
         val samples = intArrayOf(0xff000000.toInt(), 0xff777777.toInt())
         val tone = HomeGlassPolicy.chrome(samples.map { HomeWallpaperRange(it) }, -1, 0xff8ccaff.toInt(), 0xff1c1e24.toInt())

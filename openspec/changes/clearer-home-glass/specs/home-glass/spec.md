@@ -18,8 +18,8 @@ Home SHALL preserve readable controls while revealing more wallpaper detail on A
 
 #### Scenario: Settled Home
 - **WHEN** the wallpaper is ready on API 33 or later
-- **THEN** use 10 dp cached frost and 10% toolbar tint before contrast correction
+- **THEN** use 4 dp cached frost and 12% dark toolbar tint before contrast correction
 
 #### Scenario: Android 12 or 12L
 - **WHEN** Home renders on API 31 or 32
-- **THEN** retain 18 dp frost and 18% toolbar tint
+- **THEN** use the same 4 dp frost with CPU refraction and transparent resting controls
