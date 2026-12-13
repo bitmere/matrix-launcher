@@ -478,10 +478,10 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     provider.title
                 }
                 Column(Modifier.fillMaxSize()) {
-                    if (matchedApps.isNotEmpty()) {
+                    val installedApps: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                             Text(
-                                text = "Installed Apps (${matchedApps.size})",
+                                text = "Installed apps (${matchedApps.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
@@ -496,7 +496,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                     MatrixAppCard(
                                         app = app,
                                         repository = repository,
-                                        width = 160.dp,
+                                        width = 132.dp,
                                         onFocus = { _, _ -> },
                                         modifier = if (index == 0) Modifier.focusRequester(firstApp) else Modifier,
                                         showTitle = true,
@@ -527,9 +527,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         val pageLabel = if (currentPage > 1 || hasMorePages) " · Page $currentPage" else ""
                         MatrixSearchResultsHeading("${results.size} titles found$pageLabel · $providerLabel", summary)
                         val restoreId = focusedCardId?.takeIf { id -> results.any { it.id == id } } ?: results.first().id
-                        val transitions = LocalMatrixCapabilities.current.transitions
-                        val resultsModifier = Modifier.weight(1f).fillMaxWidth()
-                        val resultsGrid: @Composable () -> Unit = {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
                             MatrixMediaGrid(
                                 results,
                                 windowWidth,
@@ -542,6 +540,11 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 open,
                                 Modifier.fillMaxSize()
                             ) {
+                                if (matchedApps.isNotEmpty()) {
+                                    item(key = "installed-apps", contentType = "apps", span = { GridItemSpan(maxLineSpan) }) {
+                                        installedApps()
+                                    }
+                                }
                                 if (currentPage > 1 || hasMorePages) {
                                     item(key = "pagination", contentType = "action", span = { GridItemSpan(maxLineSpan) }) {
                                         Row(
@@ -569,18 +572,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 }
                             }
                         }
-                        if (transitions) {
-                            val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
-                            AnimatedVisibility(
-                                visibleState = visibleState,
-                                modifier = resultsModifier,
-                                enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { 30 }, animationSpec = tween(350))
-                            ) {
-                                resultsGrid()
-                            }
-                        } else {
-                            Box(resultsModifier) { resultsGrid() }
-                        }
+                    } else if (matchedApps.isNotEmpty()) {
+                        installedApps()
                     } else if (cards != null) {
                         Text(
                             text = "No movies or series matching \"$query\" found in $providerLabel.",
@@ -723,8 +716,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         if (resultsFocusToken == 0) return@LaunchedEffect
         if (!cards.isNullOrEmpty()) grid.scrollToItem(0)
         withFrameNanos { }
-        if (matchedApps.isNotEmpty()) firstApp.requestFocus()
-        else if (!cards.isNullOrEmpty()) firstResult.requestFocus()
+        if (!cards.isNullOrEmpty()) firstResult.requestFocus()
+        else if (matchedApps.isNotEmpty()) firstApp.requestFocus()
     }
     LaunchedEffect(provider == null) {
         if (provider != null) {
@@ -979,7 +972,7 @@ private fun MatrixSearchProgress(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MatrixSearchOrb()
+                    MatrixSearchIndicator()
                     Text(
                         text = stringResource(
                             if (isAi) R.string.search_progress_ai_discovery else R.string.search_progress_searching

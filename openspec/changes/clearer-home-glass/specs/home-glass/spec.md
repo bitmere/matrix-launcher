@@ -11,6 +11,13 @@ The launcher SHALL allow viewers to opt in to focused title artwork and details 
 - **WHEN** the image is missing, too small or portrait, or the TV is in safe mode
 - **THEN** retain the usual wallpaper or safe background and keep playback available
 
+### Requirement: Focus and scrolling
+Search SHALL prioritize movie results without reserving a fixed app shelf.
+
+#### Scenario: Mixed results
+- **WHEN** both installed apps and titles match
+- **THEN** focus the first title and place apps after titles in the scrolling grid
+
 ## MODIFIED Requirements
 
 ### Requirement: Home glass clarity

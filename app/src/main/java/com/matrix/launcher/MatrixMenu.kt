@@ -115,7 +115,7 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
                     Box(Modifier.fillMaxWidth(), contentAlignment = if (compact) Alignment.CenterEnd else Alignment.CenterStart) {
                         MatrixButton(onClick = {
                             if (sawMenuDown || android.os.SystemClock.uptimeMillis() - openedAt >= 600L) select(index)
-                        }, role = entry.role,
+                        }, role = entry.role, menuRow = !compact,
                             modifier = (if (compact) Modifier else Modifier.fillMaxWidth())
                                 .then(if (entry.id == restoreId) Modifier.focusRequester(first) else Modifier)
                                 .matrixChoice(entry.checked, entry.selected)

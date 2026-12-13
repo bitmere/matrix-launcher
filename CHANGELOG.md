@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.35 — stable
+
+- Search focuses movies first. Installed apps scroll with mixed results and remain directly accessible for app-only searches.
+- Fit artwork to the available grid height, simplify Settings and Search, and add a moving highlight to focused cards on supported TVs.
+
 ## 2.7.34 — stable
 
 - Browse with a clearer Home toolbar, transparent resting controls, light labels and a curved reflective rim. Wallpaper detail stays visible under the glass.

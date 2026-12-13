@@ -76,21 +76,23 @@ internal object MatrixControlStyle {
         colors.onSurface.copy(alpha = .36f))))
 }
 
-/** Sweep once when focus lands, then hold still: the
- * angle at 360 equals the angle at 0 for the glow shader (sin/cos periodic),
- * so the held frame looks identical to the sweep start and Home draws 0 frames
- * at rest. The glow stays visible long enough to be seen. Read the angle
- * only during drawing. */
+/** Only the focused, visible card draws the reflection. Keep older TVs idle after one pass. */
 @Composable
 internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = true): State<Float> {
     val rotation = remember { Animatable(0f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val visible = LocalMatrixSurfaceVisible.current
-    LaunchedEffect(focused, lifecycle, enabled, visible) {
+    val motion = LocalMatrixCapabilities.current.transitions
+    LaunchedEffect(focused, lifecycle, enabled, visible, motion) {
         rotation.snapTo(0f)
-        if (enabled && visible && focused) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        if (motion && visible && focused) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             rotation.snapTo(0f)
-            rotation.animateTo(360f, tween(1200, easing = LinearEasing))
+            rotation.animateTo(180f, tween(750, easing = LinearEasing))
+            while (enabled) {
+                kotlinx.coroutines.delay(2400)
+                rotation.animateTo(rotation.value + 180f, tween(1400, easing = LinearEasing))
+                if (rotation.value >= 360f) rotation.snapTo(0f)
+            }
         }
     }
     return rotation.asState()
@@ -133,7 +135,8 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
     private val secondary = luminous(palette.secondary)
     private val light = androidx.core.graphics.ColorUtils.blendARGB(primary, android.graphics.Color.WHITE, .30f)
     private val shader = android.graphics.SweepGradient(bounds.centerX(), bounds.centerY(),
-        intArrayOf(primary, light, secondary, primary), null)
+        intArrayOf(primary, light, android.graphics.Color.WHITE, light, secondary, primary),
+        floatArrayOf(0f, .08f, .12f, .16f, .55f, 1f))
     private val plume = android.graphics.SweepGradient(bounds.centerX(), bounds.centerY(),
         intArrayOf(primary and 0x00ffffff, primary, primary and 0x00ffffff, secondary,
             secondary and 0x00ffffff, primary, primary and 0x00ffffff),
@@ -244,7 +247,7 @@ internal class MatrixGlassBorderHolder {
 @Composable
 internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null, role: MatrixControlRole = MatrixControlRole.Action,
-    compact: Boolean = false,
+    compact: Boolean = false, menuRow: Boolean = false,
     content: @Composable RowScope.() -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val minHeight = if (compact) MatrixControlStyle.compactMinHeight else MatrixControlStyle.minHeight
@@ -252,8 +255,8 @@ internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     Button(onClick = onClick, onLongClick = onLongClick, interactionSource = interaction,
         modifier = modifier.matrixFocusScale(interaction).heightIn(min = minHeight),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
-        shape = ButtonDefaults.shape(MatrixControlStyle.shape),
-        colors = matrixControlColors(role), border = matrixControlBorder(role),
+        shape = ButtonDefaults.shape(if (menuRow) RoundedCornerShape(14.dp) else MatrixControlStyle.shape),
+        colors = matrixControlColors(role, menuRow = menuRow), border = matrixControlBorder(role),
         contentPadding = padding) {
         androidx.tv.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge) {
             Spacer(Modifier.height(minHeight - padding.calculateTopPadding() - padding.calculateBottomPadding()))
@@ -292,7 +295,7 @@ internal fun MatrixIconButton(icon: Int, label: String, onClick: () -> Unit,
 }
 
 @Composable
-private fun matrixControlColors(role: MatrixControlRole, chrome: HomeGlassPolicy.ChromeTone? = null): ButtonColors {
+private fun matrixControlColors(role: MatrixControlRole, chrome: HomeGlassPolicy.ChromeTone? = null, menuRow: Boolean = false): ButtonColors {
     if (chrome != null) {
         val foreground = Color(chrome.foreground)
         return ButtonDefaults.colors(
@@ -303,7 +306,7 @@ private fun matrixControlColors(role: MatrixControlRole, chrome: HomeGlassPolicy
     val destructive = role == MatrixControlRole.Destructive
     val (focusedFill, focusedContent) = matrixFocusedControlColors(colors, role)
     return ButtonDefaults.colors(
-        containerColor = if (destructive) colors.errorContainer else MatrixControlStyle.fill(colors),
+        containerColor = if (destructive) colors.errorContainer else if (menuRow) Color.Transparent else MatrixControlStyle.fill(colors),
         contentColor = if (destructive) colors.onErrorContainer else colors.onSurface,
         focusedContainerColor = focusedFill, focusedContentColor = focusedContent)
 }
@@ -342,7 +345,7 @@ internal fun MatrixRowText(title: String, detail: String, modifier: Modifier = M
         Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = MaterialTheme.typography.bodyMedium,
-                color = LocalContentColor.current.copy(alpha = .78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = LocalContentColor.current.copy(alpha = .84f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
