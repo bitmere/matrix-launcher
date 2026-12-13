@@ -110,6 +110,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
 
     val glassSource = LocalMatrixGlassSource.current
     val tier = LocalMatrixCapabilities.current.material
+    val allowMotion = LocalMatrixCapabilities.current.transitions
     val frostReady = wallpaper != null && glassSource?.blurred != null
     val rowGlass = homeFrostTreatment(tier, frostReady)
     val toolbarWarp = toolbarWarpBackend(tier, android.os.Build.VERSION.SDK_INT).takeIf { frostReady }
@@ -235,7 +236,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
         trace?.target = target
         focusMove = scope.launch {
             try {
-                if (!list.shows(target)) list.scrollToItem(index)
+                if (!list.shows(target)) {
+                    if (tier == MatrixMaterialQuality.FULL && allowMotion) list.animateScrollToItem(index)
+                    else list.scrollToItem(index)
+                }
                 if (target == favoritesKey && !dockState.shows(dockTargetKey())) dockState.scrollToItem(dockTargetIndex())
                 withFrameNanos { }
                 if (homeActive && focusedRow == source && (source != "header" || toolbarFocused)) {
