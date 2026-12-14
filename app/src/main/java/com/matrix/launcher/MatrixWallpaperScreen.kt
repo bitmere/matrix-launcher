@@ -76,25 +76,23 @@ private fun MatrixSavedWallpapers(repository: ComposeHomeRepository, windowWidth
     val current = repository.prefs.getString("wallpaper_current", "")
     val cards = remember(files, current) { files.orEmpty().mapIndexed { index, file -> MediaCard(file.absolutePath, "Picture ${index + 1}", file.toURI().toString(), file.absolutePath,
         "matrix.wallpaper", false, 0, 0, if (file.absolutePath == current) "Current wallpaper" else "") } }
-    val cardIds = remember(cards) { cards.map { it.id } }
+    val currentIndex = remember(cards, current) { cards.restoreCardIndex(current) }
     androidx.compose.foundation.layout.Column {
         MatrixPageHeader("Saved wallpapers", back, if (cards.isEmpty()) initial else null)
         when {
             files == null -> MatrixLoadState("Loading saved pictures…", true)
             cards.isEmpty() -> MatrixLoadState("No saved pictures. Import an image or download Commons landscapes first.")
             else -> MatrixMediaGrid(cards, windowWidth, 3, grid,
-                cards.firstOrNull { it.id == repository.prefs.getString("wallpaper_current", "") }?.id ?: cards.first().id,
+                cards[currentIndex].id,
                 initial, { _, _ -> }, { card -> scope.launch {
                     if (repository.wallpapers.select(card.link)) { changed(); back() }
                     else notice("This picture is no longer available.")
                 } }, modifier = androidx.compose.ui.Modifier.weight(1f))
         }
     }
-    LaunchedEffect(cardIds) {
-        if (cards.isNotEmpty()) {
-            val index = cards.indexOfFirst { it.id == repository.prefs.getString("wallpaper_current", "") }.coerceAtLeast(0)
-            grid.scrollToItem(index)
-        }
-        withFrameNanos { };initial.requestFocus()
+    LaunchedEffect(cards, currentIndex) {
+        if (cards.isNotEmpty()) grid.revealCard(currentIndex, cards[currentIndex].id)
+        withFrameNanos { }
+        initial.requestFocus()
     }
 }
