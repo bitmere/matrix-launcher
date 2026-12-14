@@ -456,7 +456,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         title = name
                                                         MatrixAppearance.focusApp(color)
                                                     },
-                                                    modifier = Modifier.focusRequester(itemRequester),
+                                                    modifier = Modifier.glassTarget().focusRequester(itemRequester),
                                                     onLongClick = { appHold(app) }, showTitle = false,
                                                     artworkBounds = if (inspection != null && index == 0) {
                                                         { inspection.firstFavoriteBounds = it }
@@ -464,7 +464,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                             }
                                             item(key = editFavoritesKey, contentType = "action") {
                                                 MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
-                                                    modifier = Modifier.focusRequester(editFavRequester)) {
+                                                    modifier = Modifier.glassTarget().focusRequester(editFavRequester)) {
                                                     focusedRow = favoritesKey
                                                     focusedCard.index = favorites.size
                                                     focusedFavId = editFavoritesKey
@@ -673,12 +673,19 @@ private fun HomeHeader(cinema: MediaCard?, clockProvider: () -> LocalDateTime, l
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
         Box(Modifier.weight(1f)) {
-            if (cinema != null) CinemaHeading(cinema, text)
-            else Column(Modifier.width(IntrinsicSize.Max)) {
-                Text("WELCOME HOME", color = text.color, style = text.style(MaterialTheme.typography.labelLarge),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                HomeClockText(clockProvider, timeFormat, dateFormat, locale, text)
+            val heading: @Composable (MediaCard?) -> Unit = { title ->
+                if (title != null) CinemaHeading(title, text)
+                else Column(Modifier.width(IntrinsicSize.Max)) {
+                    Text("WELCOME HOME", color = text.color, style = text.style(MaterialTheme.typography.labelLarge),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    HomeClockText(clockProvider, timeFormat, dateFormat, locale, text)
+                }
             }
+            if (LocalMatrixCapabilities.current.transitions) {
+                androidx.compose.animation.Crossfade(targetState = cinema,
+                    animationSpec = androidx.compose.animation.core.tween(380), label = "Home title",
+                    content = heading)
+            } else heading(cinema)
         }
         HomeChrome(path, scrolling = scrolling, warpBackend = warpBackend, active = active, onTreatment = onTreatment) { chrome ->
             Row(Modifier.padding(8.dp)
@@ -725,7 +732,7 @@ private fun Tool(icon: Int, label: String, click: () -> Unit, dockEntry: FocusRe
     val labelStyle = MaterialTheme.typography.labelMedium
     val labelHeight = with(LocalDensity.current) { (labelStyle.lineHeight.toDp() + 5.dp).coerceAtLeast(25.dp) }
     Column(Modifier.width(MatrixControlStyle.toolbarSlotWidth), horizontalAlignment = Alignment.CenterHorizontally) {
-        MatrixIconButton(icon, label, click, modifier = modifier.focusRequester(requester).focusProperties { down = dockEntry }
+        MatrixIconButton(icon, label, click, modifier = modifier.glassTarget().focusRequester(requester).focusProperties { down = dockEntry }
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus(requester, label)

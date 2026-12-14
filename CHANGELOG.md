@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.36 — stable
+
+- Home blends wallpaper and movie artwork during transitions. The toolbar and Favorites dock use softer glass with highlights that follow remote focus.
+- Slowed the color sweep around focused cards and added short transitions between panel pages when motion is enabled.
+- Known issue: navigation can still stutter, especially in Settings. We observed this on a TCL Android TV during preview testing.
+
 ## 2.7.35 — stable
 
 - Search focuses movies first. Installed apps scroll with mixed results and remain directly accessible for app-only searches.
