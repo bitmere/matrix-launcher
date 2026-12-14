@@ -119,6 +119,8 @@ internal enum class MatrixAiProvider(
     )
 }
 
+internal data class AiDiscovery(val recommendations: List<AiRecommendation>, val summary: String)
+
 internal data class AiRecommendation(val title: String, val year: String, val type: String, val reason: String, val imdbId: String = "")
 
 /** Inputs shared by the extracted provider workflows; built once by [MatrixAiClient.discover]. */
@@ -156,7 +158,6 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         get() = prefs.getInt(MatrixPrefs.AI_RESULT_COUNT, MatrixPrefs.AI_RESULT_COUNT_DEFAULT).coerceIn(5, 100)
         set(value) { prefs.edit { putInt(MatrixPrefs.AI_RESULT_COUNT, value.coerceIn(5, 100)) }; onConfigurationChanged?.invoke() }
 
-    var lastSummary: String = ""
     var onConfigurationChanged: (() -> Unit)? = null
 
     private val modelsCache = java.util.concurrent.ConcurrentHashMap<String, List<AiModelChoice>>()
@@ -215,7 +216,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
     val ready: Boolean get() = enabled && (apiKey.isNotBlank() || provider == MatrixAiProvider.CUSTOM)
 
     /** Requests structured movie and TV recommendations powered by in-app MCP tools and LLM inference. */
-    suspend fun discover(query: String, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): List<AiRecommendation> = withContext(Dispatchers.IO) {
+    suspend fun discover(query: String, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): AiDiscovery = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         require(key.isNotBlank() || provider == MatrixAiProvider.CUSTOM) { "Enter your AI API key in Settings → Integrations → AI Discovery." }
         val model = activeModel.trim()
@@ -292,32 +293,21 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         return@withContext discoverWithOpenAiCompatible(ctx)
     }
 
-    /** Plain-language synthesis of a discovery result; was a local function inside [discover].
-     * Widened to internal so the extracted provider workflows in MatrixAiProviders.kt can use it. */
-    internal fun updateSummary(
-        recs: List<AiRecommendation>,
-        query: String,
-        explicitYear: String?,
-        isRecency: Boolean,
-        rawResponse: String = ""
-    ) {
-        val extracted = lastExtractedSummary?.takeIf { it.isNotBlank() }
-        if (extracted != null) {
-            lastSummary = extracted.trim()
-            return
-        }
+    /** Keep provider text and its recommendations together across concurrent searches. */
+    internal fun parseDiscovery(raw: String, query: String, explicitYear: String?, isRecency: Boolean): AiDiscovery {
+        var extracted = ""
+        val recs = parseRecommendations(raw, explicitYear) { extracted = it.trim() }
         val scope = when {
             explicitYear != null -> " for $explicitYear"
             isRecency -> " with an emphasis on recent releases"
             else -> ""
         }
-        lastSummary = "Found ${recs.size} recommendations for \"$query\"$scope. Availability depends on the playback app."
+        val fallback = "Found ${recs.size} recommendations for \"$query\"$scope. Availability depends on the playback app."
+        return AiDiscovery(recs, extracted.ifBlank { fallback })
     }
 
-    internal var lastExtractedSummary: String? = null
-
-    internal fun parseRecommendations(raw: String, explicitYear: String? = null): List<AiRecommendation> {
-        lastExtractedSummary = null
+    internal fun parseRecommendations(raw: String, explicitYear: String? = null,
+                                      onSummary: (String) -> Unit = {}): List<AiRecommendation> {
         val withoutThink = if (raw.contains("</think>")) {
             raw.substring(raw.lastIndexOf("</think>") + 8).trim()
         } else if (raw.contains("<think>") && raw.indexOf('[') > raw.indexOf("<think>")) {
@@ -336,7 +326,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
             if (jsonObject != null) {
                 val summaryText = jsonObject.optString("summary").trim()
                 if (summaryText.isNotBlank()) {
-                    lastExtractedSummary = summaryText
+                    onSummary(summaryText)
                 }
                 array = jsonObject.optJSONArray("recommendations")
                     ?: jsonObject.optJSONArray("items")
@@ -355,7 +345,7 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
                     .filter { it.isNotBlank() && !it.startsWith("<") && !it.startsWith("```") && !it.startsWith("{") }
                     .lastOrNull { it.length in 25..300 }
                 if (!introLine.isNullOrBlank()) {
-                    lastExtractedSummary = introLine
+                    onSummary(introLine)
                 }
 
                 val jsonToParse = if (clean.lastIndexOf(']') > start) {

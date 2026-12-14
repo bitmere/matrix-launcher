@@ -82,7 +82,7 @@ private fun MatrixSavedWallpapers(repository: ComposeHomeRepository, windowWidth
         when {
             files == null -> MatrixLoadState("Loading saved pictures…", true)
             cards.isEmpty() -> MatrixLoadState("No saved pictures. Import an image or download Commons landscapes first.")
-            else -> MatrixMediaGrid(cards, windowWidth, 3, grid, repository,
+            else -> MatrixMediaGrid(cards, windowWidth, 3, grid,
                 cards.firstOrNull { it.id == repository.prefs.getString("wallpaper_current", "") }?.id ?: cards.first().id,
                 initial, { _, _ -> }, { card -> scope.launch {
                     if (repository.wallpapers.select(card.link)) { changed(); back() }

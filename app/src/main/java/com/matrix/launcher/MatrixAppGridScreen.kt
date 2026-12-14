@@ -33,7 +33,7 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
             syncedFavorites = ArrayList(snapshot.favorites)
         }
     }
-    val selected = selectedIds.toSet()
+    val selected = remember(selectedIds) { selectedIds.toSet() }
     val first = remember { FocusRequester() }
     var focusedApp by rememberSaveable(page) { mutableStateOf<String?>(null) }
     val ids = remember(snapshot.apps) { snapshot.apps.map { it.id } }
@@ -71,7 +71,13 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
         }
         }
     }
-    LaunchedEffect(page, ids) { if (snapshot.apps.isNotEmpty()) grid.scrollToItem(restoreIndex); withFrameNanos { }; first.requestFocus() }
+    LaunchedEffect(page, ids) {
+        if (ids.isNotEmpty() && grid.layoutInfo.visibleItemsInfo.none { it.key == restoreId }) {
+            grid.scrollToItem(restoreIndex)
+        }
+        withFrameNanos { }
+        first.requestFocus()
+    }
     }
 }
 

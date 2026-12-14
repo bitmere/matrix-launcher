@@ -104,6 +104,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     val searchButton = remember { FocusRequester() }
     val firstResult = remember { FocusRequester() }
     val firstApp = remember { FocusRequester() }
+    val appResults = androidx.compose.foundation.lazy.rememberLazyListState()
     val chipCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val rowCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val grid = rememberLazyGridState()
@@ -180,7 +181,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 cards = resultPage.cards
                 currentPage = resultPage.page
                 hasMorePages = resultPage.hasMore
-                aiSummary = if (selected == MatrixSearchProvider.AI) repository.search.lastAiSummary else ""
+                aiSummary = resultPage.summary
                 focusedCardId = resultPage.cards.firstOrNull()?.id
                 busy = false
                 error = ""
@@ -195,13 +196,13 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (!operation.isCurrent(generation) || !currentCoroutineContext().isActive) return@launch
-                val detail = failure.localizedMessage?.takeIf { it.isNotBlank() } ?: failure.message
-                error = if (failure is CatalogUnavailableException) {
-                    catalogUnavailableText
-                } else {
-                    if (detail != null) detail else "Search unavailable. Check the connection, provider credential and API usage in Settings → Integrations."
+                error = when {
+                    failure is CatalogUnavailableException -> catalogUnavailableText
+                    selected == MatrixSearchProvider.SIMKL -> friendlySimklSearchError(failure)
+                    else -> "Search unavailable. Check your connection and provider settings."
                 }
-                android.util.Log.e("MatrixSearch", "Search error for $selected: $detail", failure)
+                if (matchedApps.isNotEmpty()) resultsFocusToken++
+                android.util.Log.w("MatrixSearch", "Search failed for $selected (${failure.javaClass.simpleName})")
             } finally { if (operation.isCurrent(generation) && currentCoroutineContext().isActive) { busy = false; searchProgress = "" } }
         }
     }
@@ -485,6 +486,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                             )
                             LazyRow(
+                                state = appResults,
                                 cacheWindow = rowCacheWindow,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 contentPadding = PaddingValues(MatrixLayout.focusInset),
@@ -521,7 +523,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         }
                     }
                     if (results.isNotEmpty()) {
-                        val summary = if (provider == MatrixSearchProvider.AI) aiSummary.ifBlank { repository.search.lastAiSummary } else ""
+                        val summary = if (provider == MatrixSearchProvider.AI) aiSummary else ""
                         val pageLabel = if (currentPage > 1 || hasMorePages) " · Page $currentPage" else ""
                         MatrixSearchResultsHeading("${results.size} titles found$pageLabel · $providerLabel", summary)
                         val restoreId = focusedCardId?.takeIf { id -> results.any { it.id == id } } ?: results.first().id
@@ -531,7 +533,6 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 windowWidth,
                                 MatrixSafeMode.effectiveColumns(repository.prefs, repository.safeMode),
                                 grid,
-                                repository,
                                 restoreId,
                                 firstResult,
                                 { _, card -> focusedCardId = card.id },
@@ -570,14 +571,9 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 }
                             }
                         }
-                    } else if (matchedApps.isNotEmpty()) {
+                    } else {
                         installedApps()
-                    } else if (cards != null) {
-                        Text(
-                            text = "No movies or series matching \"$query\" found in $providerLabel.",
-                            modifier = Modifier.padding(8.dp),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -713,6 +709,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     LaunchedEffect(resultsFocusToken) {
         if (resultsFocusToken == 0) return@LaunchedEffect
         if (!cards.isNullOrEmpty()) grid.scrollToItem(0)
+        else if (matchedApps.isNotEmpty()) appResults.scrollToItem(0)
         withFrameNanos { }
         if (!cards.isNullOrEmpty()) firstResult.requestFocus()
         else if (matchedApps.isNotEmpty()) firstApp.requestFocus()
@@ -726,6 +723,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 withFrameNanos { }
                 firstResult.requestFocus()
             } else if (matchedApps.isNotEmpty()) {
+                appResults.scrollToItem(0)
                 withFrameNanos { }
                 firstApp.requestFocus()
             } else {

@@ -191,7 +191,8 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
     }
     LaunchedEffect(title, focusRemoved) {
         val index = entries.indexOfFirst { it.id == restoreId }.coerceAtLeast(0)
-        if (entries.isNotEmpty() && (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0)) {
+        if (entries.isNotEmpty() && (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0) &&
+            list.layoutInfo.visibleItemsInfo.none { it.key == restoreId }) {
             list.scrollToItem(index)
         }
         withFrameNanos { }; first.requestFocus()

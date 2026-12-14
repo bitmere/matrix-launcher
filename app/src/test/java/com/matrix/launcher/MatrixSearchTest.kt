@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MatrixSearchTest {
+    @Test fun localPagesCarryTheirOwnSummaryAndHandleExtremePageNumbers() {
+        val cards = List(25) { MediaCard("$it", "Film $it", "", "") }
+        val first = localSearchPage(cards, 0, "First query")
+        val second = localSearchPage(cards, 2, "Another query")
+        assertEquals("First query", first.summary)
+        assertEquals(24, first.cards.size)
+        assertTrue(first.hasMore)
+        assertEquals("Another query", second.summary)
+        assertEquals(listOf(cards.last()), second.cards)
+        assertFalse(second.hasMore)
+        assertTrue(localSearchPage(cards, Int.MAX_VALUE, "").cards.isEmpty())
+    }
+
     @Test fun compactSearchHeadingReservesAThirdOfTheResultsHeightForTheGrid() {
         assertEquals(42, compactSearchHeadingCap(63))
         assertEquals(21, 63 - compactSearchHeadingCap(63))
@@ -205,10 +218,13 @@ class MatrixSearchTest {
             }
         """.trimIndent()
 
-        val recs = client.parseRecommendations(jsonWithSummary, "2026")
+        val discovery = client.parseDiscovery(jsonWithSummary, "movies", "2026", false)
+        val recs = discovery.recommendations
+        val next = client.parseDiscovery("[]", "comedy", null, false)
+        assertTrue(next.summary.contains("comedy"))
         assertEquals(1, recs.size)
         assertEquals("Project Hail Mary", recs[0].title)
-        assertEquals("I researched confirmed 2026 theatrical and streaming releases, focusing on anticipated sci-fi thrillers and verifying direct playback availability.", client.lastExtractedSummary)
+        assertEquals("I researched confirmed 2026 theatrical and streaming releases, focusing on anticipated sci-fi thrillers and verifying direct playback availability.", discovery.summary)
     }
 
     @Test fun aiProviderDefaultsAndModels() {

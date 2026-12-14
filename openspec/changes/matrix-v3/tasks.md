@@ -1,0 +1,4 @@
+- [x] Unify cached page handling and isolate summaries.
+- [x] Run the glass sampler in the JVM test and remove the unused grid overload.
+- [x] Separate focus lighting and preserve visible list positions.
+- [ ] Verify the exact signed candidate on the TCL before public release.
