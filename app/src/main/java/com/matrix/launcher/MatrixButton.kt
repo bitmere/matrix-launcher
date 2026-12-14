@@ -85,11 +85,11 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
     val visible = LocalMatrixSurfaceVisible.current
     val motion = LocalMatrixCapabilities.current.transitions
     LaunchedEffect(focused, lifecycle, enabled, visible, motion) {
-        rotation.snapTo(0f)
-        if (motion && visible && focused) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        if (!motion || !visible || !focused) rotation.snapTo(0f)
+        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             rotation.snapTo(0f)
-            // A short drift on entry, then a slow half-turn only on qualified TVs.
-            rotation.animateTo(36f, tween(1800, easing = LinearEasing))
+            // Constrained TVs share the short focus transition instead of redrawing for 1.8 s.
+            rotation.animateTo(if (enabled) 36f else 5f, tween(if (enabled) 1800 else 250, easing = LinearEasing))
             while (enabled) {
                 kotlinx.coroutines.delay(3600)
                 rotation.animateTo(rotation.value + 180f, tween(7200, easing = LinearEasing))

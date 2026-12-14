@@ -94,19 +94,3 @@ internal fun MatrixMediaGrid(
         }
     }
 }
-
-/** Compatibility overload for secondary screens still passing [repository]. */
-@Composable
-internal fun MatrixMediaGrid(
-    cards: List<MediaCard>,
-    windowWidth: androidx.compose.ui.unit.Dp,
-    columns: Int,
-    state: LazyGridState,
-    @Suppress("UNUSED_PARAMETER") repository: ComposeHomeRepository,
-    restoreId: String?,
-    initial: FocusRequester,
-    focused: (Int, MediaCard) -> Unit,
-    open: (MediaCard) -> Unit,
-    modifier: Modifier = Modifier,
-    footer: LazyGridScope.() -> Unit = {},
-) = MatrixMediaGrid(cards, windowWidth, columns, state, restoreId, initial, focused, open, modifier, footer)

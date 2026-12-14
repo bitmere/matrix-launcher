@@ -3,6 +3,7 @@ package com.matrix.launcher
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -55,7 +56,7 @@ private suspend fun Context.landscape(card: MediaCard, width: Int): Bitmap? {
         val cropWidth = minOf(bitmap.width, bitmap.height * 16 / 9)
         val cropHeight = cropWidth * 9 / 16
         // Shade once before sampling contrast. Never paint into Coil's shared bitmap.
-        val output = Bitmap.createBitmap(cropWidth, cropHeight, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(cropWidth, cropHeight)
         val canvas = Canvas(output)
         canvas.drawBitmap(bitmap, (cropWidth - bitmap.width) / 2f, (cropHeight - bitmap.height) / 2f, null)
         val shade = Paint().apply {

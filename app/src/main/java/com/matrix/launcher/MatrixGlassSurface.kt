@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -115,6 +117,7 @@ internal fun HomeChrome(
                     fill.copy(alpha = safeAlpha + (fill.alpha - safeAlpha) * source.fraction.value)
                 } else homeChromeFrameFill(fill, solidFill, solved?.first, verified() && !scrollingNow(), size)
             })) {
+        FocusLight(light, treatment)
         CompositionLocalProvider(LocalLight provides light) { content(current) }
     }
 }
@@ -208,11 +211,13 @@ internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier,
         .homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
             fill, rim, shadow = true, warp = lens),
     ) {
+        FocusLight(light, path)
         CompositionLocalProvider(LocalLight provides light) { content() }
     }
 }
 
 private class GlassLight {
+    var hasFocus by mutableStateOf(false)
     var parent: LayoutCoordinates? = null
     var center by mutableFloatStateOf(.28f)
     fun track(child: LayoutCoordinates?) {
@@ -241,6 +246,37 @@ internal fun Modifier.glassTarget(): Modifier {
     }
 }
 
+/** Animate the glints independently of wallpaper sampling, panel contrast and card layout. */
+@Composable
+private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
+    if (path == HeaderTreatment.SOLID || !LocalMatrixSurfaceVisible.current ||
+        !LocalMatrixCapabilities.current.transitions) return
+    val lightX = animateFloatAsState(tracker.center, tween(380), label = "Glass focus")
+    val intensity = animateFloatAsState(if (tracker.hasFocus) 1f else 0f, tween(240), label = "Glass light")
+    Spacer(Modifier.matchParentSize().graphicsLayer {}.drawWithCache {
+        val radius = size.height.coerceAtLeast(1f)
+        val focusLight = Brush.radialGradient(
+            0f to Color(0x68FFF9EC), .28f to Color(0x32F1FAFF), 1f to Color.Transparent,
+            center = Offset.Zero, radius = radius)
+        fun DrawScope.reflect(x: Float, y: Float, strength: Float, depth: Float) {
+            withTransform({
+                translate(x, y)
+                scale(1.24f, depth, Offset.Zero)
+            }) {
+                drawRect(focusLight, Offset(-radius, -radius), Size(radius * 2f, radius * 2f), alpha = strength)
+            }
+        }
+        onDrawBehind {
+            val light = intensity.value
+            if (light > 0f) {
+                val x = lightX.value * size.width
+                reflect(x - radius * .18f, 0f, light * .82f, .22f)
+                reflect(x + radius * .18f, size.height, light * .55f, .16f)
+            }
+        }
+    })
+}
+
 @Composable
 private fun Modifier.homeGlass(
     tracker: GlassLight,
@@ -266,27 +302,11 @@ private fun Modifier.homeGlass(
     val panel = remember { RectF() }
     val warpPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val display = if (path != HeaderTreatment.SOLID) source?.size ?: IntSize.Zero else IntSize.Zero
-    // Only move cached light across the lens. Remote focus never invalidates the wallpaper raster.
-    var hasFocus by remember { mutableStateOf(false) }
-    val lightX = animateFloatAsState(tracker.center, tween(380), label = "Glass focus")
-    val intensity = animateFloatAsState(if (hasFocus) 1f else 0f, tween(240), label = "Glass light")
     return then(shadowModifier).clip(shape)
         .onGloballyPositioned { tracker.parent = it }
-        .onFocusChanged { hasFocus = it.hasFocus }.drawWithCache {
+        .onFocusChanged { tracker.hasFocus = it.hasFocus }.drawWithCache {
         panel.set(0f, 0f, size.width, size.height)
         val rimBase = rim.copy(alpha = 1f)
-        val radius = size.height.coerceAtLeast(1f)
-        val focusLight = Brush.radialGradient(
-            0f to Color(0x68FFF9EC), .28f to Color(0x32F1FAFF), 1f to Color.Transparent,
-            center = Offset.Zero, radius = radius)
-        fun DrawScope.reflect(x: Float, y: Float, strength: Float, depth: Float) {
-            withTransform({
-                translate(x, y)
-                scale(1.24f, depth, Offset.Zero)
-            }) {
-                drawRect(focusLight, Offset(-radius, -radius), Size(radius * 2f, radius * 2f), alpha = strength)
-            }
-        }
         // Fade reflected light across the surface without a separate perimeter stroke.
         val reflection = Brush.radialGradient(
             colors = listOf(Color.White.copy(alpha = if (rimBase == Color.Black) .045f else .095f), Color.Transparent),
@@ -319,12 +339,6 @@ private fun Modifier.homeGlass(
             }
             if (frame != HeaderTreatment.SOLID) {
                 drawRect(reflection)
-                val light = intensity.value
-                if (light > 0f) {
-                    val x = lightX.value * size.width
-                    reflect(x - radius * .18f, 0f, light * .82f, .22f)
-                    reflect(x + radius * .18f, size.height, light * .55f, .16f)
-                }
             }
             drawContent()
             currentOnTreatment?.invoke(frame)

@@ -24,7 +24,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** Holds a bounded toolbar image and bounds scanned from that same image. */
@@ -180,44 +179,17 @@ private fun prepareLensPatch(patch: Bitmap, source: Bitmap, frost: Bitmap, geome
 }
 
 private suspend fun renderCpuToolbarWarp(patch: Bitmap, geometry: ToolbarWarpGeometry): Bitmap {
-    val crop = geometry.crop
-    val width = geometry.width
-    val height = geometry.height
-    val pixels = IntArray(width * height)
-    patch.getPixels(pixels, 0, width, 0, 0, width, height)
-    return writeToolbarRaster(geometry) { y, row ->
-        geometry.sampleRow(y, row) { sx, sy ->
-            bilinear(pixels, width, height, (sx - crop.left) / geometry.pixelWidth - .5f,
-                (sy - crop.top) / geometry.pixelHeight - .5f)
-        }
-    }
+    val pixels = IntArray(geometry.width * geometry.height)
+    patch.getPixels(pixels, 0, geometry.width, 0, 0, geometry.width, geometry.height)
+    return writeToolbarRaster(geometry) { y, row -> sampleLensRow(geometry, pixels, y, row) }
 }
 
-/** Runs the CPU lens between a pixel source and a row writer. */
-internal inline fun <T> renderCpuToolbarWarp(
-    geometry: ToolbarWarpGeometry,
-    frostWidth: Int,
-    frostHeight: Int,
-    readPatch: (IntArray, Int, Int, Int, Int) -> Unit,
-    write: ((Int, IntArray) -> Unit) -> T,
-): T? {
-    val crop = geometry.crop
-    val scaleX = geometry.frostX
-    val scaleY = geometry.frostY
-    // Refraction pulls inward. A one-texel halo covers both bilinear neighbors.
-    val left = floor(crop.left * scaleX - .5f).toInt().coerceAtLeast(0)
-    val top = floor(crop.top * scaleY - .5f).toInt().coerceAtLeast(0)
-    val right = (floor(crop.right * scaleX - .5f).toInt() + 2).coerceAtMost(frostWidth)
-    val bottom = (floor(crop.bottom * scaleY - .5f).toInt() + 2).coerceAtMost(frostHeight)
-    val width = right - left
-    val height = bottom - top
-    if (width <= 0 || height <= 0 || width.toLong() * height > ToolbarWarpGeometry.maxPixels) return null
-    val pixels = IntArray(width * height)
-    readPatch(pixels, left, top, width, height)
-    return write { y, row ->
-        geometry.sampleRow(y, row) { sx, sy ->
-            bilinear(pixels, width, height, sx * scaleX - left - .5f, sy * scaleY - top - .5f)
-        }
+/** Production and JVM tests sample the same bounded, panel-local patch. */
+internal fun sampleLensRow(geometry: ToolbarWarpGeometry, pixels: IntArray, y: Int, row: IntArray) {
+    geometry.sampleRow(y, row) { sx, sy ->
+        bilinear(pixels, geometry.width, geometry.height,
+            (sx - geometry.crop.left) / geometry.pixelWidth - .5f,
+            (sy - geometry.crop.top) / geometry.pixelHeight - .5f)
     }
 }
 

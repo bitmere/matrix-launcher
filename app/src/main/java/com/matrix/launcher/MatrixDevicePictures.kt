@@ -104,7 +104,7 @@ internal fun MatrixDevicePictures(page: String, repository: ComposeHomeRepositor
             !allowed || permissionLost -> MatrixLoadState("$permissionLabel access is off. Go back to App permissions or Choose image.")
             failure -> MatrixLoadState("Cannot load the TV image index. Go back and refresh, or choose an image.")
             cards.isEmpty() -> MatrixLoadState("No indexed pictures in this album within the 10 MB limit. Go back to Choose image, or share an image into Matrix.")
-            else -> MatrixMediaGrid(cards, windowWidth, 3, grid, repository, cards.first().id, initial, { _, _ -> }, { card ->
+            else -> MatrixMediaGrid(cards, windowWidth, 3, grid, cards.first().id, initial, { _, _ -> }, { card ->
                 if (!busy) scope.launch {
                     busy = true
                     try {

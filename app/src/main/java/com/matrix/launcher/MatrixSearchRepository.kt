@@ -7,6 +7,8 @@ import com.matrix.launcher.core.MediaLinks
 import com.matrix.launcher.core.SimklRequestPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -19,7 +21,7 @@ import org.json.JSONObject
 
 internal class CatalogUnavailableException(cause: Throwable? = null) : Exception("Catalog unavailable", cause)
 
-internal data class SearchPage(val cards: List<MediaCard>, val page: Int, val hasMore: Boolean)
+internal data class SearchPage(val cards: List<MediaCard>, val page: Int, val hasMore: Boolean, val summary: String = "")
 
 internal const val SEARCH_PAGE_SIZE = 24
 
@@ -113,7 +115,6 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
     }
     private val suggestionsLock = Any()
     @Volatile private var simklLookupBlockedUntil: Long = 0L
-    @Volatile var lastAiSummary: String = ""
     var tmdbKey: String
         get() = prefs.getString("tmdb_api_key", "").orEmpty()
         set(value) { prefs.edit { putString("tmdb_api_key", value.trim()) }; clearCache() }
@@ -272,19 +273,28 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         val query = rawQuery.trim().replace(WHITESPACE_REGEX, " ")
         require(query.length in 2..120) { "Enter 2–120 characters." }
         val key = searchCacheKey(provider, rawQuery)
-        val now = System.currentTimeMillis()
-        val saved = cachedSearchEntry(key, forceRefresh)
-        if (saved != null) {
-            if (provider == MatrixSearchProvider.AI) lastAiSummary = saved.aiSummary
-            return@withContext saved.cards
+        loadCards(key, provider, query, onProgress, forceRefresh).cards
+    }
+
+    private suspend fun loadCards(key: String, provider: MatrixSearchProvider, query: String,
+                                  onProgress: ((String) -> Unit)?, forceRefresh: Boolean): Cached {
+        cachedSearchEntry(key, forceRefresh)?.let { return it }
+        fun resultOf(cards: List<MediaCard>) = Cached(System.currentTimeMillis(), cards.distinctBy { it.id })
+        val result = when (provider) {
+            MatrixSearchProvider.AI -> searchAi(query, onProgress, forceRefresh)
+            MatrixSearchProvider.CATALOG -> resultOf(cinemetaSearch(query, onProgress).getOrElse {
+                if (it is CancellationException) throw it
+                throw CatalogUnavailableException(it)
+            })
+            MatrixSearchProvider.SIMKL -> resultOf(simklPage(query, 1).first)
+            MatrixSearchProvider.TMDB -> resultOf(tmdb(query))
         }
-        fetchProviderCards(provider, query, onProgress, forceRefresh).also {
-            if (it.isNotEmpty()) {
-                addRecentSearch(query)
-                val summary = if (provider == MatrixSearchProvider.AI) lastAiSummary else ""
-                synchronized(cache) { cache[key] = Cached(now, it, summary) }
-            }
+        currentCoroutineContext().ensureActive()
+        if (result.cards.isNotEmpty()) {
+            addRecentSearch(query)
+            synchronized(cache) { cache[key] = result }
         }
+        return result
     }
 
     /** SIMKL and TMDB paginate remotely. Catalog and AI paginate cached results. */
@@ -301,6 +311,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             if (saved != null) return@withContext SearchPage(saved.cards, safePage, saved.hasMore)
             val (results, hasMore) = if (provider == MatrixSearchProvider.SIMKL) simklPage(query, safePage)
                 else tmdbPage(query, safePage)
+            currentCoroutineContext().ensureActive()
             val cards = results.distinctBy { it.id }
             if (cards.isNotEmpty()) {
                 addRecentSearch(query)
@@ -308,42 +319,9 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             }
             return@withContext SearchPage(cards, safePage, hasMore)
         }
-        val saved = cachedSearchEntry(key, forceRefresh)
-        val allCards = if (saved != null) {
-            if (provider == MatrixSearchProvider.AI) lastAiSummary = saved.aiSummary
-            saved.cards
-        } else {
-            fetchProviderCards(provider, query, onProgress, forceRefresh).also {
-                if (it.isNotEmpty()) {
-                    addRecentSearch(query)
-                    val summary = if (provider == MatrixSearchProvider.AI) lastAiSummary else ""
-                    synchronized(cache) { cache[key] = Cached(now, it, summary) }
-                }
-            }
-        }
-        val from = (safePage - 1) * SEARCH_PAGE_SIZE
-        val pageCards = if (from < allCards.size) {
-            allCards.subList(from, minOf(from + SEARCH_PAGE_SIZE, allCards.size)).toList()
-        } else {
-            emptyList()
-        }
-        val hasMore = from + SEARCH_PAGE_SIZE < allCards.size
-        SearchPage(pageCards, safePage, hasMore)
+        val result = loadCards(key, provider, query, onProgress, forceRefresh)
+        return@withContext localSearchPage(result.cards, safePage, result.aiSummary)
     }
-
-    private suspend fun fetchProviderCards(
-        provider: MatrixSearchProvider,
-        query: String,
-        onProgress: ((String) -> Unit)?,
-        forceRefresh: Boolean
-    ): List<MediaCard> = when (provider) {
-        MatrixSearchProvider.CATALOG -> cinemetaSearch(query, onProgress).getOrElse {
-            throw CatalogUnavailableException(it)
-        }
-        MatrixSearchProvider.SIMKL -> simklPage(query, 1).first
-        MatrixSearchProvider.TMDB -> tmdb(query)
-        MatrixSearchProvider.AI -> searchAi(query, onProgress, forceRefresh)
-    }.distinctBy { it.id }
 
     private suspend fun simklPage(query: String, page: Int): Pair<List<MediaCard>, Boolean> = simklGate.withLock {
         try {
@@ -385,14 +363,12 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
      * Executes AI natural-language discovery and resolves high-resolution posters, verified release
      * years, and IMDb/TMDB/SIMKL ratings in parallel with a bounded concurrency throttle.
      */
-    private suspend fun searchAi(query: String, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): List<MediaCard> = coroutineScope {
-        lastAiSummary = ""
+    private suspend fun searchAi(query: String, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): Cached = coroutineScope {
         onProgress?.invoke("Consulting ${ai.activeModel} (${ai.provider.label})…")
-        val recommendations = ai.discover(query, onProgress, forceRefresh)
-        lastAiSummary = ai.lastSummary
+        val (recommendations, summary) = ai.discover(query, onProgress, forceRefresh)
         val total = recommendations.size
         onProgress?.invoke("Resolving posters for $total recommendations…")
-        val throttle = kotlinx.coroutines.sync.Semaphore(12)
+        val throttle = Semaphore(6)
         var resolvedCount = 0
         // Per-search memos (D-02): repeated titles share lookups within this one
         // search; the memos die with the call, so nothing goes stale.
@@ -419,9 +395,10 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             }
         }.awaitAll()
         val currentCalYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        recommendations.map { rec ->
+        val cards = recommendations.map { rec ->
             buildAiCard(rec, resolvedByKey[ResolutionKey(cleanTitle(rec.title), rec.type, rec.year, rec.imdbId)], currentCalYear)
-        }
+        }.distinctBy { it.id }
+        Cached(System.currentTimeMillis(), cards, summary)
     }
 
     /** Resolves one recommendation to its poster card (D-02). Called once per
@@ -820,4 +797,11 @@ internal fun matchRecommendation(rec: AiRecommendation, candidates: List<MediaCa
     if (rec.year.isBlank()) return typed.firstOrNull()
     return typed.firstOrNull { matchesYear(rec.year, it.metadata.substringBefore("\n").substringBefore(" · "), 0) }
         ?: typed.firstOrNull { matchesYear(rec.year, it.metadata.substringBefore("\n").substringBefore(" · "), 1) }
+}
+
+internal fun localSearchPage(cards: List<MediaCard>, page: Int, summary: String): SearchPage {
+    val safePage = page.coerceAtLeast(1)
+    val from = ((safePage - 1L) * SEARCH_PAGE_SIZE).coerceAtMost(cards.size.toLong()).toInt()
+    val end = from + minOf(SEARCH_PAGE_SIZE, cards.size - from)
+    return SearchPage(cards.subList(from, end).toList(), safePage, end < cards.size, summary)
 }
