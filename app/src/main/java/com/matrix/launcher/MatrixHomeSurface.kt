@@ -55,6 +55,11 @@ import com.matrix.launcher.core.HomeCardSizing
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.CachePolicy
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -81,7 +86,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val focusArtwork = rememberMatrixArtworkFocus(repository, active)
     val initialFocus = remember { FocusRequester() }
     // Keep the next viewport prepared so vertical moves do not have to compose an entire row at once.
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .35f, behindFraction = .5f) }
     val list = rememberLazyListState()
     val dockCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
     val dockState = rememberLazyListState()
@@ -328,6 +333,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 val viewportHeight = maxHeight
                 val dockWidth = MatrixLayout.cardWidth(maxWidth, columns, MatrixLayout.channelInset)
                 val mediaWidth = MatrixLayout.cardWidth(maxWidth, mediaColumns, MatrixLayout.channelInset)
+                if (active && tier != MatrixMaterialQuality.CHEAP) {
+                    WarmNextPoster(list, contentRows, favoritesIndex, mediaWidth, availableWidth, mediaColumns)
+                }
                 val typography = MaterialTheme.typography
                 val density = LocalDensity.current
                 val favoriteGap = 20.dp
@@ -587,6 +595,36 @@ private object AtomicRowBringIntoViewElement : ModifierNodeElement<AtomicRowBrin
     }
     override fun equals(other: Any?) = other === this
     override fun hashCode() = System.identityHashCode(this)
+}
+
+internal fun nextPoster(rows: List<MediaRow>, lastVisible: Int, favoritesIndex: Int): MediaCard? {
+    if (lastVisible < favoritesIndex) return null
+    return rows.getOrNull(lastVisible - favoritesIndex)?.cards?.firstOrNull()
+        ?.takeIf { !it.isSeeAllCard() && it.image.channelArt() != null }
+}
+
+/** Warm only the next poster from local storage. Never start speculative network traffic. */
+@Composable
+private fun WarmNextPoster(list: LazyListState, rows: List<MediaRow>, favoritesIndex: Int,
+                           width: Dp, available: Dp, columns: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val density = LocalDensity.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val state by lifecycle.lifecycle.currentStateFlow.collectAsState()
+    if (!state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) || rows.isEmpty()) return
+    LaunchedEffect(list, rows, favoritesIndex, density, width, available, columns) {
+        snapshotFlow {
+            if (list.isScrollInProgress) null else list.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+        }.collectLatest { last ->
+            val card = nextPoster(rows, last ?: return@collectLatest, favoritesIndex) ?: return@collectLatest
+            delay(240)
+            val w = with(density) { MatrixLayout.mediaWidth(width, card.portrait, available, columns).roundToPx() }
+            if (w <= 0) return@collectLatest
+            val h = (w * if (card.portrait) 1.5f else 9f / 16f).toInt().coerceAtLeast(1)
+            context.imageLoader.execute(ImageRequest.Builder(context).data(card.image).size(w, h)
+                .allowRgb565(true).networkCachePolicy(CachePolicy.DISABLED).build())
+        }
+    }
 }
 
 @Composable

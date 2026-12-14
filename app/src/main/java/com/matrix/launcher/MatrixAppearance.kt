@@ -42,14 +42,15 @@ internal fun MatrixPanel(wide: Boolean = false, page: String = "", depth: Int = 
         val motion = LocalMatrixCapabilities.current.transitions
         var previousDepth by remember { mutableIntStateOf(0) }
         val offset = remember(page, depth, motion) {
-            Animatable(if (!motion || depth == previousDepth) 0f else if (depth < previousDepth) -1f else 1f)
+            Animatable(if (!motion || previousDepth == 0 || depth == previousDepth) 0f else if (depth < previousDepth) -1f else 1f)
         }
         SideEffect { previousDepth = depth }
         LaunchedEffect(offset) {
             if (offset.value != 0f) offset.animateTo(0f, tween(210))
         }
         val direction = if (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-        val slide = if (motion && depth > 0) Modifier.graphicsLayer {
+        val entering = remember(offset) { offset.value != 0f }
+        val slide = if (entering) Modifier.graphicsLayer {
             translationX = direction * 14.dp.toPx() * offset.value
         } else Modifier
         Box(Modifier.fillMaxSize().then(slide)
