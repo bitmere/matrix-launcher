@@ -4,16 +4,16 @@ For repository navigation, see the [documentation index](README.md) and [tool in
 
 ## Project State Overview
 - **Repository**: `matrix-launcher` (Independent Kotlin / Jetpack Compose for Android TV).
-- **Current Version**: `v3.0.0` (`versionCode 204`, `releaseChannel=stable`).
+- **Current Version**: `v3.0.1` (`versionCode 205`, `releaseChannel=stable`).
 - **Target Device**: TCL Android 14 TV. Confirm the current serial with `adb devices -l`.
 - **Application Package**: `com.matrix.launcher`
 - **Main Activity**: `com.matrix.launcher.ComposeHomeActivity` (alias: `com.gathin.tvhome.ComposeHomeActivity`).
 
 ---
 
-## Resume here ? Matrix 3.0.0
+## Resume here ? Matrix 3.0.1
 
-The v3 source uses version code 204, the existing application ID and the existing preference keys. Confirm the live version on the [releases page](https://github.com/bitmere/matrix-launcher/releases/latest) and check the installed version with ADB. Read AGENTS.md, inspect the working tree and fetch main before starting the next change.
+Quick Actions uses the measured lens for contrast with a local highlight roll-off. Favorites retains its separate tint and shading. The signed 3.0.0 draft was superseded before publication. The v3 source uses version code 205, the existing application ID and the existing preference keys. Confirm the live version on the [releases page](https://github.com/bitmere/matrix-launcher/releases/latest) and check the installed version with ADB. Read AGENTS.md, inspect the working tree and fetch main before starting the next change.
 
 - AI discovery now returns summaries with each response. MatrixSearchRepository shares one cache path for local pages. MatrixSearchTest covers summary isolation and pagination bounds.
 - Home draws the moving reflection separately. Reduced motion suppresses this animation. The CPU glass test uses the same sampleLensRow function as the app. The shared media grid no longer accepts an unused repository.

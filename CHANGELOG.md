@@ -1,6 +1,8 @@
 # Changelog
 
-## 3.0.0 ? stable
+## 3.0.1 ? stable
+
+- Quick Actions uses lighter glass with local highlight control and contrast checks for white labels. Favorites keeps its existing glass.
 
 - AI Search keeps each summary with its own results, including cached pages. Matching installed apps remain accessible when an online lookup fails.
 - Returning to a visible app or Settings option avoids an unnecessary scroll. Home draws focus reflections separately and respects reduced motion.

@@ -173,7 +173,7 @@ private fun prepareLensPatch(patch: Bitmap, source: Bitmap, frost: Bitmap, geome
     paint.alpha = 202
     canvas.drawBitmap(frost, null, display, paint)
     paint.colorFilter = null
-    paint.alpha = 144
+    paint.alpha = if (geometry.request.quickActions) 48 else 144
     paint.shader = LinearGradient(0f, 0f, 0f, display.bottom, key.dim.stops, null, Shader.TileMode.CLAMP)
     canvas.drawRect(display, paint)
 }
@@ -214,6 +214,21 @@ private fun bilinear(pixels: IntArray, width: Int, height: Int, x: Float, y: Flo
     return HomeGlassPolicy.black or channel(16) or channel(8) or channel(0)
 }
 
+// Roll off bright scenery locally so a small sky patch does not darken the entire
+// toolbar. This runs once per cached raster, before the existing contrast check.
+private val quickActionLevels = IntArray(256) { value ->
+    val high = (value - 88).coerceAtLeast(0)
+    if (high == 0) value + 8 else 96 + (high * 56 + (high + 56) / 2) / (high + 56)
+}
+
+internal fun balanceQuickActions(row: IntArray) {
+    for (i in row.indices) {
+        val pixel = row[i]
+        row[i] = HomeGlassPolicy.black or (quickActionLevels[pixel ushr 16 and 255] shl 16) or
+            (quickActionLevels[pixel ushr 8 and 255] shl 8) or quickActionLevels[pixel and 255]
+    }
+}
+
 /** Writes opaque sRGB pixels with one row of scratch and releases aborted outputs. */
 internal suspend inline fun writeToolbarRaster(
     geometry: ToolbarWarpGeometry,
@@ -226,6 +241,7 @@ internal suspend inline fun writeToolbarRaster(
         for (y in 0 until geometry.height) {
             coroutineContext.ensureActive()
             readRow(y, row)
+            if (geometry.request.quickActions) balanceQuickActions(row)
             bitmap.setPixels(row, 0, row.size, 0, y, row.size, 1)
         }
         return bitmap

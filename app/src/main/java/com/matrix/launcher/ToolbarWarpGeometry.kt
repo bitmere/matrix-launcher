@@ -14,6 +14,7 @@ internal data class ToolbarWarpRequest(
     val crop: HomeCrop,
     val cornerPx: Float,
     val backend: ToolbarWarpBackend,
+    val quickActions: Boolean = true,
 ) {
     val source get() = publication.key
 }

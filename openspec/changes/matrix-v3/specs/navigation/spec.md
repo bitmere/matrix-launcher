@@ -13,3 +13,7 @@ Home SHALL respect reduced motion while keeping remote focus visible.
 #### Scenario: Reduced motion is active
 - **WHEN** focus moves between cards
 - **THEN** skip animated glass glints and retain the selected control highlight
+
+#### Scenario: Quick Actions on mixed artwork
+- **WHEN** the toolbar lens is ready
+- **THEN** use the displayed lens for contrast, roll off highlights before measurement and keep the Favorites treatment independent
