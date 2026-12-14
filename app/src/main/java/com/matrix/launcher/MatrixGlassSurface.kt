@@ -102,10 +102,9 @@ internal fun HomeChrome(
         crop.value == solved.first && source.size.width == frost.key.displayWidth &&
         source.size.height == frost.key.displayHeight
     val paintedWarp = warped?.takeIf { treatment == it.request.backend.treatment }
-    val fillAlpha = if (toolbar && paintedWarp != null) {
-        maxOf(current.fillAlpha, frostTone?.takeIf { it.first == paintedWarp.request.crop }?.second?.fillAlpha ?: .68)
-    } else current.fillAlpha
-    val fill = Color(current.fill).copy(alpha = fillAlpha.toFloat())
+    // The prepared lens already contains the frost. Its measured pixels determine
+    // contrast once settled. Only transitions need the conservative composite below.
+    val fill = Color(current.fill).copy(alpha = current.fillAlpha.toFloat())
     val solidFill = Color(GlassContrast.contrastingBase(current.foreground))
 
     val light = remember { GlassLight() }
@@ -148,26 +147,26 @@ private fun rememberChromeTone(
 /** Requests a new raster only when the held source, relative crop or lens configuration changes. */
 @Composable
 private fun rememberToolbarWarp(
-    source: MatrixGlassSource?, crop: State<HomeCrop?>, backend: ToolbarWarpBackend?, cornerPx: Float, active: Boolean, settle: Boolean = false,
+    source: MatrixGlassSource?, crop: State<HomeCrop?>, backend: ToolbarWarpBackend?, cornerPx: Float, active: Boolean, quickActions: Boolean = true,
 ): ToolbarWarpFrame? {
     val prepared = remember(source) { mutableStateOf<ToolbarWarpFrame?>(null) }
     val latestBackend by rememberUpdatedState(backend)
     val latestCorner by rememberUpdatedState(cornerPx)
     val activeNow by rememberUpdatedState(active)
-    val request = remember(source, crop) {
+    val request = remember(source, crop, quickActions) {
         computedStateOf {
             val owner = source ?: return@computedStateOf null
             val frost = owner.homeFrost ?: return@computedStateOf null
             val key = frost.key
             if (owner.size.width != key.displayWidth || owner.size.height != key.displayHeight) return@computedStateOf null
             ToolbarWarpRequest(frost.publication, crop.value ?: return@computedStateOf null,
-                latestCorner, latestBackend ?: return@computedStateOf null)
+                latestCorner, latestBackend ?: return@computedStateOf null, quickActions)
         }
     }
     LaunchedEffect(source, request) {
         if (source == null) return@LaunchedEffect
         collectToolbarWarps({ request.value }, { pending ->
-            if (settle) kotlinx.coroutines.delay(140)
+            if (!pending.quickActions) kotlinx.coroutines.delay(140)
             source.prepareToolbar(pending)
         }, discard = { it.bitmap.recycle() },
             canPrepare = { it.backend != ToolbarWarpBackend.AGSL || activeNow }) {
@@ -205,7 +204,7 @@ internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier,
     val backend = ToolbarWarpBackend.CPU.takeIf {
         visible && dockFrost != null && android.os.Build.VERSION.SDK_INT >= 31
     }
-    val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, settle = true)
+    val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, quickActions = false)
     val light = remember { GlassLight() }
     Box(modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
         .homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,

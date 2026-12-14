@@ -40,6 +40,20 @@ class GlassPolicyTest {
         assertEquals(1.0, rule.alpha, 0.0); assertEquals(0.0, rule.tintAlpha, 0.0)
         assertEquals(0.0, rule.highlightAlpha, 0.0)
     }
+    @Test fun quickActionsLiftShadowsWithoutLettingBrightSkyDimTheWholeToolbar() {
+        val levels = IntArray(256) { HomeGlassPolicy.black or (it * 0x010101) }
+        balanceQuickActions(levels)
+        assertTrue((levels[50] and 255) > 50)
+        assertTrue(levels.asList().zipWithNext().all { (a, b) -> a <= b })
+        val peak = levels.last()
+        val white = HomeGlassPolicy.white
+        val black = HomeGlassPolicy.black
+        val tone = HomeGlassPolicy.chrome(listOf(HomeWallpaperRange(levels.first(), peak)), white,
+            black, black, tintStrength = HomeGlassPolicy.toolbarTintAlpha, toolbar = true)
+        assertTrue(tone.fillAlpha < .25)
+        assertTrue(GlassContrast.ratio(white, GlassContrast.over(tone.fill, tone.fillAlpha, peak)) >= 4.5)
+    }
+
     @Test fun clearToolbarKeepsWhiteLabelsReadableAcrossMixedArtwork() {
         val black = HomeGlassPolicy.black
         val white = HomeGlassPolicy.white
