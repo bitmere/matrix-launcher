@@ -5,11 +5,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,8 +51,8 @@ internal fun Modifier.matrixChoice(checked: Boolean? = null, chosen: Boolean? = 
 
 /** The list owns one focus marker. Keep label contrast and click semantics on the TV buttons. */
 @Composable
-private fun Modifier.menuMarker(list: LazyListState, focused: State<String?>): Modifier {
-    if (!LocalMatrixCapabilities.current.transitions) return this
+private fun MenuMarker(list: LazyListState, focused: State<String?>) {
+    if (!LocalMatrixCapabilities.current.animations) return
     val color = MaterialTheme.colorScheme.primary
     val center = remember(list) { Animatable(0f) }
     var visible by remember(list) { mutableStateOf(false) }
@@ -72,12 +71,11 @@ private fun Modifier.menuMarker(list: LazyListState, focused: State<String?>): M
             }
         }
     }
-    return drawBehind {
-        if (visible) {
-            val x = if (layoutDirection == LayoutDirection.Ltr) 1.dp.toPx() else size.width - 4.dp.toPx()
-            drawRoundRect(color, Offset(x, center.value - 10.dp.toPx()),
-                Size(3.dp.toPx(), 20.dp.toPx()), CornerRadius(1.5.dp.toPx()))
-        }
+    // Move only a narrow cached layer. The list and its scroll-edge masks stay untouched.
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Spacer(Modifier.padding(start = 1.dp).size(3.dp, 20.dp).graphicsLayer {
+            translationY = if (visible) center.value - size.height / 2f else -size.height
+        }.background(color, RoundedCornerShape(50)))
     }
 }
 
@@ -112,7 +110,6 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
             modifier = Modifier.padding(start = MatrixLayout.focusInset, end = MatrixLayout.focusInset, bottom = 16.dp))
         MatrixScrollViewport(Modifier.weight(1f)) {
             LazyColumn(state = list, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize()
-                .menuMarker(list, activeRow)
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     val isSelect = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -186,6 +183,7 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
                     }
                 }
             }
+            MenuMarker(list, activeRow)
         }
     }
     val focusRemoved by remember(title, ids) {

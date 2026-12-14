@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -254,7 +255,7 @@ internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     val minHeight = if (compact) MatrixControlStyle.compactMinHeight else MatrixControlStyle.minHeight
     val padding = if (compact) MatrixControlStyle.compactPadding else MatrixControlStyle.padding
     Button(onClick = onClick, onLongClick = onLongClick, interactionSource = interaction,
-        modifier = (if (menuRow) modifier else modifier.matrixFocusScale(interaction)).heightIn(min = minHeight),
+        modifier = (if (menuRow) modifier.graphicsLayer {} else modifier.matrixFocusScale(interaction)).heightIn(min = minHeight),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
         shape = ButtonDefaults.shape(if (menuRow) RoundedCornerShape(14.dp) else MatrixControlStyle.shape),
         colors = matrixControlColors(role, menuRow = menuRow), border = matrixControlBorder(role),
