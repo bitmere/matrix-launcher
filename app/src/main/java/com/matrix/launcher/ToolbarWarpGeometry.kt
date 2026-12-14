@@ -32,8 +32,6 @@ internal class ToolbarWarpGeometry private constructor(
     val strength: Float,
 ) {
     val crop get() = request.crop
-    val frostX = request.source.width.toFloat() / request.source.displayWidth
-    val frostY = request.source.height.toFloat() / request.source.displayHeight
     val pixelWidth = crop.width / width
     val pixelHeight = crop.height / height
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0 ? stable
+
+- AI Search keeps each summary with its own results, including cached pages. Matching installed apps remain accessible when an online lookup fails.
+- Returning to a visible app or Settings option avoids an unnecessary scroll. Home draws focus reflections separately and respects reduced motion.
+- Reduced offscreen work during poster lookup and shortened decorative card animation on constrained TVs.
+- This update preserves your launcher settings and package identity. Some TVs may still drop frames during navigation.
+
 ## 2.7.38 — stable
 
 - Settings opens without an extra panel slide. Menu rows stay at their normal size. TVs with full animation support move the shared focus marker in its own layer.

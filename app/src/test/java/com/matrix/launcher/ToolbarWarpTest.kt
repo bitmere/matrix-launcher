@@ -193,17 +193,14 @@ class ToolbarWarpTest {
             raster.getRGB(0, y, row.size, 1, row, 0, row.size)
         }
         val frost = HomeChromeSamples(HomeCrop(0f, 0f, 160f, 120f), key.displayHeight, key.dim, frostBounds)
-        val warpedRaster = requireNotNull(renderCpuToolbarWarp(geometry, raster.width, raster.height,
-            readPatch = { pixels, left, top, width, height -> raster.getRGB(left, top, width, height, pixels, 0, width) }
-        ) { readRow ->
-            val output = BufferedImage(geometry.width, geometry.height, BufferedImage.TYPE_INT_ARGB)
-            val row = IntArray(output.width)
-            for (y in 0 until output.height) {
-                readRow(y, row)
-                output.setRGB(0, y, row.size, 1, row, 0, row.size)
-            }
-            output
-        })
+        val pixels = raster.getRGB(crop.left.toInt(), crop.top.toInt(), geometry.width,
+            geometry.height, null, 0, geometry.width)
+        val warpedRaster = BufferedImage(geometry.width, geometry.height, BufferedImage.TYPE_INT_ARGB)
+        val outputRow = IntArray(geometry.width)
+        for (y in 0 until geometry.height) {
+            sampleLensRow(geometry, pixels, y, outputRow)
+            warpedRaster.setRGB(0, y, geometry.width, 1, outputRow, 0, geometry.width)
+        }
         val warped = measureToolbarWarp(request, geometry.width, geometry.height) { y, row ->
             warpedRaster.getRGB(0, y, row.size, 1, row, 0, row.size)
         }

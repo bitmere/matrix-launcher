@@ -25,7 +25,7 @@ private fun extractGeminiPartsText(parts: JSONArray?, fallback: String): String 
 /** Per-provider request/response handling, extracted from [MatrixAiClient.discover] (P0/P1 split).
  * Each workflow is an internal extension on MatrixAiClient so [MatrixAiClient.discover] keeps
  * its public signature and dispatches to it; bodies are otherwise verbatim. */
-internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): List<AiRecommendation> = withContext(Dispatchers.IO) {
+internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): AiDiscovery = withContext(Dispatchers.IO) {
     val key = ctx.key
     val model = ctx.model
     val maxTokens = ctx.maxTokens
@@ -107,17 +107,13 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
                         val g2Json = runCatching { JSONObject(g2Response) }.getOrNull()
                         val parts2 = g2Json?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
                         val text = extractGeminiPartsText(parts2, g2Response)
-                        val recs = parseRecommendations(text, explicitYear)
-                        updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
-                        return@withContext recs
+                        return@withContext parseDiscovery(text, ctx.query, explicitYear, ctx.isRecency)
                     } else if (isTerminalHttpError(g2Code)) {
                         throw IllegalStateException("Google Gemini error ($g2Code): ${extractApiError(g2Response)}")
                     }
                 } else {
                     val text = extractGeminiPartsText(parts, gResponse)
-                    val recs = parseRecommendations(text, explicitYear)
-                    updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
-                    return@withContext recs
+                    return@withContext parseDiscovery(text, ctx.query, explicitYear, ctx.isRecency)
                 }
             } else if (isTerminalHttpError(gCode)) {
                 throw IllegalStateException("Google Gemini error ($gCode): ${extractApiError(gResponse)}")
@@ -143,15 +139,13 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
             }
             val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
             val text = extractGeminiPartsText(parts, dirResponse)
-            val recs = parseRecommendations(text, explicitYear)
-            updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
-            return@withContext recs
+            return@withContext parseDiscovery(text, ctx.query, explicitYear, ctx.isRecency)
         } else {
             throw IllegalStateException("Google Gemini error ($dirCode): ${extractApiError(dirResponse)}")
         }
 }
 
-internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContext): List<AiRecommendation> = withContext(Dispatchers.IO) {
+internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContext): AiDiscovery = withContext(Dispatchers.IO) {
     val key = ctx.key
     val model = ctx.model
     val explicitYear = ctx.explicitYear
@@ -174,15 +168,13 @@ internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContex
             val text = json?.optString("output")?.takeIf { it.isNotBlank() }
                 ?: json?.optString("output_text")?.takeIf { it.isNotBlank() }
                 ?: pResponse
-            val recs = parseRecommendations(text, explicitYear)
-            updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, text)
-            return@withContext recs
+            return@withContext parseDiscovery(text, ctx.query, explicitYear, ctx.isRecency)
         } else {
             throw IllegalStateException("Perplexity error ($pCode): $pResponse")
         }
 }
 
-internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscoverContext): List<AiRecommendation> = withContext(Dispatchers.IO) {
+internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscoverContext): AiDiscovery = withContext(Dispatchers.IO) {
     val key = ctx.key
     val model = ctx.model
     val query = ctx.query
@@ -305,11 +297,8 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
                     }
                 } else {
                     val fullContent = content.ifBlank { msg?.optString("reasoning_content") }.orEmpty()
-                    val recs = parseRecommendations(fullContent, explicitYear)
-                    if (recs.isNotEmpty()) {
-                        updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, fullContent)
-                        return@withContext recs
-                    }
+                    val result = parseDiscovery(fullContent, ctx.query, explicitYear, ctx.isRecency)
+                    if (result.recommendations.isNotEmpty()) return@withContext result
                     break
                 }
             }
@@ -356,9 +345,7 @@ internal suspend fun MatrixAiClient.discoverWithOpenAiCompatible(ctx: AiDiscover
         if (finalCode in 200..299) {
             val json = runCatching { JSONObject(finalResponse) }.getOrNull()
             val content = json?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: finalResponse
-            val recs = parseRecommendations(content, explicitYear)
-            updateSummary(recs, ctx.query, ctx.explicitYear, ctx.isRecency, content)
-            recs
+            parseDiscovery(content, ctx.query, explicitYear, ctx.isRecency)
         } else {
             throw IllegalStateException("${provider.label} error ($finalCode): ${extractApiError(finalResponse)}")
         }
