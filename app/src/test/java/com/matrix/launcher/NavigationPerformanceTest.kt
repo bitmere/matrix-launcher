@@ -9,6 +9,15 @@ class NavigationPerformanceTest {
     private val second = MediaCard("2", "Second", "content://tv/two", "")
     private val rows = listOf(MediaRow("a", "A", listOf(first)), MediaRow("b", "B", listOf(second)))
 
+    @Test fun restoreCardsByStableIdWithFallbackForMissingItems() {
+        val cards = listOf(first, second)
+        assertEquals(1, cards.restoreCardIndex(second.id))
+        assertEquals(0, cards.reversed().restoreCardIndex(second.id))
+        assertEquals(0, cards.restoreCardIndex(null))
+        assertEquals(0, cards.restoreCardIndex("removed"))
+        assertEquals(0, emptyList<MediaCard>().restoreCardIndex(second.id))
+    }
+
     @Test fun warmOnlyTheFirstCardBeyondTheViewport() {
         for (favorites in 0..1) {
             assertNull(nextPoster(rows, favorites - 1, favorites))

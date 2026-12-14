@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.3 ? stable
+
+- Search keeps one focus target for each result set and avoids repeatedly scanning cards as you browse.
+- Search, media lists and saved wallpapers skip unnecessary scrolling when the target card is fully visible.
+- Saved wallpapers reuse the current selection for both display and focus.
+
 ## 3.0.2 ? stable
 
 - The selected Quick Action magnifies the toolbar under its icon. The focus lens moves with your remote and respects reduced motion.

@@ -21,3 +21,7 @@ Home SHALL respect reduced motion while keeping remote focus visible.
 #### Scenario: Select a Quick Action
 - **WHEN** the remote focuses Wi-Fi or another toolbar icon
 - **THEN** show one transparent lens under the selected icon, magnify the prepared image when available, and move immediately when motion is reduced
+
+#### Scenario: Restore a media grid
+- **WHEN** the selected card is fully visible
+- **THEN** retain the viewport and restore focus by stable ID, falling back to the first card if the previous item disappeared

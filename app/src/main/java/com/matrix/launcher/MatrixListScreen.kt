@@ -94,7 +94,7 @@ internal fun MatrixList(
         }
     }
     LaunchedEffect(page, resetToken, ids, resultsVisible, emptyPageHasControls, error) {
-        if (resultsVisible) grid.scrollToItem(restoreIndex)
+        if (resultsVisible && restoreId != null) grid.revealCard(restoreIndex, restoreId)
         withFrameNanos { }
         initial.requestFocus()
     }

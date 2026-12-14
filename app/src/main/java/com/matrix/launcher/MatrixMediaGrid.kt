@@ -94,3 +94,17 @@ internal fun MatrixMediaGrid(
         }
     }
 }
+
+/** Resolve once per result set. Moving focus should not rescan or rebind the grid. */
+internal fun List<MediaCard>.restoreCardIndex(id: String?): Int =
+    if (id.isNullOrEmpty()) 0 else indexOfFirst { it.id == id }.coerceAtLeast(0)
+
+internal suspend fun LazyGridState.revealCard(index: Int, id: String) {
+    if (index == 0 && firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    val info = layoutInfo
+    val visible = info.visibleItemsInfo.any {
+        it.key == id && it.offset.y >= info.viewportStartOffset &&
+            it.offset.y + it.size.height <= info.viewportEndOffset
+    }
+    if (!visible) scrollToItem(index)
+}
