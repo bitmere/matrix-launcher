@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.37 — stable
+
+- Settings opens without an extra panel slide. A shared focus marker follows navigation while menu rows stay at their normal size.
+- Cinematic Home retains the current artwork behind panels and skips reloading it when you return to the same title.
+- Home prepares fewer offscreen rows and waits for scrolling to settle before warming one upcoming poster from cache.
+- Some TVs may still drop frames during navigation.
+
 ## 2.7.36 — stable
 
 - Home blends wallpaper and movie artwork during transitions. The toolbar and Favorites dock use softer glass with highlights that follow remote focus.

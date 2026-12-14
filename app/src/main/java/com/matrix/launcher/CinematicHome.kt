@@ -69,20 +69,22 @@ private suspend fun Context.landscape(card: MediaCard, width: Int): Bitmap? {
 }
 
 @Composable
-internal fun rememberCinema(focus: StateFlow<MediaCard?>, enabled: Boolean): CinemaFrame? {
+internal fun rememberCinema(focus: StateFlow<MediaCard?>, enabled: Boolean, active: Boolean): CinemaFrame? {
     val context = LocalContext.current.applicationContext
     val tier = LocalMatrixCapabilities.current.material
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val resumed by lifecycle.lifecycle.currentStateFlow.collectAsState()
     val visible = enabled && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     var frame by remember(visible, tier) { mutableStateOf<CinemaFrame?>(null) }
-    LaunchedEffect(visible, tier, focus) {
-        if (!visible) return@LaunchedEffect
+    LaunchedEffect(visible, tier, focus, active) {
+        // Pause requests under panels without discarding the already displayed hero.
+        if (!visible || !active) return@LaunchedEffect
         focus.collectLatest { card ->
             if (card == null) {
                 frame = null
                 return@collectLatest
             }
+            if (frame?.card == card && frame?.picture != null) return@collectLatest
             delay(300)
             val picture = if (tier == MatrixMaterialQuality.CHEAP) null else try {
                 withContext(Dispatchers.IO) {

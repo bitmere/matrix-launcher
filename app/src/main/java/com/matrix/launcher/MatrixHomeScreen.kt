@@ -168,7 +168,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     val reducedMotion = rememberMatrixReducedMotion()
     val focus = remember { kotlinx.coroutines.flow.MutableStateFlow<MediaCard?>(null) }
     val cinematic = repository.prefs.getBoolean(CINEMATIC_HOME, false)
-    val cinema = rememberCinema(focus, cinematic && page == "home")
+    val cinema = rememberCinema(focus, cinematic, active = page == "home")
     val picture = cinema?.picture
     val background = remember(picture, wallpaper) {
         if (picture != null) "cinema:" + picture.generationId else wallpaper

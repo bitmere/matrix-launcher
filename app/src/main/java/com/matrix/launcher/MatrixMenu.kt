@@ -1,7 +1,16 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.matrix.launcher
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
@@ -41,13 +50,45 @@ internal fun Modifier.matrixChoice(checked: Boolean? = null, chosen: Boolean? = 
     }
 }
 
+/** The list owns one focus marker. Keep label contrast and click semantics on the TV buttons. */
+@Composable
+private fun Modifier.menuMarker(list: LazyListState, focused: State<String?>): Modifier {
+    if (!LocalMatrixCapabilities.current.transitions) return this
+    val color = MaterialTheme.colorScheme.primary
+    val center = remember(list) { Animatable(0f) }
+    var visible by remember(list) { mutableStateOf(false) }
+    LaunchedEffect(list, focused) {
+        snapshotFlow {
+            val info = list.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.key == focused.value }
+            item?.let { it.offset - info.viewportStartOffset + it.size * .5f }
+        }.collectLatest { y ->
+            if (y == null) {
+                visible = false
+            } else {
+                if (visible && !list.isScrollInProgress) center.animateTo(y, tween(145))
+                else center.snapTo(y)
+                visible = true
+            }
+        }
+    }
+    return drawBehind {
+        if (visible) {
+            val x = if (layoutDirection == LayoutDirection.Ltr) 1.dp.toPx() else size.width - 4.dp.toPx()
+            drawRoundRect(color, Offset(x, center.value - 10.dp.toPx()),
+                Size(3.dp.toPx(), 20.dp.toPx()), CornerRadius(1.5.dp.toPx()))
+        }
+    }
+}
+
 @Composable
 internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -> Unit,
     description: String = "", select: (Int) -> Unit) {
     val first = remember { FocusRequester() }
     // Status rows are plain text, never focusable: initial focus starts on the first clickable row.
     var focusedId by rememberSaveable(title) { mutableStateOf(entries.firstOrNull { !it.isStatus }?.id) }
-    val ids = remember(entries) { entries.map { it.id } }
+    val activeRow = remember(title) { mutableStateOf<String?>(null) }
+    val ids = remember(entries) { entries.filterNot { it.isStatus }.map { it.id } }
     val restoreId = remember(title, ids) {
         focusedId?.takeIf { id -> entries.any { it.id == id && !it.isStatus } } ?: entries.firstOrNull { !it.isStatus }?.id
     }
@@ -56,9 +97,9 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
     val inspection = LocalMatrixUiInspection.current
     val openedAt = remember(title) { android.os.SystemClock.uptimeMillis() }
     var sawMenuDown by remember(title) { mutableStateOf(false) }
-    SideEffect {
+    if (inspection != null) SideEffect {
         val index = entries.indexOfFirst { it.id == focusedId }
-        if (index >= 0 && inspection?.focusedOption == index) {
+        if (index >= 0 && inspection.focusedOption == index) {
             val entry = entries[index]
             inspection.focusedState = entry.checked?.let { if (it) "on" else "off" }
                 ?: entry.selected?.let { if (it) "selected" else "unselected" } ?: "action"
@@ -71,6 +112,7 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
             modifier = Modifier.padding(start = MatrixLayout.focusInset, end = MatrixLayout.focusInset, bottom = 16.dp))
         MatrixScrollViewport(Modifier.weight(1f)) {
             LazyColumn(state = list, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize()
+                .menuMarker(list, activeRow)
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     val isSelect = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -120,13 +162,17 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
                                 .then(if (entry.id == restoreId) Modifier.focusRequester(first) else Modifier)
                                 .matrixChoice(entry.checked, entry.selected)
                                 .onFocusChanged { if (it.isFocused) {
+                                    activeRow.value = entry.id
                                     focusedId = entry.id
                                     inspection?.focusedOption = index
                                     inspection?.focusedState = entry.checked?.let { value -> if (value) "on" else "off" }
                                         ?: entry.selected?.let { value -> if (value) "selected" else "unselected" } ?: "action"
-                                } else if (inspection?.focusedOption == index) {
-                                    inspection.focusedOption = -1
-                                    inspection.focusedState = "none"
+                                } else {
+                                    if (activeRow.value == entry.id) activeRow.value = null
+                                    if (inspection?.focusedOption == index) {
+                                        inspection.focusedOption = -1
+                                        inspection.focusedState = "none"
+                                    }
                                 } }) {
                             if (!compact || entry.detail.isNotBlank()) MatrixRowText(entry.title, entry.detail, Modifier.weight(1f))
                             else Text(entry.title)
@@ -142,10 +188,14 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
             }
         }
     }
-    val focusRemoved = focusedId != null && entries.none { it.id == focusedId && !it.isStatus }
+    val focusRemoved by remember(title, ids) {
+        derivedStateOf { focusedId?.let { it !in ids } == true }
+    }
     LaunchedEffect(title, focusRemoved) {
         val index = entries.indexOfFirst { it.id == restoreId }.coerceAtLeast(0)
-        if (entries.isNotEmpty()) list.scrollToItem(index)
+        if (entries.isNotEmpty() && (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0)) {
+            list.scrollToItem(index)
+        }
         withFrameNanos { }; first.requestFocus()
     }
 }

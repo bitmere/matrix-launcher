@@ -1,0 +1,5 @@
+- [x] Avoid redundant first-page translation and scroll requests.
+- [x] Share the menu focus marker and retain focus restoration.
+- [x] Retain settled cinematic artwork and limit speculative poster loading.
+- [x] Cover poster selection with JVM tests.
+- [ ] Measure the signed candidate on TCL before publication.
