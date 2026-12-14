@@ -17,3 +17,7 @@ Home SHALL respect reduced motion while keeping remote focus visible.
 #### Scenario: Quick Actions on mixed artwork
 - **WHEN** the toolbar lens is ready
 - **THEN** use the displayed lens for contrast, roll off highlights before measurement and keep the Favorites treatment independent
+
+#### Scenario: Select a Quick Action
+- **WHEN** the remote focuses Wi-Fi or another toolbar icon
+- **THEN** show one transparent lens under the selected icon, magnify the prepared image when available, and move immediately when motion is reduced

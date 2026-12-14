@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -117,6 +118,7 @@ internal fun HomeChrome(
                 } else homeChromeFrameFill(fill, solidFill, solved?.first, verified() && !scrollingNow(), size)
             })) {
         FocusLight(light, treatment)
+        if (toolbar && light.hasFocus) QuickActionLens(light, paintedWarp)
         CompositionLocalProvider(LocalLight provides light) { content(current) }
     }
 }
@@ -219,11 +221,13 @@ private class GlassLight {
     var hasFocus by mutableStateOf(false)
     var parent: LayoutCoordinates? = null
     var center by mutableFloatStateOf(.28f)
+    var centerY by mutableFloatStateOf(0f)
     fun track(child: LayoutCoordinates?) {
         val panel = parent ?: return
         if (child == null || !child.isAttached || !panel.isAttached || panel.size.width == 0) return
         val point = panel.localPositionOf(child, Offset(child.size.width * .5f, child.size.height * .5f))
         center = (point.x / panel.size.width).coerceIn(0f, 1f)
+        centerY = point.y
     }
 }
 
@@ -243,6 +247,65 @@ internal fun Modifier.glassTarget(): Modifier {
         target.focused = it.isFocused
         if (target.focused) light.track(target.coordinates)
     }
+}
+
+/** A single lens follows D-pad focus. Its source is the already prepared toolbar,
+ * so moving it never decodes wallpaper or requests another CPU or GPU raster. */
+@Composable
+private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame?) {
+    val motion = LocalMatrixCapabilities.current.transitions
+    val position = animateFloatAsState(tracker.center,
+        if (motion) tween(230) else androidx.compose.animation.core.snap(), label = "Quick action lens")
+    val source = LocalMatrixGlassSource.current
+    Spacer(Modifier.matchParentSize().graphicsLayer {}.drawWithCache {
+        val radius = MatrixControlStyle.toolbarButtonSize.toPx() * .5f
+        val origin = Offset(radius, radius)
+        val diameter = radius * 2f
+        val circle = android.graphics.Path().apply {
+            addCircle(radius, radius, radius, android.graphics.Path.Direction.CW)
+        }
+        val dest = RectF()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val edge = Brush.radialGradient(
+            0f to Color.Transparent, .56f to Color.Transparent,
+            .79f to Color(0x26CCEDFF), .94f to Color(0x61F1FAFF), 1f to Color(0x15FFFFFF),
+            center = origin, radius = radius)
+        val glints = Brush.linearGradient(
+            0f to Color.White, .26f to Color(0x8DE8F6FF), .49f to Color.Transparent,
+            .72f to Color(0x46D5EFFF), 1f to Color.White,
+            start = Offset.Zero, end = Offset(diameter, diameter))
+        val lip = Stroke(1.dp.toPx())
+        val top = Brush.radialGradient(listOf(Color(0xAAFFFFFF), Color.Transparent),
+            center = Offset(radius * .62f, radius * .13f), radius = radius * .6f)
+        onDrawBehind {
+            val x = size.width * position.value
+            val y = tracker.centerY.takeIf { it > 0f } ?: (8.dp.toPx() + radius)
+            withTransform({ translate(x - radius, y - radius) }) {
+                val bitmap = lens?.bitmap
+                if (bitmap != null && source?.outgoing == null) {
+                    // Anchor magnification at the selected icon and sample only the toolbar.
+                    val zoom = 1.34f
+                    val left = radius - x * zoom
+                    val upper = radius - y * zoom
+                    dest.set(left, upper, left + size.width * zoom, upper + size.height * zoom)
+                    drawIntoCanvas { wrapper ->
+                        val canvas = wrapper.nativeCanvas
+                        val save = canvas.save()
+                        try {
+                            canvas.clipPath(circle)
+                            canvas.drawBitmap(bitmap, null, dest, paint)
+                        } finally {
+                            canvas.restoreToCount(save)
+                        }
+                    }
+                    drawCircle(Color.Black.copy(alpha = .18f), radius, origin)
+                }
+                drawCircle(edge, radius, origin)
+                drawCircle(top, radius, origin)
+                drawCircle(glints, radius - lip.width / 2, origin, style = lip)
+            }
+        }
+    })
 }
 
 /** Animate the glints independently of wallpaper sampling, panel contrast and card layout. */
