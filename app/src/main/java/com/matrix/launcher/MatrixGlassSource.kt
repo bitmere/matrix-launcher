@@ -12,7 +12,6 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +47,8 @@ internal class MatrixGlassSource {
     var key by mutableStateOf<GlassSourceKey?>(null)
     var analysis by mutableStateOf(WallpaperAnalysis.Empty)
     var decoded by mutableStateOf<Bitmap?>(null)
+    var outgoing by mutableStateOf<Bitmap?>(null)
+        private set
     var homeFrost by mutableStateOf<HomeFrost?>(null)
         private set
     val homeWallpaper get() = homeFrost?.map
@@ -71,7 +72,7 @@ internal class MatrixGlassSource {
         canvas.drawBitmap(frame.current, null, windowInLocal, frostPaint)
     }
     fun clear() {
-        decoded = null; blurred = null; key = null; analysis = WallpaperAnalysis.Empty
+        outgoing = null; decoded = null; blurred = null; key = null; analysis = WallpaperAnalysis.Empty
         homeFrost = null
     }
 
@@ -105,6 +106,7 @@ internal class MatrixGlassSource {
     }
 
     fun dropPreviousFrost() {
+        outgoing = null
         val frame = blurred ?: return
         if (frame.previous != null) blurred = BackdropFrame(null, frame.current)
     }
@@ -124,16 +126,17 @@ internal class MatrixGlassSource {
 
     /** Runs off main, independently of wallpaper decode and dialog fades. */
     suspend fun prepareToolbar(request: ToolbarWarpRequest): ToolbarWarpFrame? {
+        val published = toolbarFrost(request) ?: return null
+        val bitmap = decoded ?: return null
         if (request.backend == ToolbarWarpBackend.AGSL) {
-            val bitmap = toolbarFrost(request)?.bitmap ?: return null
-            return toolbarAgslWorker.prepare { prepareToolbarWarp(bitmap, request) }
+            return toolbarAgslWorker.prepare { prepareToolbarWarp(bitmap, published.bitmap, request) }
         }
         return toolbarCpuWorker.withLock {
-            val frost = toolbarFrost(request) ?: return@withLock null
+            if (toolbarFrost(request) !== published) return@withLock null
             var prepared: ToolbarWarpFrame? = null
             try {
                 // Keep ownership outside withContext in case cancellation drops its return value.
-                withContext(Dispatchers.Default) { prepared = prepareToolbarWarp(frost.bitmap, request) }
+                withContext(Dispatchers.Default) { prepared = prepareToolbarWarp(bitmap, published.bitmap, request) }
                 prepared.also { prepared = null }
             } finally {
                 prepared?.bitmap?.recycle()
@@ -153,6 +156,8 @@ internal class MatrixGlassSource {
                 wallpaper: HomeWallpaperMap, fade: Boolean) {
         val previous = if (fade) blurred?.current else null
         check(blur.allocationByteCount + (previous?.allocationByteCount ?: 0) <= GlassBudget.outputBytes)
+        outgoing = this.decoded?.takeIf { fade && it !== decoded &&
+            it.allocationByteCount <= GlassBudget.decodedBytes && decoded.allocationByteCount <= GlassBudget.decodedBytes }
         this.key = key; this.decoded = decoded; this.analysis = analysis
         blurred = BackdropFrame(previous, blur)
         homeFrost = HomeFrost(HomeFrostPublication(key), blur, wallpaper)
@@ -266,7 +271,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             wallpaperTiming?.decodeStarted()
             val bitmap = picture ?: withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
             withContext(Dispatchers.Main) {
-                if (source.work.accepts(work) && picture == null) {
+                if (source.work.accepts(work) && picture == null && source.decoded == null) {
                     source.publishDecoded(bitmap)
                     wallpaperTiming?.decodeFinished()
                 }
@@ -285,7 +290,16 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading)
             wallpaperTiming?.frostReady()
             if (source.blurred?.previous != null) {
-                source.fraction.animateTo(1f, tween(320))
+                // Bound progress per displayed frame so a slow texture upload cannot skip the blend.
+                var last = withFrameNanos { it }
+                var elapsedMs = 0f
+                while (elapsedMs < 480f) {
+                    val now = withFrameNanos { it }
+                    elapsedMs += ((now - last) / 1_000_000f).coerceIn(0f, 80f)
+                    last = now
+                    val progress = (elapsedMs / 480f).coerceAtMost(1f)
+                    source.fraction.snapTo(progress * progress * (3f - 2f * progress))
+                }
                 source.dropPreviousFrost()
             }
         }

@@ -18,6 +18,20 @@ Search SHALL prioritize movie results without reserving a fixed app shelf.
 - **WHEN** both installed apps and titles match
 - **THEN** focus the first title and place apps after titles in the scrolling grid
 
+### Requirement: Artwork transitions
+Home SHALL blend the outgoing and incoming wallpaper when transitions are available.
+
+#### Scenario: Focus settles on a different movie
+- **WHEN** the new image is ready
+- **THEN** blend it beneath the title, release old artwork after the fade and respect reduced motion
+
+### Requirement: Clear lens and quiet focus
+The toolbar and settled favorites dock SHALL sample the decoded backdrop on supported TVs.
+
+#### Scenario: Focus holds on an app
+- **WHEN** motion is available
+- **THEN** drift only 36 degrees on entry and reserve slow repeated motion for the full tier
+
 ## MODIFIED Requirements
 
 ### Requirement: Home glass clarity
@@ -30,3 +44,14 @@ Home SHALL preserve readable controls while revealing more wallpaper detail on A
 #### Scenario: Android 12 or 12L
 - **WHEN** Home renders on API 31 or 32
 - **THEN** use the same 4 dp frost with CPU refraction and transparent resting controls
+
+### Requirement: Panel navigation
+Pages sharing the launcher panel SHALL keep one active focus tree during navigation.
+
+#### Scenario: Push or pop a page
+- **WHEN** navigation depth changes with transitions enabled
+- **THEN** slide incoming content in the navigation direction without retaining the outgoing page
+
+#### Scenario: Reduced motion
+- **WHEN** transitions are disabled
+- **THEN** show the incoming page at its final position immediately

@@ -174,7 +174,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         if (picture != null) "cinema:" + picture.generationId else wallpaper
     }
     val glassSource = rememberMatrixGlassSource(background, wallpaperGeneration,
-        fadeFrost = page != "home" && !reducedMotion, picture = picture)
+        fadeFrost = !reducedMotion, picture = picture)
     val inheritedCapabilities = LocalMatrixCapabilities.current
     val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)
@@ -221,7 +221,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                 } else false
             }, contentAlignment = Alignment.CenterEnd) {
                 val windowWidth = maxWidth
-                MatrixPanel(wide) {
+                MatrixPanel(wide, page, history.size) {
                     CompositionLocalProvider(LocalMatrixPagePath provides matrixPagePath(history.dropLast(1))) {
                     pageState.SaveableStateProvider(page) {
                     key(page) { when {

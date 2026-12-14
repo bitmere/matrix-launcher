@@ -51,10 +51,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -762,22 +760,8 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
         val cap = maxHeight / 3
         // Captured here: the nested Column scope cannot read BoxWithConstraintsScope.maxHeight.
         val headingCap = with(LocalDensity.current) { compactSearchHeadingCap(constraints.maxHeight).toDp() }
-        val compact = if (summary.isBlank()) false else {
-            val textMeasurer = rememberTextMeasurer()
-            val layoutDirection = LocalLayoutDirection.current
-            with(LocalDensity.current) {
-                val textWidth = (maxWidth.roundToPx() - 2 * (summaryOuterPadding.calculateLeftPadding(layoutDirection).roundToPx() +
-                    summaryInnerPadding.calculateLeftPadding(layoutDirection).roundToPx()) -
-                    summaryMarkerSize.roundToPx() - summaryMarkerGap.roundToPx()).coerceAtLeast(0)
-                val titleHeight = textMeasurer.measure(title, typography.labelMedium,
-                    constraints = Constraints(maxWidth = textWidth)).size.height
-                val panelChrome = 2 * (summaryOuterPadding.calculateTopPadding().roundToPx() +
-                    summaryInnerPadding.calculateTopPadding().roundToPx()) + summaryGap.roundToPx()
-                // Use an action when the cap cannot leave room for two body lines.
-                cap.roundToPx() < panelChrome + maxOf(titleHeight, summaryMarkerSize.roundToPx()) +
-                    (typography.bodySmall.lineHeight.toDp() * 2).roundToPx()
-            }
-        }
+        // Keep room for the poster and its explanation on compact TV windows.
+        val compact = summary.isNotBlank() && maxHeight < 560.dp
         var reading by remember(summary) { mutableStateOf(false) }
         var restoreFocus by remember(summary) { mutableStateOf(false) }
         val readButton = remember { FocusRequester() }

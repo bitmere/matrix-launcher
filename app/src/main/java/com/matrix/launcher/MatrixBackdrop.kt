@@ -138,8 +138,15 @@ internal class MatrixBackdropState(val base: Int) {
     }
     private fun drawWallpaper(canvas: Canvas, bitmap: Bitmap, dim: GlassDim) {
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
+        val source = glassSource
+        val outgoing = source?.outgoing
         paint.alpha = 255
+        if (outgoing != null) {
+            canvas.drawBitmap(outgoing, null, rect, paint)
+            paint.alpha = (255f * source.fraction.value).toInt().coerceIn(0, 255)
+        }
         canvas.drawBitmap(bitmap, null, rect, paint)
+        paint.alpha = 255
         // Cached by source/configuration, not generated per frame.
         if (dimHeight != size.height || dimValue != dim) {
             dimHeight = size.height; dimValue = dim
