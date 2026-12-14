@@ -274,7 +274,8 @@ internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
 /** Correct icon-only geometry; shares the text controls' visual tokens, never their row padding. */
 @Composable
 internal fun MatrixIconButton(icon: Int, label: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier, role: MatrixControlRole = MatrixControlRole.Action, compact: Boolean = false, contentAlpha: Float = 1f, chrome: HomeGlassPolicy.ChromeTone? = null) {
+    modifier: Modifier = Modifier, role: MatrixControlRole = MatrixControlRole.Action, compact: Boolean = false, contentAlpha: Float = 1f, chrome: HomeGlassPolicy.ChromeTone? = null,
+    quickAction: Boolean = false) {
     val inspection = LocalMatrixUiInspection.current
     val geometry = remember(label) { MatrixIconGeometry() }
     DisposableEffect(inspection, label) {
@@ -287,7 +288,15 @@ internal fun MatrixIconButton(icon: Int, label: String, onClick: () -> Unit,
             .onGloballyPositioned { geometry.button = it.boundsInRoot() },
         shape = ButtonDefaults.shape(MatrixControlStyle.shape),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
-        colors = matrixControlColors(role, chrome), border = matrixControlBorder(role, chrome)) {
+        colors = if (quickAction && chrome != null) {
+            // The toolbar owns one moving lens. Keep its wallpaper visible under every icon.
+            val ink = Color(chrome.foreground)
+            ButtonDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent,
+                pressedContainerColor = ink.copy(alpha = .12f), contentColor = ink,
+                focusedContentColor = ink, pressedContentColor = ink)
+        } else matrixControlColors(role, chrome),
+        border = if (quickAction) ButtonDefaults.border(border = Border.None, focusedBorder = Border.None)
+            else matrixControlBorder(role, chrome)) {
         val contentColor = LocalContentColor.current
         val alpha = if (chrome != null && contentColor == Color(chrome.focusedGlyph)) 1f else contentAlpha
         Icon(painterResource(icon), label,

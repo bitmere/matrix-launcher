@@ -774,9 +774,10 @@ private fun Tool(icon: Int, label: String, click: () -> Unit, dockEntry: FocusRe
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus(requester, label)
-            }, contentAlpha = if (connected || focused) 1f else HomeGlassPolicy.glyphAlpha, chrome = chrome)
+            }, contentAlpha = if (connected || focused) 1f else HomeGlassPolicy.glyphAlpha, chrome = chrome, quickAction = true)
         Box(Modifier.fillMaxWidth().height(labelHeight).padding(top = 5.dp), contentAlignment = Alignment.TopCenter) {
             Text(label, Modifier.clearAndSetSemantics {}, color = Color(chrome.foreground), style = labelStyle,
+                fontWeight = if (focused) androidx.compose.ui.text.font.FontWeight.Bold else labelStyle.fontWeight,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
