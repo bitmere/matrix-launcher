@@ -4,22 +4,30 @@ For repository navigation, see the [documentation index](README.md) and [tool in
 
 ## Project State Overview
 - **Repository**: `matrix-launcher` (Independent Kotlin / Jetpack Compose for Android TV).
-- **Current Version**: `v3.0.2` (`versionCode 206`, `releaseChannel=stable`).
+- **Current Version**: `v3.0.3` (`versionCode 207`, `releaseChannel=stable`).
 - **Target Device**: TCL Android 14 TV. Confirm the current serial with `adb devices -l`.
 - **Application Package**: `com.matrix.launcher`
 - **Main Activity**: `com.matrix.launcher.ComposeHomeActivity` (alias: `com.gathin.tvhome.ComposeHomeActivity`).
 
 ---
 
-## Resume here ? Matrix 3.0.2
+## Resume here ? Matrix 3.0.3
 
-Quick Actions uses the measured lens for contrast with a local highlight roll-off. Favorites retains its separate tint and shading. The 3.0.0 and 3.0.1 drafts were superseded before publication. QuickActionLens draws one moving selection using the prepared toolbar bitmap. Keep Now Playing and Favorites controls independent. The v3 source uses version code 206, the existing application ID and the existing preference keys. Confirm the live version on the [releases page](https://github.com/bitmere/matrix-launcher/releases/latest) and check the installed version with ADB. Read AGENTS.md, inspect the working tree and fetch main before starting the next change.
+Version code 207 consolidates Search focus requests and skips unnecessary grid jumps in Search, media lists and saved wallpapers. Check focus after returning to a card, replacing results or removing the selected wallpaper. The glass appearance is unchanged.
+
+### Previous release ? Matrix 3.0.2
+
+Quick Actions uses the measured lens for contrast with a local highlight roll-off. Favorites retains its separate tint and shading. The 3.0.0 and 3.0.1 drafts were superseded before publication. QuickActionLens draws one moving selection using the prepared toolbar bitmap. Keep Now Playing and Favorites controls independent. [3.0.2](https://github.com/bitmere/matrix-launcher/releases/tag/v3.0.2) was published and installed on the TCL at commit 03e67d8. The public APK and installed SHA-256 both matched 972210660fbd8e8a0559ef6f791150b6318cf7bde0dbc176a4689187c7783e01. The v3 source uses version code 206, the existing application ID and the existing preference keys. Confirm the live version on the [releases page](https://github.com/bitmere/matrix-launcher/releases/latest) and check the installed version with ADB. Read AGENTS.md, inspect the working tree and fetch main before starting the next change.
 
 - AI discovery now returns summaries with each response. MatrixSearchRepository shares one cache path for local pages. MatrixSearchTest covers summary isolation and pagination bounds.
 - Home draws the moving reflection separately. Reduced motion suppresses this animation. The CPU glass test uses the same sampleLensRow function as the app. The shared media grid no longer accepts an unused repository.
 - Verify focus after returning from app options, Settings and app-only searches. Profile the Settings opening stall and Favorites frame drops with the same wallpaper. Preserve the accepted hero fades and slow reflections. The user still wants better edge refraction without a thick white border.
 - Use the signed APK for timing. The preview package is debug-based. Local ignored evidence includes artifacts/tcl-navigation-2738.md, artifacts/38-settings.png and artifacts/38-tools.png. Preserve the existing untracked docs/glass-and-movie-backdrops.md.
 - Previous baseline was [2.7.38](https://github.com/bitmere/matrix-launcher/releases/tag/v2.7.38) at d37b286. Leave 2.7.37 in draft. Its Settings P95 rose to 42 ms.
+
+### Final v3.0.2 device check
+
+Settings showed the transparent selection on the signed package. Wi-Fi and Settings were checked in the separate 3.0.2 preview. Local screenshots are in artifacts/quick-actions-302-wifi.png and artifacts/v302-home.png. The sky wallpaper still appears gray behind the toolbar. Keep the approved Favorites treatment. The TV switched to Google TV during testing, with no launcher crash in the exit history. The mixed-session counter showed 186 of 879 frames flagged. Do not compare this against the scripted routes. The v3-before and v3-after timing files refer to 2.7.38 and the unpublished 3.0.0 draft, respectively. Repeat dedicated runs on 3.0.2 before claiming an improvement.
 
 ### TCL results and next experiment
 

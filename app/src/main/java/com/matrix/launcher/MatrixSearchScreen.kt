@@ -108,6 +108,9 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     val chipCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val rowCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val grid = rememberLazyGridState()
+    val restoreIndex = remember(cards, resultsFocusToken) {
+        cards.orEmpty().restoreCardIndex(focusedCardId)
+    }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val inspection = LocalMatrixUiInspection.current
@@ -526,7 +529,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         val summary = if (provider == MatrixSearchProvider.AI) aiSummary else ""
                         val pageLabel = if (currentPage > 1 || hasMorePages) " · Page $currentPage" else ""
                         MatrixSearchResultsHeading("${results.size} titles found$pageLabel · $providerLabel", summary)
-                        val restoreId = focusedCardId?.takeIf { id -> results.any { it.id == id } } ?: results.first().id
+                        val restoreId = results[restoreIndex].id
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             MatrixMediaGrid(
                                 results,
@@ -706,31 +709,24 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             else -> MatrixLoadState("No matches. Change the query above and search again.")
         }
     }
-    LaunchedEffect(resultsFocusToken) {
-        if (resultsFocusToken == 0) return@LaunchedEffect
-        if (!cards.isNullOrEmpty()) grid.scrollToItem(0)
-        else if (matchedApps.isNotEmpty()) appResults.scrollToItem(0)
-        withFrameNanos { }
-        if (!cards.isNullOrEmpty()) firstResult.requestFocus()
-        else if (matchedApps.isNotEmpty()) firstApp.requestFocus()
-    }
-    LaunchedEffect(provider == null) {
-        if (provider != null) {
-            val savedCards = cards
-            if (!savedCards.isNullOrEmpty()) {
-                val restoreIdx = matrixRestoreIndex(savedCards.map { it.id }, focusedCardId)
-                grid.scrollToItem(restoreIdx)
-                withFrameNanos { }
-                firstResult.requestFocus()
-            } else if (matchedApps.isNotEmpty()) {
-                appResults.scrollToItem(0)
-                withFrameNanos { }
-                firstApp.requestFocus()
-            } else {
-                withFrameNanos { }
-                field.requestFocus()
+    LaunchedEffect(provider == null, resultsFocusToken) {
+        if (provider == null) return@LaunchedEffect
+        val savedCards = cards
+        val target = when {
+            !savedCards.isNullOrEmpty() -> {
+                grid.revealCard(restoreIndex, savedCards[restoreIndex].id)
+                firstResult
             }
+            matchedApps.isNotEmpty() -> {
+                if (appResults.firstVisibleItemIndex != 0 || appResults.firstVisibleItemScrollOffset != 0) {
+                    appResults.scrollToItem(0)
+                }
+                firstApp
+            }
+            else -> field
         }
+        withFrameNanos { }
+        target.requestFocus()
     }
 }
 private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
