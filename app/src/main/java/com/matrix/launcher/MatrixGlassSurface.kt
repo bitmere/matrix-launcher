@@ -2,6 +2,9 @@ package com.matrix.launcher
 
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,12 +14,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -82,26 +84,38 @@ internal fun HomeChrome(
     val warpTone = rememberChromeTone(warpChrome, crop, scrollingNow, preferred, tint, fallback, tintStrength, toolbar)
     // Keep the image and its own tone paired. Keep the settled colors while drawing a solid scroll frame.
     val warped = warp?.takeIf { warpTone?.first == it.request.crop }
-    val treatment = homeChromeTreatment(warped?.request?.backend, frostTone != null, active)
+    val pendingToolbar = toolbar && frost != null && frostTone == null && warped == null && active
+    val treatment = homeChromeTreatment(warped?.request?.backend, frostTone != null || pendingToolbar, active)
     val solved = when (treatment) {
         HeaderTreatment.CPU_WARP, HeaderTreatment.AGSL_WARP -> warpTone
         HeaderTreatment.FROST -> frostTone
         HeaderTreatment.SOLID -> null
     }
-    val current = solved?.second ?: fallbackTone
+    val current = solved?.second ?: if (pendingToolbar) {
+        // The outgoing and incoming pictures may span the full luminance range.
+        HomeGlassPolicy.ChromeTone(HomeGlassPolicy.white, HomeGlassPolicy.black,
+            HomeGlassPolicy.black, .68, HomeGlassPolicy.white)
+    } else fallbackTone
     fun verified() = solved != null && source != null && frost != null && source.homeFrost === frost &&
         crop.value == solved.first && source.size.width == frost.key.displayWidth &&
         source.size.height == frost.key.displayHeight
     val paintedWarp = warped?.takeIf { treatment == it.request.backend.treatment }
-    val fill = Color(current.fill).copy(alpha = current.fillAlpha.toFloat())
+    val fillAlpha = if (toolbar && paintedWarp != null) {
+        maxOf(current.fillAlpha, frostTone?.takeIf { it.first == paintedWarp.request.crop }?.second?.fillAlpha ?: .68)
+    } else current.fillAlpha
+    val fill = Color(current.fill).copy(alpha = fillAlpha.toFloat())
     val solidFill = Color(GlassContrast.contrastingBase(current.foreground))
 
+    val light = remember { GlassLight() }
     Box(Modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
-        .homeGlass(treatment, crop, corner, fill, Color(current.rim),
+        .homeGlass(light, treatment, crop, corner, fill, Color(current.rim),
             shadow = true, warp = paintedWarp, onTreatment = onTreatment, fillForFrame = { size ->
-                homeChromeFrameFill(fill, solidFill, solved?.first, verified() && !scrollingNow(), size)
+                if (toolbar && source?.outgoing != null && !scrollingNow()) {
+                    val safeAlpha = maxOf(.68f, fill.alpha)
+                    fill.copy(alpha = safeAlpha + (fill.alpha - safeAlpha) * source.fraction.value)
+                } else homeChromeFrameFill(fill, solidFill, solved?.first, verified() && !scrollingNow(), size)
             })) {
-        content(current)
+        CompositionLocalProvider(LocalLight provides light) { content(current) }
     }
 }
 
@@ -131,7 +145,7 @@ private fun rememberChromeTone(
 /** Requests a new raster only when the held source, relative crop or lens configuration changes. */
 @Composable
 private fun rememberToolbarWarp(
-    source: MatrixGlassSource?, crop: State<HomeCrop?>, backend: ToolbarWarpBackend?, cornerPx: Float, active: Boolean,
+    source: MatrixGlassSource?, crop: State<HomeCrop?>, backend: ToolbarWarpBackend?, cornerPx: Float, active: Boolean, settle: Boolean = false,
 ): ToolbarWarpFrame? {
     val prepared = remember(source) { mutableStateOf<ToolbarWarpFrame?>(null) }
     val latestBackend by rememberUpdatedState(backend)
@@ -149,7 +163,10 @@ private fun rememberToolbarWarp(
     }
     LaunchedEffect(source, request) {
         if (source == null) return@LaunchedEffect
-        collectToolbarWarps({ request.value }, source::prepareToolbar, discard = { it.bitmap.recycle() },
+        collectToolbarWarps({ request.value }, { pending ->
+            if (settle) kotlinx.coroutines.delay(140)
+            source.prepareToolbar(pending)
+        }, discard = { it.bitmap.recycle() },
             canPrepare = { it.backend != ToolbarWarpBackend.AGSL || activeNow }) {
             prepared.value = it
         }
@@ -179,13 +196,54 @@ internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier,
         crop, { false }, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
     )
     val rim = Color(dockTone?.second?.rim ?: preferred)
+    val visible = LocalMatrixSurfaceVisible.current
+    val cornerPx = with(LocalDensity.current) { MatrixGlass.toolbarCorner.toPx() }
+    // The dock moves with the list. Only prepare a lens after its bounds settle.
+    val backend = ToolbarWarpBackend.CPU.takeIf {
+        visible && dockFrost != null && android.os.Build.VERSION.SDK_INT >= 31
+    }
+    val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, settle = true)
+    val light = remember { GlassLight() }
     Box(modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
-        .homeGlass(path, crop, MatrixGlass.toolbarCorner, fill, rim, shadow = true),
-        content = content)
+        .homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
+            fill, rim, shadow = true, warp = lens),
+    ) {
+        CompositionLocalProvider(LocalLight provides light) { content() }
+    }
+}
+
+private class GlassLight {
+    var parent: LayoutCoordinates? = null
+    var center by mutableFloatStateOf(.28f)
+    fun track(child: LayoutCoordinates?) {
+        val panel = parent ?: return
+        if (child == null || !child.isAttached || !panel.isAttached || panel.size.width == 0) return
+        val point = panel.localPositionOf(child, Offset(child.size.width * .5f, child.size.height * .5f))
+        center = (point.x / panel.size.width).coerceIn(0f, 1f)
+    }
+}
+
+private val LocalLight = staticCompositionLocalOf<GlassLight?> { null }
+
+@Composable
+internal fun Modifier.glassTarget(): Modifier {
+    val light = LocalLight.current ?: return this
+    val target = remember { object {
+        var coordinates: LayoutCoordinates? = null
+        var focused = false
+    } }
+    return onGloballyPositioned {
+        target.coordinates = it
+        if (target.focused) light.track(it)
+    }.onFocusChanged {
+        target.focused = it.isFocused
+        if (target.focused) light.track(target.coordinates)
+    }
 }
 
 @Composable
 private fun Modifier.homeGlass(
+    tracker: GlassLight,
     path: HeaderTreatment,
     crop: State<HomeCrop?>,
     corner: Dp,
@@ -208,27 +266,31 @@ private fun Modifier.homeGlass(
     val panel = remember { RectF() }
     val warpPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val display = if (path != HeaderTreatment.SOLID) source?.size ?: IntSize.Zero else IntSize.Zero
-    return then(shadowModifier).clip(shape).drawWithCache {
+    // Only move cached light across the lens. Remote focus never invalidates the wallpaper raster.
+    var hasFocus by remember { mutableStateOf(false) }
+    val lightX = animateFloatAsState(tracker.center, tween(380), label = "Glass focus")
+    val intensity = animateFloatAsState(if (hasFocus) 1f else 0f, tween(240), label = "Glass light")
+    return then(shadowModifier).clip(shape)
+        .onGloballyPositioned { tracker.parent = it }
+        .onFocusChanged { hasFocus = it.hasFocus }.drawWithCache {
         panel.set(0f, 0f, size.width, size.height)
         val rimBase = rim.copy(alpha = 1f)
-        val edge = Brush.linearGradient(
-            0f to Color.White.copy(alpha = .85f),
-            .24f to rimBase.copy(alpha = .22f),
-            .57f to rimBase.copy(alpha = .08f),
-            .86f to Color.White.copy(alpha = .48f),
-            1f to rimBase.copy(alpha = .22f),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val sheenHeight = 7.dp.toPx().coerceIn(1f, (size.height * .25f).coerceAtLeast(1f))
-        val topSheen = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (rimBase == Color.Black) .13f else .23f),
-            1f to Color.Transparent,
-            startY = 0f,
-            endY = sheenHeight,
-        )
-        val cornerRadius = CornerRadius(corner.toPx())
-        val strokeWidth = MatrixGlass.edgeWidth.toPx() * 3
+        val radius = size.height.coerceAtLeast(1f)
+        val focusLight = Brush.radialGradient(
+            0f to Color(0x68FFF9EC), .28f to Color(0x32F1FAFF), 1f to Color.Transparent,
+            center = Offset.Zero, radius = radius)
+        fun DrawScope.reflect(x: Float, y: Float, strength: Float, depth: Float) {
+            withTransform({
+                translate(x, y)
+                scale(1.24f, depth, Offset.Zero)
+            }) {
+                drawRect(focusLight, Offset(-radius, -radius), Size(radius * 2f, radius * 2f), alpha = strength)
+            }
+        }
+        // Fade reflected light across the surface without a separate perimeter stroke.
+        val reflection = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = if (rimBase == Color.Black) .045f else .095f), Color.Transparent),
+            center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.6f)
         onDrawWithContent {
             val activeWarp = currentWarp
             val frameFill = currentFillForFrame?.invoke(size) ?: currentFill
@@ -237,10 +299,18 @@ private fun Modifier.homeGlass(
                 val ready = if (path == HeaderTreatment.FROST) source.blurred != null else activeWarp != null
                 drawHomeGlassFrame(path, ready, frameFill, drawFill = { drawRect(it) }) { displayed ->
                     if (displayed != HeaderTreatment.FROST && activeWarp != null) {
-                        drawIntoCanvas { it.nativeCanvas.drawBitmap(activeWarp.bitmap, null, panel, warpPaint) }
+                        drawIntoCanvas {
+                            val blend = if (source.outgoing != null) source.fraction.value else 1f
+                            if (blend < 1f) {
+                                window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
+                                source.drawFrost(it.nativeCanvas, window)
+                            }
+                            warpPaint.alpha = (blend * 255).roundToInt()
+                            it.nativeCanvas.drawBitmap(activeWarp.bitmap, null, panel, warpPaint)
+                        }
                     } else {
                         window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
-                        drawIntoCanvas { source.drawFrost(it.nativeCanvas, window, transition = false) }
+                        drawIntoCanvas { source.drawFrost(it.nativeCanvas, window, transition = true) }
                     }
                 }
             } else {
@@ -248,11 +318,15 @@ private fun Modifier.homeGlass(
                 HeaderTreatment.SOLID
             }
             if (frame != HeaderTreatment.SOLID) {
-                drawRect(topSheen, size = Size(size.width, sheenHeight))
+                drawRect(reflection)
+                val light = intensity.value
+                if (light > 0f) {
+                    val x = lightX.value * size.width
+                    reflect(x - radius * .18f, 0f, light * .82f, .22f)
+                    reflect(x + radius * .18f, size.height, light * .55f, .16f)
+                }
             }
             drawContent()
-            // The clip retains the inside half of the perimeter stroke.
-            drawRoundRect(edge, cornerRadius = cornerRadius, style = Stroke(strokeWidth))
             currentOnTreatment?.invoke(frame)
         }
     }

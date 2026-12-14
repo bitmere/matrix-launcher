@@ -87,11 +87,12 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
         rotation.snapTo(0f)
         if (motion && visible && focused) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             rotation.snapTo(0f)
-            rotation.animateTo(180f, tween(750, easing = LinearEasing))
+            // A short drift on entry, then a slow half-turn only on qualified TVs.
+            rotation.animateTo(36f, tween(1800, easing = LinearEasing))
             while (enabled) {
-                kotlinx.coroutines.delay(2400)
-                rotation.animateTo(rotation.value + 180f, tween(1400, easing = LinearEasing))
-                if (rotation.value >= 360f) rotation.snapTo(0f)
+                kotlinx.coroutines.delay(3600)
+                rotation.animateTo(rotation.value + 180f, tween(7200, easing = LinearEasing))
+                if (rotation.value >= 360f) rotation.snapTo(rotation.value - 360f)
             }
         }
     }

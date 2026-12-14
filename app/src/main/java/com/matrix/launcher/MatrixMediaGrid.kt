@@ -46,8 +46,9 @@ internal fun MatrixMediaGrid(
         val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val portraitLimit = gridArtworkLimit(maxHeight, true, scale)
         val landscapeLimit = gridArtworkLimit(maxHeight, false, scale)
+        val explanations = remember(cards) { cards.any { it.summary.startsWith("Why:") } }
         val posterWidth = MatrixLayout.preferredPortraitWidth(windowWidth, columns)
-        val count = if (portraitOnly) MatrixLayout.fittingColumns(maxWidth, posterWidth, 10.dp) else columns.coerceIn(3, 6)
+        val count = if (explanations) columns.coerceIn(3, 4) else if (portraitOnly) MatrixLayout.fittingColumns(maxWidth, posterWidth, 10.dp) else columns.coerceIn(3, 6)
         val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 10.dp)
         MatrixScrollViewport {
             LazyVerticalGrid(
@@ -69,8 +70,8 @@ internal fun MatrixMediaGrid(
             ) {
                 itemsIndexed(cards, key = { _, card -> card.id }, contentType = { _, _ -> "media" }) { index, card ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        val cardWidth = if (portraitOnly) posterWidth.coerceAtMost(slotWidth) else slotWidth
-                        val artworkWidth = if (card.portrait) minOf(portraitLimit, MatrixLayout.mediaWidth(cardWidth, true, windowWidth, columns))
+                        val cardWidth = if (portraitOnly && !explanations) posterWidth.coerceAtMost(slotWidth) else slotWidth
+                        val artworkWidth = if (card.portrait) minOf(portraitLimit, cardWidth)
                             else minOf(landscapeLimit, cardWidth)
                         MatrixMediaCard(
                             card = card,

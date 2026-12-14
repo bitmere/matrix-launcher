@@ -1,6 +1,13 @@
 package com.matrix.launcher
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Build
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.graphics.createBitmap
@@ -107,13 +114,19 @@ internal class ToolbarAgslWorker<T : Any>(private val waitMillis: Long, private 
  * Prepares one toolbar crop on a worker. The CPU path holds a bounded input patch
  * and a scratch row. Both paths retain one measured output. Failures leave frost available.
  */
-internal suspend fun prepareToolbarWarp(frost: Bitmap, request: ToolbarWarpRequest): ToolbarWarpFrame? {
+internal suspend fun prepareToolbarWarp(source: Bitmap, frost: Bitmap, request: ToolbarWarpRequest): ToolbarWarpFrame? {
     val geometry = ToolbarWarpGeometry.create(request) ?: return null
     try {
         coroutineContext.ensureActive()
-        val bitmap = when (request.backend) {
-            ToolbarWarpBackend.CPU -> renderCpuToolbarWarp(frost, geometry)
-            ToolbarWarpBackend.AGSL -> if (Build.VERSION.SDK_INT >= 33) renderAgslToolbarWarp(frost, geometry) else null
+        val patch = createBitmap(geometry.width, geometry.height)
+        val bitmap = try {
+            prepareLensPatch(patch, source, frost, geometry)
+            when (request.backend) {
+                ToolbarWarpBackend.CPU -> renderCpuToolbarWarp(patch, geometry)
+                ToolbarWarpBackend.AGSL -> if (Build.VERSION.SDK_INT >= 33) renderAgslToolbarWarp(patch, geometry) else null
+            }
+        } finally {
+            patch.recycle()
         } ?: return null
         try {
             val samples = withContext(Dispatchers.Default) {
@@ -147,10 +160,38 @@ internal fun measureToolbarWarp(
     return HomeChromeSamples(request.crop, request.source.displayHeight, request.source.dim, bounds)
 }
 
-private suspend fun renderCpuToolbarWarp(frost: Bitmap, geometry: ToolbarWarpGeometry): Bitmap? =
-    renderCpuToolbarWarp(geometry, frost.width, frost.height, readPatch = { pixels, left, top, width, height ->
-        frost.getPixels(pixels, 0, width, left, top, width, height)
-    }) { readRow -> writeToolbarRaster(geometry, readRow) }
+// Both backends bend one diffused, shaded image. Never overlay an unwarped copy afterward.
+private fun prepareLensPatch(patch: Bitmap, source: Bitmap, frost: Bitmap, geometry: ToolbarWarpGeometry) {
+    val crop = geometry.crop
+    val key = geometry.request.source
+    val canvas = Canvas(patch)
+    canvas.scale(1f / geometry.pixelWidth, 1f / geometry.pixelHeight)
+    canvas.translate(-crop.left, -crop.top)
+    val display = RectF(0f, 0f, key.displayWidth.toFloat(), key.displayHeight.toFloat())
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    canvas.drawBitmap(source, null, display, paint)
+    paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.38f) })
+    paint.alpha = 202
+    canvas.drawBitmap(frost, null, display, paint)
+    paint.colorFilter = null
+    paint.alpha = 144
+    paint.shader = LinearGradient(0f, 0f, 0f, display.bottom, key.dim.stops, null, Shader.TileMode.CLAMP)
+    canvas.drawRect(display, paint)
+}
+
+private suspend fun renderCpuToolbarWarp(patch: Bitmap, geometry: ToolbarWarpGeometry): Bitmap {
+    val crop = geometry.crop
+    val width = geometry.width
+    val height = geometry.height
+    val pixels = IntArray(width * height)
+    patch.getPixels(pixels, 0, width, 0, 0, width, height)
+    return writeToolbarRaster(geometry) { y, row ->
+        geometry.sampleRow(y, row) { sx, sy ->
+            bilinear(pixels, width, height, (sx - crop.left) / geometry.pixelWidth - .5f,
+                (sy - crop.top) / geometry.pixelHeight - .5f)
+        }
+    }
+}
 
 /** Runs the CPU lens between a pixel source and a row writer. */
 internal inline fun <T> renderCpuToolbarWarp(

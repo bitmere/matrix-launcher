@@ -128,6 +128,9 @@ class ToolbarWarpTest {
             sy.toRawBits()
         })
 
+        for (step in 1..32) {
+            check(sampleY(geometry.rim * step / 32f) > sampleY(geometry.rim * (step - 1) / 32f))
+        }
         assertEquals(crop.top + geometry.strength, sampleY(0f), 0f)
         assertEquals(crop.top + geometry.rim / 2f + geometry.strength / 4f, sampleY(geometry.rim / 2f), 0f)
         assertEquals(crop.top + geometry.rim, sampleY(geometry.rim), 0f)
@@ -205,7 +208,14 @@ class ToolbarWarpTest {
             warpedRaster.getRGB(0, y, row.size, 1, row, 0, row.size)
         }
         assertEquals(white, frost.samples(crop).maxBy { GlassContrast.luminance(it.brightest) }.brightest)
-        assertTrue(warped.samples(crop).all { GlassContrast.luminance(it.brightest) < .001 })
+        // The white stripe is excluded by refraction. Only the directional reflection
+        // can brighten the black patch, by at most 24% of a channel.
+        val peak = warpedRaster.getRGB(0, 0, geometry.width, geometry.height, null, 0, geometry.width)
+            .maxOf { it and 255 }
+        assertTrue("Peak reflection was $peak", peak in 1..61)
+        // HomeChromeSamples pads each filtered channel by two levels.
+        assertEquals(peak + 2, warped.samples(crop).maxOf { it.brightest and 255 })
+        assertEquals(black, warpedRaster.getRGB(geometry.width / 2, geometry.height / 2))
         val frostTone = requireNotNull(frost.chromeTone(crop, white, white, black))
         val warpedTone = requireNotNull(warped.chromeTone(crop, white, white, black))
         assertEquals(white, warpedTone.foreground)

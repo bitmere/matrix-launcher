@@ -59,8 +59,6 @@ private suspend inline fun readAgslToolbarWarp(
                 setInputShader("frost", input)
                 setFloatUniform("outputPixel", geometry.pixelWidth, geometry.pixelHeight)
                 setFloatUniform("halfPanel", geometry.crop.width * .5f, geometry.crop.height * .5f)
-                setFloatUniform("cropOrigin", geometry.crop.left, geometry.crop.top)
-                setFloatUniform("frostScale", geometry.frostX, geometry.frostY)
                 setFloatUniform("lens", geometry.radius, geometry.rim, geometry.strength)
             }
             val paint = Paint().apply { this.shader = shader }
@@ -127,8 +125,6 @@ private const val toolbarLensShader = """
     uniform shader frost;
     uniform float2 outputPixel;
     uniform float2 halfPanel;
-    uniform float2 cropOrigin;
-    uniform float2 frostScale;
     uniform float3 lens;
 
     half4 main(float2 pixel) {
@@ -148,9 +144,9 @@ private const val toolbarLensShader = """
             float fresnel = weight * weight;
             float topLeft = max(dot(dir, float2(-0.5145, -0.8575)), 0.0);
             float bottomRight = max(dot(dir, float2(0.5145, 0.8575)), 0.0);
-            sheen = fresnel * (0.04 + 0.12 * topLeft + 0.06 * bottomRight);
+            sheen = fresnel * fresnel * (0.24 * topLeft * topLeft + 0.16 * bottomRight * bottomRight);
         }
-        half4 base = frost.eval((cropOrigin + p) * frostScale);
+        half4 base = frost.eval(p / outputPixel);
         return half4(clamp(base.rgb + half3(sheen), 0.0, 1.0), base.a);
     }
 """

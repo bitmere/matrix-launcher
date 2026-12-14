@@ -1,5 +1,7 @@
+- [x] Blend Home artwork and title changes and fit AI recommendations in compact windows.
 - [x] Adjust cached Home frost, reflection and toolbar lens.
 - [x] Add opt-in focused artwork and details using the existing TV channels.
 - [x] Cover missing artwork, progress and older API fallbacks with tests.
 - [x] Validate focus changes and channel artwork on the TCL preview.
 - [x] Prioritize movie results, bound poster size and reduce idle highlights on older TVs.
+- [ ] Verify panel push, pop, rapid remote input and reduced motion on the TCL.
