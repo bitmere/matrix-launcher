@@ -9,7 +9,7 @@ Matrix SHALL preserve focus behavior while deferring nonessential work.
 
 #### Scenario: Browse options
 - **WHEN** focus moves between ordinary menu rows
-- **THEN** keep row size stable and move one shared marker when motion is enabled
+- **THEN** keep row size stable and move one shared marker in its own layer on TVs with full animation support
 
 #### Scenario: Browse channels
 - **WHEN** vertical movement settles for 240 ms on a capable TV

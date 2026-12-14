@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.7.37 — stable
+## 2.7.38 — stable
 
-- Settings opens without an extra panel slide. A shared focus marker follows navigation while menu rows stay at their normal size.
+- Settings opens without an extra panel slide. Menu rows stay at their normal size. TVs with full animation support move the shared focus marker in its own layer.
 - Cinematic Home retains the current artwork behind panels and skips reloading it when you return to the same title.
 - Home prepares fewer offscreen rows and waits for scrolling to settle before warming one upcoming poster from cache.
 - Some TVs may still drop frames during navigation.
