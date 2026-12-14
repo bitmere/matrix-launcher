@@ -2,4 +2,6 @@
 - [x] Share the menu focus marker and retain focus restoration.
 - [x] Retain settled cinematic artwork and limit speculative poster loading.
 - [x] Cover poster selection with JVM tests.
-- [ ] Measure the signed candidate on TCL before publication.
+- [x] Measure signed 2.7.37 against 2.7.36 on TCL. Settings P95 regressed from 31 to 42 ms. Keep 2.7.37 in draft.
+- [x] Separate the marker and row layers and skip the extra marker on constrained devices.
+- [ ] Repeat device measurements on the replacement candidate.
