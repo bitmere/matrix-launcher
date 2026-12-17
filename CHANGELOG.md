@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.4 — stable
+
+- Keep Matrix Home control working after TV standby and background process stops when Startup recovery is enabled: `HomeRecovery` now listens for Suspend-to-RAM wake and interactive screen-on events, restores the master Accessibility switch, and rebinds a still-selected but disconnected service without altering other services or an explicit opt-out.
+- Settings → Home & remote refreshes live on return from Android Accessibility, clearly distinguishes *Active*, *Paused by TV*, and *Selected, not running* states, offers a direct **Repair Home control** action when permitted, and documents TV Auto-start setup alongside `WRITE_SECURE_SETTINGS`.
+- Matrix Home surfaces a single non-blocking notice on startup if Home control remains selected in Accessibility yet stopped by the TV.
+
 ## 3.0.3 ? stable
 
 - Search keeps one focus target for each result set and avoids repeatedly scanning cards as you browse.
