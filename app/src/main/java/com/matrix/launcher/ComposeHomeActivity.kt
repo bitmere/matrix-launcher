@@ -49,6 +49,8 @@ class ComposeHomeActivity : ComponentActivity() {
     private var clock by mutableStateOf(LocalDateTime.now())
     private var refreshJob: Job? = null
     private var observing = false
+    private var brokenHomeNotified = false
+    private var homeStatusJob: Job? = null
     private val remoteConfig = RemoteConfig.Loader()
     private var request by mutableStateOf(HomeNavigationRequest())
     private var wallpaperContentIdentity: String? = null
@@ -241,7 +243,7 @@ class ComposeHomeActivity : ComponentActivity() {
         super.onStart()
         claimActiveInstance()
         listingsAllowed = checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED
-        HomeRecovery.verifyWhenVisible(this); refresh(); scheduleIdle()
+        HomeRecovery.verifyWhenVisible(this); checkHomeControlStatus(); refresh(); scheduleIdle()
         observeListings()
         nowPlayingJob = lifecycleScope.launch {
             combine(NowPlayingMedia.state, repository.settingsState.snapshot) { item, _ -> item }
@@ -261,6 +263,7 @@ class ComposeHomeActivity : ComponentActivity() {
         super.onResume(); claimActiveInstance()
     }
     override fun onStop() {
+        homeStatusJob?.cancel(); homeStatusJob = null
         nowPlayingJob?.cancel(); nowPlayingJob = null
         idleHandler.removeCallbacks(idleClock)
         if (observing) { contentResolver.unregisterContentObserver(observer); observing = false }
@@ -364,7 +367,7 @@ class ComposeHomeActivity : ComponentActivity() {
         writer.println("${prefix}safeMode=$safeMode crashes=${repository.prefs.getInt(MatrixPrefs.SAFE_MODE_CRASHES, 0)}")
         writer.println("${prefix}theme=${if (MatrixLayout.theme.fromFile) "file" else "default"}${MatrixLayout.theme.ignoredReason?.let { " ignored: $it" }.orEmpty()}")
         writer.println("${prefix}loading=$loading apps=${snapshot.apps.size} rows=${snapshot.rows.size} homeConnected=${HomeKeyService.isConnected()}")
-        writer.println("${prefix}recovery=${HomeRecovery.enabled(this)} lifecycle=${lifecycle.currentState}")
+        writer.println("${prefix}recovery=${HomeRecovery.enabled(this)} homeStatus=${HomeRecovery.status(this).name.lowercase()} lifecycle=${lifecycle.currentState}")
         writer.println("${prefix}HomeViewport ${inspection.verticalSummary()}")
         writer.println("${prefix}HomeLayout ${inspection.homeLayoutSummary()}")
         writer.println("${prefix}HomeMaterial tier=${inspection.homeMaterial} header=${inspection.headerPath} changes=${inspection.materialChanges} gpuQualified=${inspection.gpuQualified ?: "unmeasured"} wallpaperReady=${inspection.wallpaperReady} frostReady=${inspection.frostReady} generation=$wallpaperGeneration readyGeneration=${inspection.readyGeneration ?: "none"}")
@@ -379,6 +382,22 @@ class ComposeHomeActivity : ComponentActivity() {
             .eachCount().forEach { (route, count) -> writer.println("${prefix}NuvioRoute $route count=$count") }
         inspection.icons.toSortedMap().forEach { (label, bounds) -> writer.println("${prefix}IconLayout $label ${bounds.summary()}") }
         inspection.rows.toSortedMap().forEach { (row, geometry) -> writer.println("${prefix}RowLayout $row ${geometry.summary()}") }
+    }
+    private fun checkHomeControlStatus() {
+        homeStatusJob?.cancel()
+        val app = applicationContext
+        homeStatusJob = lifecycleScope.launch {
+            val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (HomeRecovery.enabled(app) && !HomeKeyService.isConnected()) delay(1400L)
+                HomeRecovery.status(app)
+            }
+            if (status == HomeRecovery.Status.ACTIVE || status == HomeRecovery.Status.OFF) {
+                brokenHomeNotified = false
+            } else if (!brokenHomeNotified && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                brokenHomeNotified = true
+                notice("Home control is selected in Accessibility, but stopped by the TV. Open Settings → Home & remote.")
+            }
+        }
     }
     private fun open(intent: Intent) {
         try { startActivity(intent) } catch (error: android.content.ActivityNotFoundException) { notice("This action is unavailable on this TV.") }
