@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.5 — stable
+
+- Exit Ambient Mode / screensaver before opening Matrix Home when the remote's Home button is pressed while wallpaper is showing, so Home lands directly on the launcher instead of staying behind the screensaver.
+
 ## 3.0.4 — stable
 
 - Keep Matrix Home control working after TV standby and background process stops when Startup recovery is enabled: `HomeRecovery` now listens for Suspend-to-RAM wake and interactive screen-on events, restores the master Accessibility switch, and rebinds a still-selected but disconnected service without altering other services or an explicit opt-out.
