@@ -22,6 +22,7 @@ import android.view.KeyEvent;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Toast;
+import androidx.core.content.ContextCompat;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -91,6 +92,9 @@ public class HomeKeyService extends AccessibilityService {
     private GamepadPassthrough gamepads;
     /** Screen-off receiver while guard_off_in_standby is set; null otherwise. */
     private BroadcastReceiver standbyExit;
+    /** Tracks whether Android's screensaver/Ambient Mode dream is currently covering the display. */
+    private BroadcastReceiver dreamReceiver;
+    private volatile boolean dreaming;
     /** disableSelf is how this service leaves for standby, not the user turning it off. */
     private boolean steppingOut;
     /** The bound helper, so the opt-in broadcast can arm it without waiting for a new connection. */
@@ -103,6 +107,7 @@ public class HomeKeyService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         running = this;
+        armDreamWatcher();
         settingsScancodes = getResources().getIntArray(R.array.settings_key_scancodes);
         // The service is directBootAware: Android 11 skips a service that is not while the user is still
         // locked at boot, writes accessibility_enabled=0 and, on TCL G03 firmware, never binds it after the
@@ -152,6 +157,7 @@ public class HomeKeyService extends AccessibilityService {
         RemoteKeys.release(this);
         stopWaitingForUnlock();
         disarmScreenOn();
+        disarmDreamWatcher();
         if (standbyExit != null) {
             try {
                 unregisterReceiver(standbyExit);
@@ -296,7 +302,7 @@ public class HomeKeyService extends AccessibilityService {
         if(matrixRedirect){
             if(!matrixKeyFilter || (gamepads!=null && gamepads.bypassing()))return false;
             if(event.getKeyCode()==KeyEvent.KEYCODE_HOME){
-                if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled())openHome();return true;
+                if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled())wakeAndOpenHome();return true;
             }
         }
 
@@ -333,7 +339,7 @@ public class HomeKeyService extends AccessibilityService {
         }
         // home_long_press_home: Android never sees the Home key, so a held press cannot turn into ALL_APPS.
         if (homeLongPressHome && event.getKeyCode() == KeyEvent.KEYCODE_HOME) {
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) openHome();
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) wakeAndOpenHome();
             return true;
         }
         if (event.getKeyCode() == KeyEvent.KEYCODE_HOME && !stockHome.isEmpty()) {
@@ -341,7 +347,7 @@ public class HomeKeyService extends AccessibilityService {
             return false;
         }
         if (event.getKeyCode() != KeyEvent.KEYCODE_ALL_APPS) return false;
-        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) openHome();
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) wakeAndOpenHome();
         return true;
     }
 
@@ -460,6 +466,57 @@ public class HomeKeyService extends AccessibilityService {
     /** Lets the system see the key, so a long press still does what the firmware gives it. */
     private static final long HOME_KEY_DELAY_MS = 250;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable openHomeRunnable = this::openHome;
+
+    static boolean nextDreamingState(boolean current, String action) {
+        if (Intent.ACTION_DREAMING_STARTED.equals(action)) return true;
+        if (Intent.ACTION_DREAMING_STOPPED.equals(action) || Intent.ACTION_SCREEN_OFF.equals(action)) return false;
+        return current;
+    }
+
+    private void armDreamWatcher() {
+        if (dreamReceiver != null) return;
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_DREAMING_STARTED);
+        filter.addAction(Intent.ACTION_DREAMING_STOPPED);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        dreamReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                dreaming = nextDreamingState(dreaming, intent.getAction());
+            }
+        };
+        try {
+            ContextCompat.registerReceiver(this, dreamReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+        } catch (RuntimeException ignored) {
+            dreamReceiver = null;
+        }
+    }
+
+    private void disarmDreamWatcher() {
+        dreaming = false;
+        if (dreamReceiver == null) return;
+        try {
+            unregisterReceiver(dreamReceiver);
+        } catch (RuntimeException ignored) {
+        }
+        dreamReceiver = null;
+    }
+
+    private void wakeAndOpenHome() {
+        if (!dreaming) {
+            openHome();
+            return;
+        }
+        // Consuming Home prevents PhoneWindowManager from stopping DreamActivity; perform GLOBAL_ACTION_HOME first to exit Ambient Mode.
+        dreaming = false;
+        if (performGlobalAction(GLOBAL_ACTION_HOME)) {
+            handler.removeCallbacks(openHomeRunnable);
+            handler.postDelayed(openHomeRunnable, HOME_KEY_DELAY_MS);
+            return;
+        }
+        openHome();
+    }
 
     /** stock_home_redirect on the Home key: when the stock home is already on screen (it came up at boot, before
      *  Android bound this service), Home brings it up again with no window change, so the redirect above never
@@ -478,6 +535,7 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     private void openHome() {
+        handler.removeCallbacks(openHomeRunnable);
         Intent open = new Intent(this, ComposeHomeActivity.class);
         if (!stockHomeStays()) open.setAction(Intent.ACTION_MAIN);
         startActivity(open.addCategory(Intent.CATEGORY_HOME)

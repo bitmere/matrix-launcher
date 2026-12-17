@@ -1,5 +1,6 @@
 package com.matrix.launcher;
 
+import android.content.Intent;
 import org.junit.Test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -56,5 +57,13 @@ public class HomeKeyServiceTest {
     @Test public void alwaysGoesHomeAfterScreenOnUntilAKey() {
         assertTrue(HomeKeyService.stillArmed(SOON, SOON + HomeKeyService.SCREEN_ON_WINDOW_MS));
         assertFalse(HomeKeyService.stillArmed(SOON, 0));
+    }
+
+    @Test public void dreamingStateTracksDreamStartStopAndScreenOff() {
+        assertTrue(HomeKeyService.nextDreamingState(false, Intent.ACTION_DREAMING_STARTED));
+        assertFalse(HomeKeyService.nextDreamingState(true, Intent.ACTION_DREAMING_STOPPED));
+        assertFalse(HomeKeyService.nextDreamingState(true, Intent.ACTION_SCREEN_OFF));
+        assertTrue(HomeKeyService.nextDreamingState(true, Intent.ACTION_SCREEN_ON));
+        assertFalse(HomeKeyService.nextDreamingState(false, null));
     }
 }
