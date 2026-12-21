@@ -105,6 +105,19 @@ internal suspend fun wallpaperBlur(source: Bitmap, width: Int, height: Int, radi
         passHorizontal(pixels, scratch)
         passVertical(scratch, pixels)
     }
+    // Gentle Rec.709 vibrancy boost keeps API 26–30 and fallback frost rich without extra allocation.
+    val sat = 1.22f
+    for (i in pixels.indices) {
+        val p = pixels[i]
+        val r = p ushr 16 and 255
+        val g = p ushr 8 and 255
+        val b = p and 255
+        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val nr = (luma + (r - luma) * sat).roundToInt().coerceIn(0, 255)
+        val ng = (luma + (g - luma) * sat).roundToInt().coerceIn(0, 255)
+        val nb = (luma + (b - luma) * sat).roundToInt().coerceIn(0, 255)
+        pixels[i] = 0xff000000.toInt() or (nr shl 16) or (ng shl 8) or nb
+    }
     bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
     return bitmap
 }

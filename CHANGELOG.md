@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0 — stable
+
+- **Liquid Glass v2**: replace per-channel RGB tone crushing behind Quick Actions with luminance-preserving Rec.709 shoulder roll-off and `1.48×` vibrancy so bright sky wallpapers stay rich and colorful instead of turning gray; blend ambient wallpaper tint into the toolbar base.
+- **Hairline Fresnel rims & liquid focus lens**: replace thick opaque white borders with crisp `0.5dp`–`0.75dp` clipped directional Fresnel hairlines across `HomeChrome`, `HomeDockGlass`, `QuickActionLens`, and `MatrixPanel`; switch `QuickActionLens` from `clipPath` to a cached `BitmapShader` with subtle horizontal travel stretch and inner bevel depth; soften focused non-destructive button rings to `1.15dp`.
+- **Corner-weighted chromatic dispersion & meniscus curvature**: add circular meniscus edge curvature, subtle edge-only prismatic R/G/B dispersion, and inner bevel shading to the API 33+ AGSL shader (1 tap in the flat center, straight edges stay clean); let `HomeDockGlass` use AGSL on qualified API 33+ GPUs when settled.
+- **Vibrancy across all tiers & liquid focus motion**: apply a gentle `1.22×` Rec.709 vibrancy boost inside `wallpaperBlur` (benefiting API 26–30, Now Playing, and fallback frost), tighten `FocusLight` into a softly damped spring specular rim sweep, and add a subtle `1.035×` 2-layer focus lift on Now Playing artwork.
+- **CI & dependency updates**: upgrade and SHA-pin all GitHub Actions (`actions/checkout@v7.0.1`, `actions/setup-java@v6.3.0`, `android-actions/setup-android@v4.0.4`, `gradle/actions/setup-gradle@v6.5.0`, `actions/upload-artifact@v7.0.2`) to resolve deprecation warnings and harden release security; update `androidx.exifinterface` (`1.4.2`), `com.google.zxing:core` (`3.5.4`), and `org.json:json` (`20260814`).
+- Document Liquid Glass optical tokens and tier rules in `DESIGN.md` and add regression coverage for sky-blue chroma preservation.
+
 ## 3.1.0 — stable
 
 - **Reliability & safety**: fix update-check cancellation so disposing never overwrites state or deletes a cached verified APK, route AI IMDb cross-references through `SimklClient.lookupImdbId` without holding `simklGate`, harden AI and WebSearch HTTP connections against unexpected schemes and redirects, add `HomeFeedSource` fetch timeouts, synchronize `GuardKeep` receiver registration, standardize `RECEIVER_NOT_EXPORTED`, harden `AotOptimizationManager` and `UpdateInstallResultReceiver`, clean up `InputKeyService`/`HomeKeyService` on unbind, and propagate `CancellationException` cleanly across async calls.

@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -87,7 +88,14 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
                     val artworkRequest = remember(context, item.artwork) {
                         item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).crossfade(false).allowRgb565(true).build() }
                     }
-                    Box(Modifier.size(76.dp).clip(RoundedCornerShape(MatrixLayout.cardCorner))
+                    val artLift = androidx.compose.animation.core.animateFloatAsState(
+                        if (focused && capabilities.transitions) 1.035f else 1f,
+                        if (capabilities.transitions) androidx.compose.animation.core.spring(stiffness = 500f, dampingRatio = 0.85f)
+                        else androidx.compose.animation.core.snap(),
+                        label = "now playing artwork lift"
+                    )
+                    Box(Modifier.size(76.dp).graphicsLayer { scaleX = artLift.value; scaleY = artLift.value }
+                        .clip(RoundedCornerShape(MatrixLayout.cardCorner))
                         .background(foreground.copy(alpha = matrixButtonFaceAlpha)), contentAlignment = Alignment.Center) {
                         Icon(painterResource(R.drawable.ic_now_playing), null, Modifier.size(MatrixControlStyle.iconSize), tint = foreground)
                         if (artworkRequest != null) AsyncImage(

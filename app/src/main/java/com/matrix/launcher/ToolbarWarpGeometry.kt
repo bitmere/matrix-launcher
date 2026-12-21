@@ -77,8 +77,11 @@ internal class ToolbarWarpGeometry private constructor(
         val facing = dx * .5145f + dy * .8575f
         val squared = weight * weight
         val shift = strength * squared
-        val gain = if (facing < 0f) .24f else .16f
-        val light = (255f * squared * squared * facing * facing * gain + .5f).toInt()
+        // Tight Fresnel rim (weight^8) catches specular light as a crisp hairline
+        // instead of blooming a thick white band across the full 21 dp bevel.
+        val fresnel = squared * squared
+        val gain = if (facing < 0f) .22f else .11f
+        val light = (255f * fresnel * fresnel * facing * facing * gain + .5f).toInt()
         return read(crop.left + x - dx * shift, crop.top + y - dy * shift, light)
     }
 

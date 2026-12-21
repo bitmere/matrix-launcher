@@ -359,7 +359,7 @@ internal fun matrixControlBorders(role: MatrixControlRole, onSurface: Color, err
     val border = if (role == MatrixControlRole.Destructive)
         Border(BorderStroke(1.dp, errorContainer.copy(alpha = .55f))) else Border.None
     val focusedBorder = Border(if (role == MatrixControlRole.Destructive)
-        BorderStroke(1.5.dp, error) else BorderStroke(1.5.dp, onSurface))
+        BorderStroke(1.5.dp, error) else BorderStroke(1.15.dp, onSurface.copy(alpha = .88f)))
     return border to focusedBorder
 }
 

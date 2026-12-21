@@ -169,8 +169,8 @@ private fun prepareLensPatch(patch: Bitmap, source: Bitmap, frost: Bitmap, geome
     val display = RectF(0f, 0f, key.displayWidth.toFloat(), key.displayHeight.toFloat())
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     canvas.drawBitmap(source, null, display, paint)
-    paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.38f) })
-    paint.alpha = 202
+    paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.48f) })
+    paint.alpha = 206
     canvas.drawBitmap(frost, null, display, paint)
     paint.colorFilter = null
     paint.alpha = if (geometry.request.quickActions) 48 else 144
@@ -214,18 +214,23 @@ private fun bilinear(pixels: IntArray, width: Int, height: Int, x: Float, y: Flo
     return HomeGlassPolicy.black or channel(16) or channel(8) or channel(0)
 }
 
-// Roll off bright scenery locally so a small sky patch does not darken the entire
-// toolbar. This runs once per cached raster, before the existing contrast check.
-private val quickActionLevels = IntArray(256) { value ->
-    val high = (value - 88).coerceAtLeast(0)
-    if (high == 0) value + 8 else 96 + (high * 56 + (high + 56) / 2) / (high + 56)
-}
-
+// Luminance-preserving shoulder roll-off keeps bright skies vivid instead of
+// collapsing independent RGB channels into gray. Runs once per cached raster.
 internal fun balanceQuickActions(row: IntArray) {
     for (i in row.indices) {
         val pixel = row[i]
-        row[i] = HomeGlassPolicy.black or (quickActionLevels[pixel ushr 16 and 255] shl 16) or
-            (quickActionLevels[pixel ushr 8 and 255] shl 8) or quickActionLevels[pixel and 255]
+        val r = (pixel ushr 16 and 255).toFloat()
+        val g = (pixel ushr 8 and 255).toFloat()
+        val b = (pixel and 255).toFloat()
+        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val high = (luma - 88f).coerceAtLeast(0f)
+        val targetLuma = if (high == 0f) luma + 4f else 92f + (high * 54f) / (high + 54f)
+        val scale = if (luma > 0.5f) targetLuma / luma else 1f
+        val satBoost = 1.15f
+        val nr = (targetLuma + (r * scale - targetLuma) * satBoost).roundToInt().coerceIn(0, 255)
+        val ng = (targetLuma + (g * scale - targetLuma) * satBoost).roundToInt().coerceIn(0, 255)
+        val nb = (targetLuma + (b * scale - targetLuma) * satBoost).roundToInt().coerceIn(0, 255)
+        row[i] = HomeGlassPolicy.black or (nr shl 16) or (ng shl 8) or nb
     }
 }
 

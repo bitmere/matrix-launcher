@@ -384,4 +384,23 @@ class ToolbarWarpTest {
             }
         }
     }
+
+    @Test fun balanceQuickActionsPreservesSkyChromaWhileCappingBrightLuma() {
+        val skyBlue = HomeGlassPolicy.black or (130 shl 16) or (185 shl 8) or 240
+        val white = HomeGlassPolicy.white
+        val row = intArrayOf(skyBlue, white)
+        balanceQuickActions(row)
+
+        val r = row[0] ushr 16 and 255
+        val g = row[0] ushr 8 and 255
+        val b = row[0] and 255
+        val spread = maxOf(r, g, b) - minOf(r, g, b)
+        assertTrue("Expected sky blue chroma preserved (spread >= 70), got $spread ($r,$g,$b)", spread >= 70)
+        assertTrue("Expected blue channel dominant", b > g && g > r)
+
+        val skyLuma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        val whiteLuma = 0.2126 * (row[1] ushr 16 and 255) + 0.7152 * (row[1] ushr 8 and 255) + 0.0722 * (row[1] and 255)
+        assertTrue("Expected sky luma rolled off below 140, got $skyLuma", skyLuma < 140.0)
+        assertTrue("Expected white luma rolled off below 145, got $whiteLuma", whiteLuma < 145.0)
+    }
 }
