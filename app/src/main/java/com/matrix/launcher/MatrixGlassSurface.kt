@@ -209,9 +209,8 @@ internal fun HomeDockGlass(
     val visible = LocalMatrixSurfaceVisible.current
     val cornerPx = with(LocalDensity.current) { MatrixGlass.toolbarCorner.toPx() }
     // The dock moves with the list. Only prepare a lens after its bounds settle.
-    val backend = ToolbarWarpBackend.CPU.takeIf {
-        visible && dockFrost != null && android.os.Build.VERSION.SDK_INT >= 31
-    }
+    val backend = toolbarWarpBackend(LocalMatrixCapabilities.current.material, android.os.Build.VERSION.SDK_INT)
+        .takeIf { visible && dockFrost != null }
     val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, quickActions = false)
     val light = remember { GlassLight() }
     Box(modifier.onGloballyPositioned { if (!scrolling()) crop.value = it.homeCrop(backdrop) }
@@ -328,22 +327,26 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
     })
 }
 
-/** Animate the glints independently of wallpaper sampling, panel contrast and card layout. */
+/** Animate tight specular rim glints independently of wallpaper sampling, contrast and layout. */
 @Composable
 private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
     if (path == HeaderTreatment.SOLID || !LocalMatrixSurfaceVisible.current ||
         !LocalMatrixCapabilities.current.transitions) return
-    val lightX = animateFloatAsState(tracker.center, tween(380), label = "Glass focus")
-    val intensity = animateFloatAsState(if (tracker.hasFocus) 1f else 0f, tween(240), label = "Glass light")
+    val lightX = animateFloatAsState(
+        tracker.center,
+        androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 360f),
+        label = "Glass focus"
+    )
+    val intensity = animateFloatAsState(if (tracker.hasFocus) 1f else 0f, tween(220), label = "Glass light")
     Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = size.height.coerceAtLeast(1f)
         val focusLight = Brush.radialGradient(
-            0f to Color(0x68FFF9EC), .28f to Color(0x32F1FAFF), 1f to Color.Transparent,
+            0f to Color(0x72F4F9FF), .24f to Color(0x2EE6F3FF), 1f to Color.Transparent,
             center = Offset.Zero, radius = radius)
         fun DrawScope.reflect(x: Float, y: Float, strength: Float, depth: Float) {
             withTransform({
                 translate(x, y)
-                scale(1.24f, depth, Offset.Zero)
+                scale(1.18f, depth, Offset.Zero)
             }) {
                 drawRect(focusLight, Offset(-radius, -radius), Size(radius * 2f, radius * 2f), alpha = strength)
             }
@@ -352,8 +355,8 @@ private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
             val light = intensity.value
             if (light > 0f) {
                 val x = lightX.value * size.width
-                reflect(x - radius * .18f, 0f, light * .82f, .22f)
-                reflect(x + radius * .18f, size.height, light * .55f, .16f)
+                reflect(x - radius * .14f, 0f, light * .78f, .11f)
+                reflect(x + radius * .14f, size.height, light * .44f, .08f)
             }
         }
     })

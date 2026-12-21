@@ -45,11 +45,12 @@ import, export, and reset. Defaults:
 Optical tokens live in `MatrixGlassTheme.kt`, `GlassPolicy.kt`,
 `ToolbarWarpGeometry.kt`, `MatrixToolbarWarp.kt`, and `MatrixToolbarAgsl.kt`:
 
-- **Pipeline order:** vibrancy (`1.48×` saturation) → frost blur (`854×480` cap,
-  `4dp` API 31+ / `8dp` API 26–30) → SDF lens refraction (`circle`/`quadratic`
-  inward rim pull + subtle corner-weighted chromatic dispersion on API 33+
-  `FULL`) → directional hairline Fresnel rim (`0.5dp`, top-left key light) and
-  subtle inner bevel shadow.
+- **Pipeline order:** vibrancy (`1.22×` cached frost + `1.48×` lens patch) →
+  frost blur (`854×480` cap, `4dp` API 31+ / `8dp` API 26–30) → SDF meniscus
+  lens refraction (corner-weighted chromatic dispersion on API 33+ `FULL`) →
+  directional hairline Fresnel rim (`0.5dp`, top-left key light), tight
+  spring-linked specular rim sweep, subtle 2-layer focus lift, and inner bevel
+  shadow.
 - **No per-channel RGB crushing:** tone roll-off for bright skies operates on
   Rec.709 luminance only so hues (such as sky blue) stay vivid instead of
   collapsing into gray.

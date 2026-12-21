@@ -143,7 +143,10 @@ private const val toolbarLensShader = """
         if (arcLength > 0.0) normal = arc / arcLength;
         float2 dir = normal * sign(local);
         float w2 = weight * weight;
-        float2 refractOffset = -dir * (lens.z * w2);
+        // Blended circular meniscus curve gives rounded optical edge curvature without folding.
+        float meniscus = 1.0 - sqrt(max(1.0 - w2, 0.0));
+        float curve = mix(w2, meniscus, 0.45);
+        float2 refractOffset = -dir * (lens.z * curve);
         float2 baseCoord = p + refractOffset;
 
         // Subtle corner-weighted prismatic dispersion (flat sides stay clean).
