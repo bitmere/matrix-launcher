@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.UserManager;
 import android.service.notification.NotificationListenerService;
+import androidx.core.content.ContextCompat;
 
 /**
  * Starts this launcher's process after the firmware has killed it.
@@ -31,7 +32,8 @@ public class GuardRevival extends NotificationListenerService {
                     startNowPlaying();
                 }
             };
-            registerReceiver(unlocked, new IntentFilter(Intent.ACTION_USER_UNLOCKED));
+            ContextCompat.registerReceiver(this, unlocked, new IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED);
             if (users.isUserUnlocked()) {
                 stopWaiting();
                 GuardKeep.ensureHomeKey(this);

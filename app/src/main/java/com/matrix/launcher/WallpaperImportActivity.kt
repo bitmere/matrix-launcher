@@ -31,7 +31,7 @@ class WallpaperImportActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val uris = sharedImages(intent, packageName + ".theme")
         if (uris.isEmpty()) { Toast.makeText(this, "Share a JPEG or PNG image using a content provider.", Toast.LENGTH_LONG).show();finish();return }
-        val repository = MatrixWallpaperRepository(applicationContext, getSharedPreferences("personal_home", MODE_PRIVATE))
+        val repository = MatrixWallpaperRepository(applicationContext, getSharedPreferences(MatrixPrefs.FILE, MODE_PRIVATE))
         setContent { MatrixTvTheme {
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
@@ -43,7 +43,18 @@ class WallpaperImportActivity : ComponentActivity() {
                             MatrixPageHeader("Import wallpaper", ::finish)
                             Text(error.ifBlank { "${uris.size} selected picture(s). Save for offline use, up to 20 imports. Your current wallpaper stays selected; use Choose saved wallpaper to change it." },
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AsyncImage(uris.first(), "Shared picture preview", Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(MatrixLayout.cardCorner)), contentScale = ContentScale.Fit)
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            val previewRequest = remember(uris.first(), density) {
+                                with(density) {
+                                    coil.request.ImageRequest.Builder(this@WallpaperImportActivity)
+                                        .data(uris.first())
+                                        .size(640, 160.dp.roundToPx().coerceAtLeast(1))
+                                        .crossfade(false)
+                                        .allowRgb565(true)
+                                        .build()
+                                }
+                            }
+                            AsyncImage(previewRequest, "Shared picture preview", Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(MatrixLayout.cardCorner)), contentScale = ContentScale.Fit)
                             if (busy) MatrixLoadState("Importing pictures…", true)
                             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                                 MatrixButton(onClick = ::finish, role = MatrixControlRole.Secondary) { Text("Cancel") }

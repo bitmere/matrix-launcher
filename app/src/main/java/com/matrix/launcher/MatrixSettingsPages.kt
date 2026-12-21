@@ -252,8 +252,8 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                         val updated = currentTheme.copy(tileSize = columns)
                         MatrixTheme.apply(updated)
                         val themeFile = java.io.File(scope.context.filesDir, THEME_FILE_NAME)
-                        if (themeFile.exists()) {
-                            ioScope.launch(Dispatchers.IO) {
+                        ioScope.launch(Dispatchers.IO) {
+                            if (themeFile.exists()) {
                                 runCatching { MatrixTheme.save(scope.context.filesDir, updated) }
                             }
                         }

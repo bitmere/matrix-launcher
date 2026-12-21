@@ -170,7 +170,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
         // 1. Fetch live top trending movie titles and genres from Cinemeta
-        runCatching {
+        try {
             val topMovies = suggestionsSource.topMetas("movie")
             if (topMovies.isNotEmpty()) {
                 val top0 = topMovies[0]
@@ -186,19 +186,25 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                     if (name1.isNotBlank()) suggestions.add("Similar to $name1")
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
 
         // 2. Fetch live top trending series from Cinemeta
-        runCatching {
+        try {
             val topSeries = suggestionsSource.topMetas("series")
             if (topSeries.isNotEmpty()) {
                 val top0 = topSeries[0].optString("name").trim()
                 if (top0.isNotBlank()) suggestions.add("Binge-worthy series like $top0")
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
 
         // 3. Web Search Engine grounding for fresh current-year trending titles
-        runCatching {
+        try {
             val snippets = suggestionsSource.webSearch("top trending new movies $currentYear", maxResults = 3)
             for (snip in snippets) {
                 val clean = snip.title.substringBefore(" - ").substringBefore(" | ").substringBefore(" (").trim()
@@ -207,6 +213,9 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                     break
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
 
         // 4. Fallback defaults if completely offline or empty
@@ -418,7 +427,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             val matchedTmdb = matchRecommendation(rec, typedMatches)
             matchedTmdb ?: resolveCinemeta(rec, catalogMemo, metaMemo)
         } else if (simkl?.connected() == true) {
-            runCatching {
+            try {
                 simklGate.withLock {
                     val items = simkl?.search(titleQuery)?.items.orEmpty().filter { mediaKind(it.mediaType) == rec.type }
                     val tier1 = items.firstOrNull { item ->
@@ -436,7 +445,11 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                             MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), rec.reason, item.simklReference.orEmpty())
                     }
                 }
-            }.getOrNull() ?: resolveCinemeta(rec, catalogMemo, metaMemo)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: resolveCinemeta(rec, catalogMemo, metaMemo)
         } else {
             resolveCinemeta(rec, catalogMemo, metaMemo)
         }
@@ -599,55 +612,43 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         val link = if (validId.isNotBlank()) MediaLinks.title(type, validId) else ""
         if (link.isBlank()) return null
 
-        // Cross-reference SIMKL for additional metadata, rating, and tracking reference
+        // Cross-reference SIMKL via SimklClient.lookupImdbId (URL-encoded, shared headers,
+        // no simklGate held across unauthenticated HTTP lookup).
         var simklRef = ""
         var simklRatingText = ""
-        val clientId = simkl?.clientId()?.trim().orEmpty()
-        if (clientId.isNotBlank() && validId.startsWith("tt") && isSimklLookupAllowed()) {
-            simklGate.withLock {
-                if (isSimklLookupAllowed()) {
-                    try {
-                        val sUrl = "https://api.simkl.com/search/id?imdb=$validId&client_id=$clientId"
-                        val sConn = PersonalImages.connect(sUrl, null)
-                        try {
-                            val code = sConn.responseCode
-                            if (code == 200) {
-                                val sText = sConn.inputStream.use { PersonalImages.text(it, 256 * 1024) }
-                                val sArray = org.json.JSONArray(sText)
-                                if (sArray.length() > 0) {
-                                    val sObj = sArray.getJSONObject(0)
-                                    val sIds = sObj.optJSONObject("ids")
-                                    val sId = sIds?.optLong("simkl", 0) ?: 0L
-                                    if (sId > 0) simklRef = "simkl:$sId"
-                                    val sRatings = sObj.optJSONObject("ratings")
-                                    val sImdb = sRatings?.optJSONObject("imdb")
-                                    val imdbVal = sImdb?.optDouble("rating", 0.0) ?: 0.0
-                                    if (imdbRating.isBlank() && imdbVal > 0.0) {
-                                        imdbRating = String.format(java.util.Locale.ROOT, "%.1f", imdbVal)
-                                    }
-                                    val sSimkl = sRatings?.optJSONObject("simkl")
-                                    val rating = sSimkl?.optDouble("rating", 0.0) ?: 0.0
-                                    if (rating > 0.0) {
-                                        simklRatingText = String.format(java.util.Locale.ROOT, " · SIMKL %.1f", rating)
-                                    }
-                                    if (poster.isBlank()) {
-                                        val sPoster = sObj.optString("poster", "")
-                                        if (sPoster.isNotBlank()) poster = "https://simkl.in/posters/${sPoster}_m.jpg"
-                                    }
-                                }
-                            } else if (code == 429 || code >= 500) {
-                                val retrySec = sConn.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L
-                                simklLookupBlockedUntil = System.currentTimeMillis() + retrySec.coerceIn(1L, 3600L) * 1000L
-                            }
-                        } finally { sConn.disconnect() }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (err: Exception) {
-                        if (err is java.io.IOException) {
-                            simklLookupBlockedUntil = System.currentTimeMillis() + 60_000L
-                        }
+        val simklClient = simkl
+        if (simklClient != null && simklClient.clientId().isNotBlank() && validId.startsWith("tt") && isSimklLookupAllowed()) {
+            try {
+                val sObj = simklClient.lookupImdbId(validId)
+                if (sObj != null) {
+                    val sIds = sObj.optJSONObject("ids")
+                    val sId = sIds?.optLong("simkl", 0) ?: 0L
+                    if (sId > 0) simklRef = "simkl:$sId"
+                    val sRatings = sObj.optJSONObject("ratings")
+                    val sImdb = sRatings?.optJSONObject("imdb")
+                    val imdbVal = sImdb?.optDouble("rating", 0.0) ?: 0.0
+                    if (imdbRating.isBlank() && imdbVal > 0.0) {
+                        imdbRating = String.format(java.util.Locale.ROOT, "%.1f", imdbVal)
+                    }
+                    val sSimkl = sRatings?.optJSONObject("simkl")
+                    val rating = sSimkl?.optDouble("rating", 0.0) ?: 0.0
+                    if (rating > 0.0) {
+                        simklRatingText = String.format(java.util.Locale.ROOT, " · SIMKL %.1f", rating)
+                    }
+                    if (poster.isBlank()) {
+                        val sPoster = sObj.optString("poster", "")
+                        if (sPoster.isNotBlank()) poster = "https://simkl.in/posters/${sPoster}_m.jpg"
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: SimklClient.ApiException) {
+                if (err.code == "rate_limit" || err.code == "http_429" || err.code.startsWith("http_5")) {
+                    simklLookupBlockedUntil = System.currentTimeMillis() + 60_000L
+                }
+            } catch (_: java.io.IOException) {
+                simklLookupBlockedUntil = System.currentTimeMillis() + 60_000L
+            } catch (_: Exception) {
             }
         }
 
@@ -673,17 +674,8 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
     }
 
     private fun isSimklLookupAllowed(): Boolean {
-        val now = System.currentTimeMillis()
-        if (now < simklLookupBlockedUntil) return false
-        val simklPrefs = context?.getSharedPreferences("simkl_v2", android.content.Context.MODE_PRIVATE) ?: return true
-        if (now < simklPrefs.getLong("retry_at", 0L)) return false
-        val limit = simklPrefs.getInt("quota_limit", -1)
-        val remaining = simklPrefs.getInt("quota_remaining", -1)
-        val reported = simklPrefs.getLong("quota_reported", 0L)
-        if (limit > 0 && remaining == 0 && reported > 0L && now >= reported && now < SimklRequestPolicy.nextReset(reported)) {
-            return false
-        }
-        return true
+        if (System.currentTimeMillis() < simklLookupBlockedUntil) return false
+        return simkl?.isLookupAllowed() ?: true
     }
 
     suspend fun testTmdbConnection(): Result<String> = withContext(Dispatchers.IO) {
@@ -696,6 +688,8 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             } else {
                 Result.failure(IllegalStateException("Unexpected response from TMDB configuration"))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(Exception("TMDB test failed: ${e.message ?: e.javaClass.simpleName}"))
         }

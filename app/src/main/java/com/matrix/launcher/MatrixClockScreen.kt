@@ -36,8 +36,25 @@ internal fun MatrixClockScreen() {
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (isActive) { now = LocalDateTime.now(); image = wallpapers.current(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
     } }
+    val configuration = LocalConfiguration.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val clockImageRequest = remember(context, image, configuration.screenWidthDp, configuration.screenHeightDp, density) {
+        image?.let { path ->
+            with(density) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(path)
+                    .size(
+                        configuration.screenWidthDp.dp.roundToPx().coerceAtLeast(1),
+                        configuration.screenHeightDp.dp.roundToPx().coerceAtLeast(1),
+                    )
+                    .crossfade(false)
+                    .allowRgb565(true)
+                    .build()
+            }
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        image?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        clockImageRequest?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .7f)))
         Column(Modifier.offset { IntOffset(((now.minute % 7 - 3) * 12).dp.roundToPx(), ((now.minute % 5 - 2) * 10).dp.roundToPx()) }, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(now.format(timeFormat), style = MaterialTheme.typography.displayLarge, color = Color.White)

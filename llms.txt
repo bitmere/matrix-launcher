@@ -38,4 +38,4 @@ The manual updater reads the latest stable GitHub Release in `bitmere/matrix-lau
 - Run Unit Tests: `powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Mode Test`
 - Keyless tests/lint: `powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -Mode Check`. Signed optimized releases are built only by GitHub Actions with existing secrets.
 - Install the exact verified optimized Actions APK; see [installation guidance](docs/NEW-TV-INSTALL.md). Clean install is only needed when upgrading from pre-2.7.6 builds signed with the retired key; 2.7.6+ releases update in place.
-- Inspect TV UI hierarchy (NO screenshots): `adb -s <IP>:5555 shell dumpsys activity com.matrix.launcher --matrix-ui`
+- Inspect TV UI hierarchy (XML/D-pad first; targeted screenshots for visual checks): `adb -s <IP>:5555 shell dumpsys activity com.matrix.launcher --matrix-ui`

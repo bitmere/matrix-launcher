@@ -393,17 +393,13 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
         val key = apiKey.trim()
         val endpoint = activeUrl.trim().removeSuffix("/") + "/models"
         fun openConnection(authKey: String): HttpURLConnection {
-            val url = URL(endpoint)
-            return (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 12000
+            return PersonalImages.connect(endpoint, null, false, 10000, 12000).apply {
                 requestMethod = "GET"
                 if (isGemini) {
                     if (authKey.isNotBlank()) setRequestProperty("x-goog-api-key", authKey)
                 } else {
                     if (authKey.isNotBlank()) setRequestProperty("Authorization", "Bearer $authKey")
                 }
-                setRequestProperty("User-Agent", "MatrixLauncher (Android TV)")
             }
         }
 
@@ -474,6 +470,8 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
             }.thenBy { it.label.lowercase() })
             modelsCache[cacheKey] = sorted
             Result.success(sorted)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -523,19 +521,19 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
                 }
             }
         }
-        val url = URL(endpoint)
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 12000
-            requestMethod = if (isGemini) "GET" else "POST"
-            if (!isGemini) doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            if (isGemini) {
-                setRequestProperty("x-goog-api-key", key)
-            } else if (key.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer $key")
+        val conn = try {
+            PersonalImages.connect(endpoint, null, false, 10000, 12000).apply {
+                requestMethod = if (isGemini) "GET" else "POST"
+                if (!isGemini) doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                if (isGemini) {
+                    setRequestProperty("x-goog-api-key", key)
+                } else if (key.isNotBlank()) {
+                    setRequestProperty("Authorization", "Bearer $key")
+                }
             }
-            setRequestProperty("User-Agent", "MatrixLauncher (Android TV)")
+        } catch (e: Exception) {
+            return@withContext Result.failure(Exception("Connection failed: ${e.message ?: e.javaClass.simpleName}"))
         }
         try {
             if (body != null) {
@@ -554,6 +552,8 @@ internal class MatrixAiClient(private val prefs: SharedPreferences, internal val
                     ?: "HTTP $code"
                 Result.failure(IllegalStateException("${provider.label} error ($code): $err"))
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(Exception("Connection failed: ${e.message ?: e.javaClass.simpleName}"))
         } finally {

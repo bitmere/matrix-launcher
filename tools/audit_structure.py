@@ -67,15 +67,17 @@ def audit(root):
     assert 'android.permission.READ_MEDIA_VISUAL_USER_SELECTED' in permissions
     retired = {'MainActivity', 'PersonalHomeActivity', 'AppAdapter', 'LauncherSettingsActivity', 'GlassFocus', 'SkyView'}
     assert not classes & retired, 'A retired Java UI implementation was reintroduced'
-    for source in (root / 'core/src/main').rglob('*.java'):
-        assert not re.search(r'^import (?:android|androidx)\.', source.read_text(encoding='utf-8'), re.M), f'Android dependency in core: {source}'
+    for source in (root / 'core/src/main').rglob('*'):
+        if source.suffix in {'.java', '.kt'}:
+            assert not re.search(r'^import (?:android|androidx)\.', source.read_text(encoding='utf-8'), re.M), f'Android dependency in core: {source}'
     for source in (root / 'app/src/main/java').rglob('*.kt'):
         assert 'import androidx.compose.material3.' not in source.read_text(encoding='utf-8'), 'Use TV Material 3, not the mobile component library'
     # Raw button styling must not spread to feature screens again.
     for source in (root / 'app/src/main/java').rglob('*.kt'):
         body = source.read_text(encoding='utf-8')
         if source.name != 'MatrixButton.kt':
-            assert not re.search(r'^import androidx\.tv\.material3\.(?:Button|ButtonDefaults|IconButton|IconButtonDefaults)$', body, re.M), f'Use shared MatrixButton: {source}'
+            assert not re.search(r'^import androidx\.tv\.material3\.(?:\*|(?:Button|ButtonDefaults|IconButton|IconButtonDefaults)(?:\s+as\s+\w+)?)$', body, re.M), f'Use shared MatrixButton: {source}'
+            assert not re.search(r'androidx\.tv\.material3\.(?:Button|ButtonDefaults|IconButton|IconButtonDefaults)\b', body), f'Use shared MatrixButton: {source}'
     print(json.dumps({'status': 'passed', 'manifest_components': len(components), 'app_classes': len(classes), 'core_android_free': True}))
 
 

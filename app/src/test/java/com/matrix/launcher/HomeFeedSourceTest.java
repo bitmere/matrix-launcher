@@ -50,17 +50,20 @@ public final class HomeFeedSourceTest {
     /** Slowest section first, one failing section, one pin. */
     private static final class SlowFirstFetcher implements HomeFeedSource.FeedFetcher {
         final List<List<String>> showRequests = Collections.synchronizedList(new java.util.ArrayList<>());
+        final java.util.concurrent.CountDownLatch othersFinished = new java.util.concurrent.CountDownLatch(2);
 
         @Override public Map<String, TvFeed.Row> libraryPreviews(String type, List<String> statuses) throws Exception {
             if ("shows".equals(type)) {
                 showRequests.add(statuses);
-                Thread.sleep(300);
+                othersFinished.await(2, java.util.concurrent.TimeUnit.SECONDS);
             }
             if ("anime".equals(type)) {
+                othersFinished.countDown();
                 throw new IOException("simkl down");
             }
             Map<String, TvFeed.Row> rows = new HashMap<>();
             for (String status : statuses) rows.put(status, new TvFeed.Row(type + "-" + status));
+            if ("movies".equals(type)) othersFinished.countDown();
             return rows;
         }
 

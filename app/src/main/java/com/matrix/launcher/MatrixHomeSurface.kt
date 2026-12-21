@@ -157,7 +157,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     fun dockTargetKey() = favorites.getOrNull(dockTargetIndex())?.id ?: editFavoritesKey
     fun dockTargetRequester(): FocusRequester =
         if (dockTargetKey() == editFavoritesKey) editFavRequester else dockRequesters[dockTargetKey()] ?: initialFocus
-    val nowPlaying = snapshot.rows.firstOrNull { it.id == MatrixPrefs.NOW_PLAYING_ROW }?.nowPlaying
+    val nowPlaying = remember(snapshot.rows) {
+        snapshot.rows.firstOrNull { it.id == MatrixPrefs.NOW_PLAYING_ROW }?.nowPlaying
+    }
     val contentRows = remember(snapshot.rows) { snapshot.rows.filterNot { it.id == MatrixPrefs.NOW_PLAYING_ROW } }
     val firstPlayableRow = remember(contentRows) { contentRows.firstOrNull { it.cards.isNotEmpty() }?.id }
     val favoritesIndex = if (nowPlaying == null) 0 else 1
@@ -437,7 +439,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                     }
                                     Spacer(Modifier.height(favoriteGap))
                                     HomeDockGlass(rowGlass,
-                                        Modifier.padding(horizontal = MatrixLayout.dockTrayInset).onSizeChanged { dockHeight = it.height }) {
+                                        Modifier.padding(horizontal = MatrixLayout.dockTrayInset).onSizeChanged { dockHeight = it.height },
+                                        scrolling = { list.isScrollInProgress }) {
                                         MatrixFocusRow(dockState, MatrixLayout.dockInset, dockWidth, "favorites",
                                             availableWidth = availableWidth - MatrixLayout.dockTrayInset * 2,
                                             columns = columns, verticalInset = MatrixLayout.dockInset,
@@ -675,7 +678,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                         onDispose { if (inspection.firstChannelCard === bounds) inspection.firstChannelCard = null }
                     }
                 }
-                val isSeeAll = card.link.startsWith("simkl-list:") || card.link.startsWith("simkl-library:")
+                val isSeeAll = card.isSeeAllCard()
                 MatrixMediaCard(card, slotWidth, {
                     focusedId = card.id
                     inspection?.focusedChannelCard = bounds

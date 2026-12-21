@@ -25,7 +25,10 @@ class ClockActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize().onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyUp) finish(); true
             }.focusRequester(focus).focusable()) { MatrixClockScreen() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            LaunchedEffect(Unit) {
+                androidx.compose.runtime.withFrameNanos { }
+                focus.requestFocusSafely()
+            }
         } }
     }
     override fun onPause() { super.onPause(); finish() }

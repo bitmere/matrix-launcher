@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.os.PowerManager;
 import android.os.UserManager;
 import android.provider.Settings;
+import androidx.core.content.ContextCompat;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +30,7 @@ final class GuardKeep {
     private static final String PREFS = "guard";
     private static final String KEY_OFF = "off_in_standby";
 
+    private static final Object SCREEN_ON_LOCK = new Object();
     private static BroadcastReceiver screenOn;
 
     private GuardKeep() {
@@ -92,20 +94,30 @@ final class GuardKeep {
     }
 
     private static void watchScreenOn(Context app) {
-        if (screenOn != null) return;
-        BroadcastReceiver receiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                if (screenOn != this) return;
-                screenOn = null;
-                try {
-                    app.unregisterReceiver(this);
-                } catch (RuntimeException ignored) {
+        synchronized (SCREEN_ON_LOCK) {
+            if (screenOn != null) return;
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    synchronized (SCREEN_ON_LOCK) {
+                        if (screenOn != this) return;
+                        screenOn = null;
+                    }
+                    try {
+                        app.unregisterReceiver(this);
+                    } catch (RuntimeException ignored) {
+                    }
+                    ensureHomeKey(app);
                 }
-                ensureHomeKey(app);
+            };
+            screenOn = receiver;
+            try {
+                ContextCompat.registerReceiver(app, receiver, new IntentFilter(Intent.ACTION_SCREEN_ON),
+                        ContextCompat.RECEIVER_NOT_EXPORTED);
+            } catch (RuntimeException error) {
+                if (screenOn == receiver) screenOn = null;
+                throw error;
             }
-        };
-        screenOn = receiver;
-        app.registerReceiver(receiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        }
     }
 }

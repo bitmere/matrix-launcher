@@ -99,6 +99,10 @@ internal object MatrixBackup {
                     require(raw is Number && raw.toString().matches(Regex("-?[0-9]+")))
                     raw.toString().toInt()
                 }
+                "l" -> {
+                    require(raw is Number && raw.toString().matches(Regex("-?[0-9]+")))
+                    raw.toString().toLong()
+                }
                 "ss" -> {
                     val array = raw as? JSONArray ?: error("Expected set")
                     require(array.length() <= 512) { "Too many set entries" }
