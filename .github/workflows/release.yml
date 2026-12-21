@@ -96,7 +96,7 @@ jobs:
           ./gradlew --no-daemon :app:testDebugUnitTest :core:test :app:lintRelease :app:assembleDebug
       - name: Upload validation reports on failure
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: matrix-${{ github.job }}-validation-reports-${{ github.run_attempt }}
           path: |
@@ -196,7 +196,7 @@ jobs:
       - name: Verify exact artifact, full signer and checksum
         run: python3 "$RELEASE_WORK/release_gate.py" verify
       - name: Retain exact verified optimized bytes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: matrix-launcher-release-${{ github.run_attempt }}
           path: |
@@ -223,7 +223,7 @@ jobs:
         run: python3 "$RELEASE_WORK/release_gate.py" anonymous
       - name: Upload validation reports on failure
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: matrix-${{ github.job }}-validation-reports-${{ github.run_attempt }}
           path: |
