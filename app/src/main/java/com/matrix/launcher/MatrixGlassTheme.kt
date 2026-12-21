@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 internal object MatrixGlass {
     enum class Role { Toolbar, NowPlaying }
     val blurRadius = 18.dp // Never exceed 24dp; raising this requires device measurement. Used by dialog blur-behind.
-    val edgeWidth = .75.dp
+    val edgeWidth = .5.dp
     val toolbarCorner = 34.dp
     data class Material(val edgeLight: Brush, val scrim: GlassScrim, val fillStops: List<Color>)
     fun panelMaterial(analysis: WallpaperAnalysis, foreground: Color): Material {
@@ -25,9 +25,14 @@ internal object MatrixGlass {
         val scrimRim = if (GlassContrast.luminance(foreground.toArgb()) > .179) {
             Color(GlassContrast.over(HomeGlassPolicy.white, .55, analysis.tint))
         } else Color(analysis.tint)
-        val edge = Brush.linearGradient(listOf(
-            scrimRim.copy(alpha = scrim.highlightAlpha.toFloat()),
-            Color.Transparent, scrimRim.copy(alpha = (scrim.highlightAlpha * .5).toFloat())))
+        // Top-lit directional hairline Fresnel edge instead of a uniform flat outline.
+        val peak = (scrim.highlightAlpha * 1.4).coerceAtMost(0.28).toFloat()
+        val edge = Brush.linearGradient(
+            0f to scrimRim.copy(alpha = peak),
+            .32f to scrimRim.copy(alpha = peak * .28f),
+            .55f to scrimRim.copy(alpha = .03f),
+            1f to scrimRim.copy(alpha = peak * .48f),
+        )
         val litAlpha = alpha + scrim.highlightAlpha * (1 - alpha)
         val litMix = if (litAlpha == 0.0) 0.0 else scrim.highlightAlpha / litAlpha
         val lit = Color(GlassContrast.over(analysis.tint, litMix, fill.toArgb())).copy(alpha = litAlpha.toFloat())
