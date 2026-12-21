@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.1 — stable
+
+- **Liquid Glass Siri Orb for AI Discovery & Search**: replace the boxy top-aligned MCP status card and technical log list with a centered, luminous Liquid Glass v2 orb stage (ambient iridescent halo, dark crystal core, four counter-orbiting silk plasma lobes, bottom-right caustic bounce, concave top-left specular glint, and hairline Fresnel rim) gliding at 60 fps on both `FULL` and `STATIC` TVs.
+- **Calm, TV-friendly progress copy**: translate raw tool/MCP messages into concise stages (*Thinking…*, *Checking live details…*, *Searching the web…*, *Curating picks for you…*, *Loading artwork…*) with a sleek 4-dot glass stage indicator and frosted capsule eyebrow pill. Respects reduced motion.
+
 ## 3.2.0 — stable
 
 - **Liquid Glass v2**: replace per-channel RGB tone crushing behind Quick Actions with luminance-preserving Rec.709 shoulder roll-off and `1.48×` vibrancy so bright sky wallpapers stay rich and colorful instead of turning gray; blend ambient wallpaper tint into the toolbar base.
