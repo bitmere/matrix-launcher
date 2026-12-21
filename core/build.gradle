@@ -7,7 +7,7 @@ java {
 
 dependencies {
     // Android supplies org.json in the app. Core tests use the JVM implementation.
-    compileOnly 'org.json:json:20240303'
-    testImplementation 'org.json:json:20240303'
+    compileOnly 'org.json:json:20260814'
+    testImplementation 'org.json:json:20260814'
     testImplementation 'junit:junit:4.13.2'
 }

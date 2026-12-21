@@ -40,6 +40,27 @@ import, export, and reset. Defaults:
 - Settings is grouped. Focus, selection, and the Update/Cancel prompt
   must stay legible at TV viewing distance.
 
+## Liquid Glass
+
+Optical tokens live in `MatrixGlassTheme.kt`, `GlassPolicy.kt`,
+`ToolbarWarpGeometry.kt`, `MatrixToolbarWarp.kt`, and `MatrixToolbarAgsl.kt`:
+
+- **Pipeline order:** vibrancy (`1.48×` saturation) → frost blur (`854×480` cap,
+  `4dp` API 31+ / `8dp` API 26–30) → SDF lens refraction (`circle`/`quadratic`
+  inward rim pull + subtle corner-weighted chromatic dispersion on API 33+
+  `FULL`) → directional hairline Fresnel rim (`0.5dp`, top-left key light) and
+  subtle inner bevel shadow.
+- **No per-channel RGB crushing:** tone roll-off for bright skies operates on
+  Rec.709 luminance only so hues (such as sky blue) stay vivid instead of
+  collapsing into gray.
+- **No thick white border:** glass surfaces use clipped `0.5dp`–`0.75dp`
+  directional Fresnel hairlines (`QuickActionLens`, `HomeChrome`,
+  `HomeDockGlass`, `MatrixPanel`).
+- **Tiers:** API 33+ qualified (`FULL`) uses offscreen AGSL with dispersion;
+  API 33+ unqualified and API 31–32 (`STATIC`) use CPU warp; API 26–30 use
+  cached frost + hairline rim; `CHEAP`/Safe mode uses opaque contrast-safe
+  solid fills. Reduced motion disables crossfades and lens stretch.
+
 ## Rules
 
 - Decide tokens first. Work inside the tokens above. Do not invent a new

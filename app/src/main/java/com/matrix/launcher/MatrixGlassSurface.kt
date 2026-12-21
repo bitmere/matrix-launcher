@@ -65,8 +65,9 @@ internal fun HomeChrome(
     val preferred = colors.onSurface.toArgb()
     val fallback = GlassContrast.onBase(colors.surface.toArgb(), colors.background.toArgb())
     val ambientTint = source?.takeIf { it.decoded != null }?.analysis?.tint
-    val tint = if (role == MatrixGlass.Role.Toolbar) HomeGlassPolicy.black
-        else HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)
+    val tint = if (role == MatrixGlass.Role.Toolbar) {
+        HomeGlassPolicy.glassTint(HomeGlassPolicy.black, ambientTint, weight = 0.24)
+    } else HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val toolbar = role == MatrixGlass.Role.Toolbar
     val tintStrength = if (toolbar) HomeGlassPolicy.toolbarTintAlpha
@@ -254,60 +255,74 @@ internal fun Modifier.glassTarget(): Modifier {
     }
 }
 
-/** A single lens follows D-pad focus. Its source is the already prepared toolbar,
- * so moving it never decodes wallpaper or requests another CPU or GPU raster. */
+/** A single liquid lens follows D-pad focus using a cached BitmapShader (no clipPath),
+ * a clipped hairline Fresnel rim, and subtle motion stretch between icons. */
 @Composable
 private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame?) {
     val motion = LocalMatrixCapabilities.current.transitions
     val position = animateFloatAsState(tracker.center,
         if (motion) tween(230) else androidx.compose.animation.core.snap(), label = "Quick action lens")
     val source = LocalMatrixGlassSource.current
+    val shaderMatrix = remember { android.graphics.Matrix() }
+    val cachedSource = remember { arrayOfNulls<android.graphics.Bitmap>(1) }
+    val cachedShader = remember { arrayOfNulls<android.graphics.BitmapShader>(1) }
     Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = MatrixControlStyle.toolbarButtonSize.toPx() * .5f
         val origin = Offset(radius, radius)
         val diameter = radius * 2f
-        val circle = android.graphics.Path().apply {
-            addCircle(radius, radius, radius, android.graphics.Path.Direction.CW)
-        }
-        val dest = RectF()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val edge = Brush.radialGradient(
-            0f to Color.Transparent, .56f to Color.Transparent,
-            .79f to Color(0x26CCEDFF), .94f to Color(0x61F1FAFF), 1f to Color(0x15FFFFFF),
+            0f to Color.Transparent, .70f to Color.Transparent,
+            .88f to Color(0x18CBEBFF), .97f to Color(0x38F2F8FF), 1f to Color(0x0DFFFFFF),
             center = origin, radius = radius)
+        val lip = Stroke(0.75.dp.toPx())
+        // Directional Fresnel hairline: bright top-left glint, near-transparent sides, soft bounce.
         val glints = Brush.linearGradient(
-            0f to Color.White, .26f to Color(0x8DE8F6FF), .49f to Color.Transparent,
-            .72f to Color(0x46D5EFFF), 1f to Color.White,
+            0f to Color(0x94F2F8FF), .24f to Color(0x3AE8F6FF), .48f to Color(0x0AFFFFFF),
+            .74f to Color(0x16D5EFFF), 1f to Color(0x48FFFFFF),
             start = Offset.Zero, end = Offset(diameter, diameter))
-        val lip = Stroke(1.dp.toPx())
-        val top = Brush.radialGradient(listOf(Color(0xAAFFFFFF), Color.Transparent),
-            center = Offset(radius * .62f, radius * .13f), radius = radius * .6f)
+        val top = Brush.radialGradient(listOf(Color(0x5CF6FBFF), Color.Transparent),
+            center = Offset(radius * .62f, radius * .15f), radius = radius * .52f)
+        val innerShadow = Brush.radialGradient(
+            0f to Color.Transparent, .76f to Color.Transparent, 1f to Color(0x1A000000),
+            center = Offset(radius * .92f, radius * .86f), radius = radius)
         onDrawBehind {
             val x = size.width * position.value
             val y = tracker.centerY.takeIf { it > 0f } ?: (8.dp.toPx() + radius)
-            withTransform({ translate(x - radius, y - radius) }) {
+            val travel = if (motion && size.width > 0f) kotlin.math.abs(tracker.center - position.value) else 0f
+            val stretchX = (1f + travel * 0.45f).coerceAtMost(1.10f)
+            val squeezeY = (1f / kotlin.math.sqrt(stretchX)).coerceAtLeast(0.95f)
+            withTransform({
+                translate(x - radius, y - radius)
+                scale(stretchX, squeezeY, origin)
+            }) {
                 val bitmap = lens?.bitmap
                 if (bitmap != null && source?.outgoing == null) {
-                    // Anchor magnification at the selected icon and sample only the toolbar.
-                    val zoom = 1.34f
+                    val zoom = 1.30f
+                    val scaleX = (size.width * zoom) / bitmap.width.coerceAtLeast(1)
+                    val scaleY = (size.height * zoom) / bitmap.height.coerceAtLeast(1)
                     val left = radius - x * zoom
                     val upper = radius - y * zoom
-                    dest.set(left, upper, left + size.width * zoom, upper + size.height * zoom)
-                    drawIntoCanvas { wrapper ->
-                        val canvas = wrapper.nativeCanvas
-                        val save = canvas.save()
-                        try {
-                            canvas.clipPath(circle)
-                            canvas.drawBitmap(bitmap, null, dest, paint)
-                        } finally {
-                            canvas.restoreToCount(save)
+                    if (cachedSource[0] !== bitmap) {
+                        cachedSource[0] = bitmap
+                        cachedShader[0] = android.graphics.BitmapShader(
+                            bitmap, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+                    }
+                    cachedShader[0]?.let { shader ->
+                        shaderMatrix.reset()
+                        shaderMatrix.setScale(scaleX, scaleY)
+                        shaderMatrix.postTranslate(left, upper)
+                        shader.setLocalMatrix(shaderMatrix)
+                        paint.shader = shader
+                        drawIntoCanvas { wrapper ->
+                            wrapper.nativeCanvas.drawCircle(radius, radius, radius, paint)
                         }
                     }
-                    drawCircle(Color.Black.copy(alpha = .18f), radius, origin)
+                    drawCircle(innerShadow, radius, origin)
                 }
                 drawCircle(edge, radius, origin)
                 drawCircle(top, radius, origin)
-                drawCircle(glints, radius - lip.width / 2, origin, style = lip)
+                drawCircle(glints, radius - lip.width * 0.5f, origin, style = lip)
             }
         }
     })
@@ -374,10 +389,23 @@ private fun Modifier.homeGlass(
         .onFocusChanged { tracker.hasFocus = it.hasFocus }.drawWithCache {
         panel.set(0f, 0f, size.width, size.height)
         val rimBase = rim.copy(alpha = 1f)
-        // Fade reflected light across the surface without a separate perimeter stroke.
+        // Fade reflected light across the surface with a cached hairline Fresnel lip.
         val reflection = Brush.radialGradient(
             colors = listOf(Color.White.copy(alpha = if (rimBase == Color.Black) .045f else .095f), Color.Transparent),
             center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.6f)
+        val lipWidth = MatrixGlass.edgeWidth.toPx()
+        val lipInset = lipWidth * 0.5f
+        val lipSize = Size((size.width - lipWidth).coerceAtLeast(0f), (size.height - lipWidth).coerceAtLeast(0f))
+        val lipRadius = androidx.compose.ui.geometry.CornerRadius((corner.toPx() - lipInset).coerceAtLeast(0f))
+        val lipStyle = Stroke(width = lipWidth)
+        val rimStroke = Brush.linearGradient(
+            0f to rimBase.copy(alpha = if (rimBase == Color.Black) .10f else .22f),
+            .30f to rimBase.copy(alpha = .04f),
+            .65f to Color.Transparent,
+            1f to rimBase.copy(alpha = if (rimBase == Color.Black) .06f else .12f),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
         onDrawWithContent {
             val activeWarp = currentWarp
             val frameFill = currentFillForFrame?.invoke(size) ?: currentFill
@@ -406,6 +434,13 @@ private fun Modifier.homeGlass(
             }
             if (frame != HeaderTreatment.SOLID) {
                 drawRect(reflection)
+                drawRoundRect(
+                    brush = rimStroke,
+                    topLeft = Offset(lipInset, lipInset),
+                    size = lipSize,
+                    cornerRadius = lipRadius,
+                    style = lipStyle,
+                )
             }
             drawContent()
             currentOnTreatment?.invoke(frame)

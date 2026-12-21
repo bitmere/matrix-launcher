@@ -120,7 +120,8 @@ private suspend inline fun readAgslToolbarWarp(
 
 internal const val toolbarReadbackNanos = 100_000_000L
 
-// Pixel centers, rounded-box normal and rim profile match ToolbarWarpGeometry.
+// Pixel centers, rounded-box normal, hairline Fresnel rim and corner-weighted
+// chromatic dispersion aligned with ToolbarWarpGeometry.
 private const val toolbarLensShader = """
     uniform shader frost;
     uniform float2 outputPixel;
@@ -135,18 +136,34 @@ private const val toolbarLensShader = """
         float arcLength = length(arc);
         float distance = arcLength + min(max(q.x, q.y), 0.0) - lens.x;
         float weight = clamp(1.0 + distance / lens.y, 0.0, 1.0);
-        float sheen = 0.0;
-        if (weight > 0.0) {
-            float2 normal = q.x >= q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
-            if (arcLength > 0.0) normal = arc / arcLength;
-            float2 dir = normal * sign(local);
-            p -= dir * (lens.z * weight * weight);
-            float fresnel = weight * weight;
-            float topLeft = max(dot(dir, float2(-0.5145, -0.8575)), 0.0);
-            float bottomRight = max(dot(dir, float2(0.5145, 0.8575)), 0.0);
-            sheen = fresnel * fresnel * (0.24 * topLeft * topLeft + 0.16 * bottomRight * bottomRight);
+        if (weight <= 0.0) {
+            return frost.eval(p / outputPixel);
         }
-        half4 base = frost.eval(p / outputPixel);
-        return half4(clamp(base.rgb + half3(sheen), 0.0, 1.0), base.a);
+        float2 normal = q.x >= q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+        if (arcLength > 0.0) normal = arc / arcLength;
+        float2 dir = normal * sign(local);
+        float w2 = weight * weight;
+        float2 refractOffset = -dir * (lens.z * w2);
+        float2 baseCoord = p + refractOffset;
+
+        // Subtle corner-weighted prismatic dispersion (flat sides stay clean).
+        float cornerFactor = abs((local.x * local.y) / max(halfPanel.x * halfPanel.y, 1.0));
+        float disp = min(lens.y * 0.055 * w2 * cornerFactor, 1.4 * outputPixel.x);
+        half4 centerSample = frost.eval(baseCoord / outputPixel);
+        half3 rgb = centerSample.rgb;
+        if (disp > 0.08 * outputPixel.x) {
+            float2 dispVec = dir * disp;
+            rgb.r = frost.eval((baseCoord - dispVec) / outputPixel).r;
+            rgb.b = frost.eval((baseCoord + dispVec) / outputPixel).b;
+        }
+
+        // Crisp hairline Fresnel highlight (weight^8) + delicate inner bevel shadow.
+        float fresnel = w2 * w2;
+        float sharpRim = fresnel * fresnel;
+        float topLeft = max(dot(dir, float2(-0.5145, -0.8575)), 0.0);
+        float bottomRight = max(dot(dir, float2(0.5145, 0.8575)), 0.0);
+        float sheen = sharpRim * (0.22 * topLeft * topLeft + 0.11 * bottomRight * bottomRight);
+        float innerShade = smoothstep(0.55, 0.98, weight) * bottomRight * 0.06;
+        return half4(clamp(rgb + half3(sheen - innerShade), 0.0, 1.0), centerSample.a);
     }
 """

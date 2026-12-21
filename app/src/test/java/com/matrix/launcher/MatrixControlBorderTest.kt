@@ -20,10 +20,10 @@ class MatrixControlBorderTest {
         }
     }
 
-    @Test fun ordinaryFocusedBorderIsSolidOnSurface() {
+    @Test fun ordinaryFocusedBorderIsLuminousHairlineOnSurface() {
         val (_, focused) = matrixControlBorders(MatrixControlRole.Option, onSurface, error, errorContainer)
-        assertEquals(1.5.dp, focused.border.width)
-        assertEquals(SolidColor(onSurface), focused.border.brush)
+        assertEquals(1.15.dp, focused.border.width)
+        assertEquals(SolidColor(onSurface.copy(alpha = .88f)), focused.border.brush)
     }
 
     @Test fun destructiveUnfocusedBorderStays() {
