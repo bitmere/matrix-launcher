@@ -128,7 +128,7 @@ class CleanupRegressionTest {
 
         val state = MatrixSettingsState(prefs)
         assertEquals(0L, state.snapshot.value.revision)
-        registered!!.onSharedPreferenceChange(prefs, "list_columns")
+        registered!!.onSharedPreferenceChanged(prefs, "list_columns")
         assertEquals(1L, state.snapshot.value.revision)
         state.unregister()
         assertEquals(null, registered)

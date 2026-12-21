@@ -429,7 +429,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         } else if (simkl?.connected() == true) {
             try {
                 simklGate.withLock {
-                    val items = simkl?.search(titleQuery)?.items.orEmpty().filter { mediaKind(it.mediaType) == rec.type }
+                    val items = simkl.search(titleQuery)?.items.orEmpty().filter { mediaKind(it.mediaType) == rec.type }
                     val tier1 = items.firstOrNull { item ->
                         cleanTitle(item.title.orEmpty()) == targetClean && matchesYear(rec.year, item.metadata.orEmpty().substringBefore("\n"), tolerance = 0)
                     }
