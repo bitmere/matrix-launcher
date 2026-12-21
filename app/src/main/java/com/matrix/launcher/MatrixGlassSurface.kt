@@ -66,7 +66,7 @@ internal fun HomeChrome(
     val fallback = GlassContrast.onBase(colors.surface.toArgb(), colors.background.toArgb())
     val ambientTint = source?.takeIf { it.decoded != null }?.analysis?.tint
     val tint = if (role == MatrixGlass.Role.Toolbar) {
-        HomeGlassPolicy.glassTint(HomeGlassPolicy.black, ambientTint, weight = 0.24)
+        HomeGlassPolicy.glassTint(HomeGlassPolicy.black, ambientTint, ambientWeight = 0.24)
     } else HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val toolbar = role == MatrixGlass.Role.Toolbar
