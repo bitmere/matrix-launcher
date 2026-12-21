@@ -88,10 +88,7 @@ internal object MatrixWebSearchEngine {
     private fun fetchDuckDuckGo(query: String): List<WebSnippet> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val endpoint = "https://html.duckduckgo.com/html/?q=$encoded"
-        val url = URL(endpoint)
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 3500
-            readTimeout = 4000
+        val conn = PersonalImages.connect(endpoint, null, true, 3500, 4000).apply {
             requestMethod = "GET"
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "text/html,application/xhtml+xml")
@@ -146,10 +143,7 @@ internal object MatrixWebSearchEngine {
     private fun fetchWikipedia(query: String): List<WebSnippet> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val endpoint = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&format=json&utf8=1"
-        val url = URL(endpoint)
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 3000
-            readTimeout = 3500
+        val conn = PersonalImages.connect(endpoint, null, true, 3000, 3500).apply {
             requestMethod = "GET"
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/json")

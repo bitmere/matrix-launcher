@@ -125,6 +125,28 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
                 return mix(primary, secondary, 0.5 + 0.5 * sin(a)) * strength;
             }
         """
+        @Volatile
+        private var sharedGlowTried = false
+        @Volatile
+        private var sharedGlowShader: Any? = null
+
+        @androidx.annotation.RequiresApi(33)
+        private fun acquireGlowShader(): android.graphics.RuntimeShader? {
+            if (!sharedGlowTried) {
+                synchronized(this) {
+                    if (!sharedGlowTried) {
+                        sharedGlowTried = true
+                        sharedGlowShader = runCatching {
+                            android.graphics.RuntimeShader(GLOW)
+                        }.getOrElse {
+                            android.util.Log.w("MatrixGlow", "Using compatible stroke glow", it)
+                            null
+                        }
+                    }
+                }
+            }
+            return sharedGlowShader as? android.graphics.RuntimeShader
+        }
     }
     private val matrix = android.graphics.Matrix()
     private fun luminous(color: Int): Int {
@@ -144,24 +166,18 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
             secondary and 0x00ffffff, primary, primary and 0x00ffffff),
         floatArrayOf(0f, .12f, .32f, .50f, .70f, .87f, 1f))
     private val glowBounds = android.graphics.RectF(bounds).apply { inset(-spread, -spread) }
-    private val glowShader = if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
-        android.graphics.RuntimeShader(GLOW).apply {
-            setFloatUniform("center", bounds.centerX(), bounds.centerY())
-            setFloatUniform("halfSize", bounds.width() / 2, bounds.height() / 2)
-            setFloatUniform("radius", radius)
-            setFloatUniform("spread", spread)
-            setColorUniform("primary", primary)
-            setColorUniform("secondary", secondary)
-        }
-    }.getOrElse {
-        android.util.Log.w("MatrixGlow", "Using compatible stroke glow", it)
-        null
-    } else null
+    private val glowShader = if (android.os.Build.VERSION.SDK_INT >= 33) acquireGlowShader() else null
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.STROKE
     }
     fun drawGlow(canvas: android.graphics.Canvas, degrees: Float, alpha: Float = 1f) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && glowShader != null) {
+            glowShader.setFloatUniform("center", bounds.centerX(), bounds.centerY())
+            glowShader.setFloatUniform("halfSize", bounds.width() / 2, bounds.height() / 2)
+            glowShader.setFloatUniform("radius", radius)
+            glowShader.setFloatUniform("spread", spread)
+            glowShader.setColorUniform("primary", primary)
+            glowShader.setColorUniform("secondary", secondary)
             glowShader.setFloatUniform("angle", (degrees * Math.PI / 180).toFloat())
             paint.shader = glowShader
             paint.style = android.graphics.Paint.Style.FILL
@@ -255,7 +271,7 @@ internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     val minHeight = if (compact) MatrixControlStyle.compactMinHeight else MatrixControlStyle.minHeight
     val padding = if (compact) MatrixControlStyle.compactPadding else MatrixControlStyle.padding
     Button(onClick = onClick, onLongClick = onLongClick, interactionSource = interaction,
-        modifier = (if (menuRow) modifier.graphicsLayer {} else modifier.matrixFocusScale(interaction)).heightIn(min = minHeight),
+        modifier = (if (menuRow) modifier else modifier.matrixFocusScale(interaction)).heightIn(min = minHeight),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
         shape = ButtonDefaults.shape(if (menuRow) RoundedCornerShape(14.dp) else MatrixControlStyle.shape),
         colors = matrixControlColors(role, menuRow = menuRow), border = matrixControlBorder(role),

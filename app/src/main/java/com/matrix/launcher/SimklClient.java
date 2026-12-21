@@ -51,8 +51,12 @@ public final class SimklClient {
         final String code;
         ApiException(String code) { super(code); this.code = code; }
     }
+    static final String PREFS_FILE = "simkl_v2";
+    static final List<String> DEFAULT_SECTIONS = Collections.unmodifiableList(
+            Arrays.asList("shows:watching", "movies:plantowatch", "shows:plantowatch", "anime:watching"));
+
     SimklClient(Context context) {
-        prefs = context.getSharedPreferences("simkl_v2", Context.MODE_PRIVATE);
+        prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE);
         home = context.getSharedPreferences(MatrixPrefs.FILE, Context.MODE_PRIVATE);
         cache = new File(context.getFilesDir(), "simkl-cache");
         String installed="unknown";
@@ -222,6 +226,17 @@ public final class SimklClient {
         }
         return row;
     }
+    /** Checks whether persisted SIMKL quota/backoff permits a lookup right now. */
+    boolean isLookupAllowed() {
+        long now = System.currentTimeMillis();
+        if (now < prefs.getLong("retry_at", 0L)) return false;
+        int limit = prefs.getInt("quota_limit", -1);
+        int remaining = prefs.getInt("quota_remaining", -1);
+        long reported = prefs.getLong("quota_reported", 0L);
+        return !(limit > 0 && remaining == 0 && reported > 0L && now >= reported
+                && now < SimklRequestPolicy.nextReset(reported));
+    }
+
     /** Looks up a title by IMDb ID under client quota/auth configuration. */
     JSONObject lookupImdbId(String imdbId)throws Exception {
         if(imdbId==null || !imdbId.matches("tt[0-9]+"))throw new IllegalArgumentException("Invalid IMDb ID");

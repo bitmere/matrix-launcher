@@ -16,7 +16,8 @@ public class ThemeProvider extends ContentProvider {
 
     private File file(Uri uri) throws FileNotFoundException {
         String path = ThemeFiles.path(uri.getPathSegments());
-        File dir = RemoteConfig.dir(getContext());
+        android.content.Context context = getContext();
+        File dir = context != null ? RemoteConfig.dir(context) : null;
         if (dir == null || path == null) throw new FileNotFoundException(String.valueOf(uri));
         File f = new File(dir, path);
         File parent = f.getParentFile();
@@ -27,7 +28,7 @@ public class ThemeProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         File f = file(uri);
-        if (mode.contains("w")) {
+        if (mode != null && mode.contains("w")) {
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
                     | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE);
         }

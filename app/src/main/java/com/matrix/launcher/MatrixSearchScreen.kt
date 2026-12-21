@@ -62,12 +62,14 @@ import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Query, provider controls and results stay on one screen; only explicit submission fetches. */
 
@@ -345,7 +347,12 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         if (!hasPermission) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         else startListening()
     }
-    val voiceAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) || voiceIntent.resolveActivity(context.packageManager) != null }
+    val voiceAvailable by produceState(initialValue = false, context) {
+        value = withContext(Dispatchers.IO) {
+            SpeechRecognizer.isRecognitionAvailable(context) ||
+                voiceIntent.resolveActivity(context.packageManager) != null
+        }
+    }
     val ornamentalMotion = LocalMatrixCapabilities.current.animations
     fun navigateBack() {
         if (isListening || recognizer != null) {
@@ -726,7 +733,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             else -> field
         }
         withFrameNanos { }
-        target.requestFocus()
+        target.requestFocusSafely()
     }
 }
 private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
@@ -762,7 +769,7 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
         LaunchedEffect(compact, reading, restoreFocus) {
             if (compact && !reading && restoreFocus) {
                 withFrameNanos { }
-                readButton.requestFocus()
+                readButton.requestFocusSafely()
                 restoreFocus = false
             }
         }
@@ -1022,10 +1029,12 @@ private fun MatrixSearchProgress(
     }
 }
 
+private const val MAX_SAVED_SEARCH_CARDS = 25
+
 private val mediaCardListSaver: Saver<List<MediaCard>?, Any> = Saver(
     save = { list ->
         if (list == null) false
-        else ArrayList(list.map { card ->
+        else ArrayList(list.take(MAX_SAVED_SEARCH_CARDS).map { card ->
             Bundle().apply {
                 putString("id", card.id)
                 putString("title", card.title)
@@ -1035,9 +1044,9 @@ private val mediaCardListSaver: Saver<List<MediaCard>?, Any> = Saver(
                 putBoolean("portrait", card.portrait)
                 putLong("position", card.position)
                 putLong("duration", card.duration)
-                putString("metadata", card.metadata)
+                putString("metadata", card.metadata.take(240))
                 putString("mediaType", card.mediaType)
-                putString("summary", card.summary)
+                putString("summary", card.summary.take(320))
                 putString("simklReference", card.simklReference)
             }
         })

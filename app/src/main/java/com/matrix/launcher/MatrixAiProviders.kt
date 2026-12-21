@@ -6,13 +6,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 
-private fun isTerminalHttpError(code: Int): Boolean = code == 401 || code == 402 || code == 403 || code == 429
+internal fun isTerminalHttpError(code: Int): Boolean = code == 401 || code == 402 || code == 403 || code == 429
 
-private fun extractApiError(response: String, fallbackLimit: Int = 120): String =
+internal fun extractApiError(response: String, fallbackLimit: Int = 120): String =
     runCatching { JSONObject(response).optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } }.getOrNull()
         ?: response.take(fallbackLimit)
 
-private fun extractGeminiPartsText(parts: JSONArray?, fallback: String): String {
+internal fun extractGeminiPartsText(parts: JSONArray?, fallback: String): String {
     val nonThought = (0 until (parts?.length() ?: 0))
         .mapNotNull { parts?.optJSONObject(it)?.takeIf { part -> !part.optBoolean("thought", false) }?.optString("text") }
         .firstOrNull { it.isNotBlank() }
@@ -36,7 +36,8 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
     val onProgress = ctx.onProgress
         // --- 1. GOOGLE GEMINI MCP WORKFLOW ---
         val base = activeUrl.trim().removeSuffix("/")
-        val endpoint = "$base/models/$model:generateContent"
+        val encodedModel = java.net.URLEncoder.encode(model, "UTF-8")
+        val endpoint = "$base/models/$encodedModel:generateContent"
         val geminiAuth = if (key.isNotBlank()) "x-goog-api-key:$key" else ""
         val contents = JSONArray().apply {
             put(JSONObject().apply {
@@ -108,7 +109,7 @@ internal suspend fun MatrixAiClient.discoverWithGemini(ctx: AiDiscoverContext): 
                         val parts2 = g2Json?.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
                         val text = extractGeminiPartsText(parts2, g2Response)
                         return@withContext parseDiscovery(text, ctx.query, explicitYear, ctx.isRecency)
-                    } else if (isTerminalHttpError(g2Code)) {
+                    } else {
                         throw IllegalStateException("Google Gemini error ($g2Code): ${extractApiError(g2Response)}")
                     }
                 } else {
@@ -170,7 +171,7 @@ internal suspend fun MatrixAiClient.discoverWithPerplexity(ctx: AiDiscoverContex
                 ?: pResponse
             return@withContext parseDiscovery(text, ctx.query, explicitYear, ctx.isRecency)
         } else {
-            throw IllegalStateException("Perplexity error ($pCode): $pResponse")
+            throw IllegalStateException("Perplexity error ($pCode): ${extractApiError(pResponse)}")
         }
 }
 

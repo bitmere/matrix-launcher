@@ -25,7 +25,11 @@ internal object BoundedInput {
         val staged = File.createTempFile(file.name, ".tmp", file.parentFile)
         try {
             staged.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
-            Files.move(staged.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                Files.move(staged.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(staged.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally { staged.delete() }
     }
 }

@@ -36,17 +36,8 @@ internal class MatrixWallpaperRepository(context: Context, private val prefs: Sh
     suspend fun contentIdentity(path: String?): String? = withContext(Dispatchers.IO) {
         if (path == null) return@withContext null
         try {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            java.io.File(path).inputStream().use { input ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
-                }
-            }
-            digest.digest().joinToString("") { "%02x".format(it) }
+            val job = currentCoroutineContext()
+            ApkDownload.sha256Hex(java.io.File(path)) { job.ensureActive() }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: java.io.IOException) { null }
     }

@@ -35,8 +35,11 @@ if($Mode -notin @('Check','Test')){$tasks+="assemble${variant}"}
 $gradleArgs=@($tasks)
 if($Mode -eq 'Test' -and $Tests.Count -gt 0){
     # --tests applies to the preceding task: keep core/app filters scoped to their module.
-    $coreFilters=@($Tests | Where-Object {$_ -like 'com.matrix.launcher.core.*'})
-    $appFilters=@($Tests | Where-Object {$_ -notlike 'com.matrix.launcher.core.*'})
+    $coreTestNames=@(Get-ChildItem -Recurse -File core/src/test | ForEach-Object { $_.BaseName })
+    $coreFilters=@($Tests | Where-Object {
+        $_ -like 'com.matrix.launcher.core.*' -or ($coreTestNames -contains ($_ -split '\.')[0])
+    })
+    $appFilters=@($Tests | Where-Object { $coreFilters -notcontains $_ })
     $tasks=@();$gradleArgs=@()
     if($coreFilters.Count -gt 0){
         $tasks+=':core:test';$gradleArgs+=':core:test'

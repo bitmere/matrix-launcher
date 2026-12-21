@@ -37,7 +37,7 @@ final class HomeFeedSource {
     static void append(TvFeed.Result result,android.content.SharedPreferences prefs,FeedFetcher fetcher)throws Exception{
         Map<String,List<String>> statusesByType=new LinkedHashMap<>();
         Map<String,String> sectionTitles=new LinkedHashMap<>();
-        Set<String> enabled=new HashSet<>(prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS,new HashSet<>(Arrays.asList("shows:watching","movies:plantowatch","shows:plantowatch","anime:watching"))));
+        Set<String> enabled=new HashSet<>(prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS,new HashSet<>(SimklClient.DEFAULT_SECTIONS)));
         for(String[] section:HomeSections.LIBRARY){
             if(!enabled.contains(section[0]))continue;
             String[] parts=section[0].split(":");
@@ -73,8 +73,9 @@ final class HomeFeedSource {
         Map<String,TvFeed.Row> completed=new HashMap<>();
         for(Future<Map<String,TvFeed.Row>> future:futures){
             try {
-                completed.putAll(future.get());
-            } catch(ExecutionException | CancellationException failed) {
+                completed.putAll(future.get(15, TimeUnit.SECONDS));
+            } catch(ExecutionException | CancellationException | TimeoutException failed) {
+                future.cancel(true);
                 simklStatus(result,"Some lists could not be refreshed");
             } catch(InterruptedException interrupted) {
                 for (Future<?> pending : futures) pending.cancel(true);

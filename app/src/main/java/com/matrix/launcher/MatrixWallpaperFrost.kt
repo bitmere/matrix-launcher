@@ -74,22 +74,30 @@ internal suspend fun wallpaperBlur(source: Bitmap, width: Int, height: Int, radi
     suspend fun passVertical(input: IntArray, output: IntArray) {
         val lastY = height - 1
         val worker = coroutineContext
-        for (x in 0 until width) {
-            worker.ensureActive()
-            var red = 0; var green = 0; var blue = 0
-            for (offset in -r..r) {
-                val pixel = input[offset.coerceIn(0, lastY) * width + x]
-                red += pixel ushr 16 and 255
-                green += pixel ushr 8 and 255
-                blue += pixel and 255
+        val red = IntArray(width)
+        val green = IntArray(width)
+        val blue = IntArray(width)
+        for (offset in -r..r) {
+            val rowOffset = offset.coerceIn(0, lastY) * width
+            for (x in 0 until width) {
+                val pixel = input[rowOffset + x]
+                red[x] += pixel ushr 16 and 255
+                green[x] += pixel ushr 8 and 255
+                blue[x] += pixel and 255
             }
-            for (y in 0 until height) {
-                output[y * width + x] = 0xff000000.toInt() or ((red / divisor) shl 16) or ((green / divisor) shl 8) or (blue / divisor)
-                val outPixel = input[(y - r).coerceAtLeast(0) * width + x]
-                val inPixel = input[(y + r + 1).coerceAtMost(lastY) * width + x]
-                red += (inPixel ushr 16 and 255) - (outPixel ushr 16 and 255)
-                green += (inPixel ushr 8 and 255) - (outPixel ushr 8 and 255)
-                blue += (inPixel and 255) - (outPixel and 255)
+        }
+        for (y in 0 until height) {
+            worker.ensureActive()
+            val rowOffset = y * width
+            val outOffset = (y - r).coerceAtLeast(0) * width
+            val inOffset = (y + r + 1).coerceAtMost(lastY) * width
+            for (x in 0 until width) {
+                output[rowOffset + x] = 0xff000000.toInt() or ((red[x] / divisor) shl 16) or ((green[x] / divisor) shl 8) or (blue[x] / divisor)
+                val outPixel = input[outOffset + x]
+                val inPixel = input[inOffset + x]
+                red[x] += (inPixel ushr 16 and 255) - (outPixel ushr 16 and 255)
+                green[x] += (inPixel ushr 8 and 255) - (outPixel ushr 8 and 255)
+                blue[x] += (inPixel and 255) - (outPixel and 255)
             }
         }
     }

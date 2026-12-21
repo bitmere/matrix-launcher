@@ -55,7 +55,9 @@ internal object ApkInstaller {
         }
         return try {
             installViaSession(context, apkFile, versionCode, operation)
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            android.util.Log.w("MatrixUpdate",
+                "PackageInstaller session failed, checking fallback: ${failure.javaClass.simpleName}: ${failure.message}")
             if (PendingUpdateSession.savedId(context) >= 0)
                 InstallOutcome.Error("Couldn’t settle the previous install. Try again.")
             else installViaSystemInstaller(context, apkFile)
@@ -78,8 +80,7 @@ internal object ApkInstaller {
         fun signers(info: PackageInfo): Set<String> {
             val signatures = if (modern) info.signingInfo?.apkContentsSigners else info.signatures
             return signatures.orEmpty().map { signature ->
-                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
-                    .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 0xff) }
+                PersonalImages.hex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()))
             }.toSet()
         }
         val approved = setOf("a21fc7cb0cf12ab08744e03a84fc45be7fd50aafb7397f054d250ce1a5151b9b")

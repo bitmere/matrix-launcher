@@ -26,6 +26,8 @@ internal data class OrderEntry(val id: String, val title: String, val app: Launc
 @Immutable
 internal data class OrderPage(val title: String, val preference: String, val entries: List<OrderEntry>, val selected: String = "", val visibility: Boolean = false)
 
+private val WIDE_DIALOG_PAGES = setOf("apps", "favorites", "sources", "list", "search", "wallpaper-gallery")
+
 @Composable
 internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDateTime, repository: ComposeHomeRepository,
                           refresh: (Boolean) -> Unit, allowListings: () -> Unit, open: (Intent) -> Unit, notice: (String) -> Unit,
@@ -192,7 +194,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     }
 
     if (page != "home") {
-        val wide = page in listOf("apps", "favorites", "sources", "list", "search", "wallpaper-gallery") || page.startsWith("wallpaper-device:")
+        val wide = page in WIDE_DIALOG_PAGES || page.startsWith("wallpaper-device:")
         Dialog(onDismissRequest = { if (page != "order") back() }, properties = rememberMatrixDialogProperties(dismissOnBackPress = page != "order")) {
             var sawFreshDown by remember(page) { mutableStateOf(false) }
             BoxWithConstraints(Modifier.fillMaxSize().background(matrixDialogScrimColor()).onPreviewKeyEvent { event ->

@@ -166,12 +166,15 @@ internal fun MatrixQrPage(title: String, url: String, help: String, back: () -> 
         Text(help, style = MaterialTheme.typography.bodyLarge)
         Text(url, style = MaterialTheme.typography.bodyMedium)
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        focus.requestFocusSafely()
+    }
 }
 
 @Composable
 private fun MatrixSectionSelection(repository: ComposeHomeRepository, back: () -> Unit, refresh: (Boolean) -> Unit) {
-    var selected by remember { mutableStateOf(repository.prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS, setOf("shows:watching", "movies:plantowatch", "shows:plantowatch", "anime:watching")).orEmpty().toSet()) }
+    var selected by remember { mutableStateOf(repository.prefs.getStringSet(MatrixPrefs.SIMKL_SECTIONS, SimklClient.DEFAULT_SECTIONS.toSet()).orEmpty().toSet()) }
     SettingsPage("SIMKL library rows", "Changes are applied only when you save.", HomeSections.LIBRARY.map { section ->
         SettingAction(section[1], checked = section[0] in selected, id = section[0]) {
             selected = selected.toMutableSet().apply { if (!add(section[0])) remove(section[0]) }

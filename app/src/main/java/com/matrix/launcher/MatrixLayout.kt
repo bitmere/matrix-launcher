@@ -17,8 +17,6 @@ internal object MatrixLayout {
     val edgeFade = 24.dp
     /** Focus zoom token; default 1.015. Compare against 1.0 with the bench (tv-bench skill). */
     val cardFocusScale: Float get() = theme.focusScale
-    const val focusFadeMillis = 160
-    const val artworkFadeMillis = 120
     val focusInset = 8.dp
     val focusOutlineOffset = 1.dp
     val focusOutlineWidth = 2.dp

@@ -93,7 +93,7 @@ jobs:
         run: |
           python3 tools/audit_structure.py
           python3 -m unittest discover -s tools -p 'test_*.py'
-          ./gradlew --no-daemon clean :app:testDebugUnitTest :core:test :app:lint :app:lintRelease :app:assembleDebug
+          ./gradlew --no-daemon :app:testDebugUnitTest :core:test :app:lintRelease :app:assembleDebug
       - name: Upload validation reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

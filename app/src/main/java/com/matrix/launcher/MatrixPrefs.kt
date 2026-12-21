@@ -88,7 +88,6 @@ internal object MatrixPrefs {
     const val ROW_LIMIT_DEFAULT = 12
     const val AI_RESULT_COUNT_DEFAULT = 12
     const val IDLE_CLOCK_DEFAULT = 0
-    const val ROTATION_MINUTES_DEFAULT = 30
     const val WALLPAPER_MODE_DEFAULT = "both"
 
     /** Per-app card limit key, e.g. "row_limit:com.stremio.one". */

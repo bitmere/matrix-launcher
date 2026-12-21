@@ -50,9 +50,14 @@ public class InputKeyService extends AccessibilityService {
         holdAppKeys = RemoteKeys.parseHoldAppKeys(config.appKeys);
         holdAppScancodes = RemoteKeys.parseHoldAppScancodes(config.appKeys);
         // gamepad_passthrough, off by default. Only with key_filter on: off, the service never filters keys.
-        if (config.gamepadPassthrough && config.keyFilter && gamepads == null) {
-            gamepads = new GamepadPassthrough(this);
-            gamepads.start();
+        if (config.gamepadPassthrough && config.keyFilter) {
+            if (gamepads == null) {
+                gamepads = new GamepadPassthrough(this);
+                gamepads.start();
+            }
+        } else if (gamepads != null) {
+            gamepads.stop();
+            gamepads = null;
         }
     }
 
@@ -80,6 +85,7 @@ public class InputKeyService extends AccessibilityService {
     public boolean onUnbind(Intent intent) {
         configLoader.cancel();
         RemoteKeys.release(this);
+        if (gamepads != null) { gamepads.stop(); gamepads = null; }
         if (repairRecord) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
     }

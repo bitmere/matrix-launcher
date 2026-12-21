@@ -59,7 +59,7 @@ internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferred
                         onEnter = {
                             val target = resolveFallback?.invoke() ?: fallback
                             if (target != FocusRequester.Default && (restoreChild || requestedFocusDirection != FocusDirection.Enter)) {
-                                target.requestFocus()
+                                target.requestFocusSafely()
                             }
                         }
                         onExit = {

@@ -51,6 +51,7 @@ internal class UpdateCheckController(
     private var job: Job? = null
     private var installOperation: String? = null
     private var disposed = false
+    private var downloadCancelledByUser = false
 
     /** The About row's action: dispatches on the current state. */
     fun onRowAction() {
@@ -98,9 +99,9 @@ internal class UpdateCheckController(
     fun download() {
         val release = (uiState as? UpdateUiState.Available)?.release ?: return
         job?.cancel()
+        downloadCancelledByUser = false
         uiState = UpdateUiState.Downloading(release, 0, null)
         job = scope.launch {
-            var ownedFile: File? = null
             try {
                 val file = withContext(Dispatchers.IO) {
                     var lastPercent = -1
@@ -116,14 +117,17 @@ internal class UpdateCheckController(
                             lastPostedBytes = downloaded
                             scope.launch { updateProgress(release, downloaded, total) }
                         }
-                    }.also { ownedFile = it }
+                    }
                 }
                 currentCoroutineContext().ensureActive()
                 uiState = UpdateUiState.ReadyToInstall(release, file)
             } catch (e: CancellationException) {
-                ownedFile?.delete()
-                // Cancel returns to the update-available state; the partial file is already deleted.
-                uiState = UpdateUiState.Available(release)
+                if (downloadCancelledByUser && !disposed) {
+                    downloadCancelledByUser = false
+                    uiState = UpdateUiState.Available(release)
+                } else {
+                    throw e
+                }
             } catch (e: UpdateVerificationException) {
                 uiState = UpdateUiState.Error(e.message ?: "The downloaded file didn't match the published hash.")
             } catch (e: IOException) {
@@ -133,7 +137,10 @@ internal class UpdateCheckController(
     }
 
     fun cancelDownload() {
-        if (uiState is UpdateUiState.Downloading) job?.cancel()
+        if (uiState is UpdateUiState.Downloading) {
+            downloadCancelledByUser = true
+            job?.cancel()
+        }
     }
 
     fun install() {
@@ -161,17 +168,16 @@ internal class UpdateCheckController(
         }
         job = scope.launch {
             val outcome = withContext(Dispatchers.IO) { backend.install(apkFile, release, operation) }
-            withContext(scope.coroutineContext) {
-                if (disposed || installOperation != operation) return@withContext
-                if (outcome !is InstallOutcome.SessionStarted) UpdateInstallEvents.clear(operation)
-                when (outcome) {
-                    is InstallOutcome.SessionStarted -> { /* result arrives via the receiver */ }
-                    InstallOutcome.SystemInstallerLaunched ->
-                        uiState = UpdateUiState.WaitingForConfirmation(release, apkFile)
-                    InstallOutcome.NeedsUnknownSources ->
-                        uiState = UpdateUiState.NeedsUnknownSources(release, apkFile)
-                    is InstallOutcome.Error -> uiState = UpdateUiState.Error(outcome.message, retryInstall = release to apkFile)
-                }
+            currentCoroutineContext().ensureActive()
+            if (disposed || installOperation != operation) return@launch
+            if (outcome !is InstallOutcome.SessionStarted) UpdateInstallEvents.clear(operation)
+            when (outcome) {
+                is InstallOutcome.SessionStarted -> { /* result arrives via the receiver */ }
+                InstallOutcome.SystemInstallerLaunched ->
+                    uiState = UpdateUiState.WaitingForConfirmation(release, apkFile)
+                InstallOutcome.NeedsUnknownSources ->
+                    uiState = UpdateUiState.NeedsUnknownSources(release, apkFile)
+                is InstallOutcome.Error -> uiState = UpdateUiState.Error(outcome.message, retryInstall = release to apkFile)
             }
         }
     }

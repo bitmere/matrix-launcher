@@ -169,7 +169,7 @@ internal class ComposeHomeRepository(private val context: Context) {
         else ""
     }
     suspend fun mediaIntent(card: MediaCard): Intent = media.intent(card)
-    fun clear() { artwork.clear() }
+    fun clear() { settingsState.unregister(); artwork.clear() }
 }
 
 internal fun filterApps(apps: List<LaunchApp>, query: String): List<LaunchApp> {

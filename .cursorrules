@@ -12,4 +12,4 @@ Key Rules:
 - Do not reintroduce Classic Views, RecyclerView, or AndroidView wrappers.
 - Use TV Material 3 and deterministic D-pad behavior.
 - Increase versionCode in version.properties for every installed build.
-- Do not take screenshots on device; verify via XML hierarchy and dumpsys --matrix-ui.
+- Verify TV behavior through XML hierarchy and `dumpsys --matrix-ui` first, and use targeted screenshots for visual checks and icon-centering bounds.

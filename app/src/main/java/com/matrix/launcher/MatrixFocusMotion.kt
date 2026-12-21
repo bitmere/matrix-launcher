@@ -8,7 +8,12 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+
+/** Requests focus without throwing if a lazy item detached or disposed mid-frame. */
+internal fun FocusRequester.requestFocusSafely(): Boolean =
+    runCatching { requestFocus() }.isSuccess
 
 /** Library scale targets must all be 1: this is the sole changing scale, not a multiplier. */
 @Composable

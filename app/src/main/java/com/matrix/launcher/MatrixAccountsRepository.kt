@@ -34,6 +34,8 @@ internal class MatrixAccountsRepository(private val client: SimklClient, private
             val index = client.index()
             val listCount = index.optJSONArray("lists")?.length() ?: 0
             Result.success("Success: Connected to SIMKL as $userName ($listCount lists available)")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(Exception("SIMKL test failed: ${e.message ?: e.javaClass.simpleName}"))
         }

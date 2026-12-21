@@ -7,10 +7,12 @@ def releaseVersion = new Properties()
 rootProject.file('version.properties').withInputStream { releaseVersion.load(it) }
 def publicVersion = releaseVersion.getProperty('versionName')
 def releaseChannel = releaseVersion.getProperty('releaseChannel')
+def releaseCode = releaseVersion.getProperty('versionCode')
 if (!(publicVersion ==~ /\d+\.\d+\.\d+(-beta\.\d+)?/) ||
         !(releaseChannel in ['stable', 'beta']) ||
+        !(releaseCode ==~ /[1-9]\d*/) ||
         (publicVersion.contains('-beta.') != (releaseChannel == 'beta'))) {
-    throw new GradleException('version.properties must contain a matching stable or beta semantic version')
+    throw new GradleException('version.properties must contain a matching stable or beta semantic version and positive versionCode')
 }
 
 // Signing material exists only in GitHub Actions secrets. The release workflow
@@ -43,7 +45,7 @@ android {
         applicationId = 'com.matrix.launcher'
         minSdk = 26
         targetSdk = 34
-        versionCode = releaseVersion.getProperty('versionCode').toInteger()
+        versionCode = releaseCode.toInteger()
         versionName = publicVersion
     }
 
@@ -80,13 +82,14 @@ android {
             signingConfig keyFile ? signingConfigs.release : null
         }
     }
-    // A sideloaded launcher keeps all its supported languages available offline.
+    // A sideloaded launcher only ships English resources; strip unused AndroidX locale tables.
+    androidResources { localeFilters += ['en'] }
     bundle { language { enableSplit = false } }
 
     packaging {
         resources {
             // Runtime does not use Kotlin reflection or debug probes.
-            excludes += ['kotlin/**', 'META-INF/*.version', 'META-INF/*.kotlin_module', 'DebugProbesKt.bin']
+            excludes += ['kotlin/**', 'META-INF/*.version', 'META-INF/*.kotlin_module', 'META-INF/androidx/**', 'DebugProbesKt.bin']
         }
     }
 
@@ -103,7 +106,7 @@ dependencies {
     implementation 'androidx.tv:tv-material:1.1.0'
     implementation 'androidx.compose.foundation:foundation'
     implementation 'androidx.compose.ui:ui'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
     implementation 'io.coil-kt:coil-compose:2.7.0'
     implementation 'androidx.exifinterface:exifinterface:1.3.7'
 

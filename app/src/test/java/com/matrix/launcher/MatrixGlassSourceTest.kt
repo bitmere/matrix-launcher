@@ -1,6 +1,7 @@
 package com.matrix.launcher
 
 import android.content.ComponentCallbacks2
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -28,10 +29,11 @@ class MatrixGlassSourceTest {
         val ready = WallpaperWorkState.Stopped.resume()
         source.changeWork(ready)
         var published = 0
+        val started = CompletableDeferred<Unit>()
         val job = launch {
-            source.loadWallpaper(ready, load = { delay(10_000); 1 }, publish = { published++ })
+            source.loadWallpaper(ready, load = { started.complete(Unit); delay(10_000); 1 }, publish = { published++ })
         }
-        delay(100)
+        started.await()
         source.changeWork(source.work.trim(true))
         runCatching { job.join() }
         assertTrue(job.isCancelled)
@@ -73,10 +75,11 @@ class MatrixGlassSourceTest {
         // Running-critical in foreground enters PRESSURE and can recover cleanly.
         val beforeCritical = source.work
         var published = 0
+        val started = CompletableDeferred<Unit>()
         val job = launch {
-            source.loadWallpaper(beforeCritical, load = { delay(10_000); 1 }, publish = { published++ })
+            source.loadWallpaper(beforeCritical, load = { started.complete(Unit); delay(10_000); 1 }, publish = { published++ })
         }
-        delay(100)
+        started.await()
         source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, foreground = true)
         runCatching { job.join() }
         assertTrue(job.isCancelled)

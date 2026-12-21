@@ -22,10 +22,17 @@ final class PersonalImages {
         return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
     }
     static HttpURLConnection connect(String url, String bearer) throws IOException {
+        return connect(url, bearer, true, 8000, 8000);
+    }
+    static HttpURLConnection connect(String url, String bearer, boolean httpsOnly, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         URL endpoint = new URL(url);
-        if (!"https".equals(endpoint.getProtocol())) throw new IOException("HTTPS required");
+        String protocol = endpoint.getProtocol();
+        if (httpsOnly ? !"https".equalsIgnoreCase(protocol)
+                : (!"https".equalsIgnoreCase(protocol) && !"http".equalsIgnoreCase(protocol))) {
+            throw new IOException(httpsOnly ? "HTTPS required" : "HTTP or HTTPS required");
+        }
         HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
-        connection.setConnectTimeout(8000); connection.setReadTimeout(8000);
+        connection.setConnectTimeout(connectTimeoutMs); connection.setReadTimeout(readTimeoutMs);
         connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("User-Agent", "MatrixLauncher (Android TV)");
         if (bearer != null) connection.setRequestProperty("Authorization", "Bearer " + bearer);
@@ -50,13 +57,14 @@ final class PersonalImages {
         }
     }
     static String text(InputStream in, int limit) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] b = new byte[4096]; int n;
-        while ((n = in.read(b)) != -1) { if (out.size() + n > limit) throw new IOException("Response too large"); out.write(b, 0, n); }
-        return out.toString("UTF-8");
+        return BoundedInput.INSTANCE.readText(in, limit);
+    }
+    static String hex(byte[] bytes) {
+        StringBuilder s = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) s.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        return s.toString();
     }
     static String hash(String value) throws Exception {
-        byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value.getBytes("UTF-8"));
-        StringBuilder s = new StringBuilder(); for (byte b : bytes) s.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
-        return s.toString();
+        return hex(MessageDigest.getInstance("SHA-256").digest(value.getBytes("UTF-8")));
     }
 }

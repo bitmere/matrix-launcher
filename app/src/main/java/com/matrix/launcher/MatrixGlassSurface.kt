@@ -179,7 +179,12 @@ private fun rememberToolbarWarp(
 }
 
 @Composable
-internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+internal fun HomeDockGlass(
+    path: HeaderTreatment,
+    modifier: Modifier = Modifier,
+    scrolling: () -> Boolean = { false },
+    content: @Composable BoxScope.() -> Unit,
+) {
     val source = LocalMatrixGlassSource.current
     val backdrop = LocalMatrixBackdrop.current
     val colors = MaterialTheme.colorScheme
@@ -197,7 +202,7 @@ internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier,
     val dockChrome = remember(dockFrost) { dockFrost?.map?.chrome?.withDim(HomeGlassPolicy.chromeDim) }
     val dockTone = rememberChromeTone(
         dockChrome,
-        crop, { false }, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
+        crop, scrolling, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
     )
     val rim = Color(dockTone?.second?.rim ?: preferred)
     val visible = LocalMatrixSurfaceVisible.current
@@ -208,7 +213,7 @@ internal fun HomeDockGlass(path: HeaderTreatment, modifier: Modifier = Modifier,
     }
     val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, quickActions = false)
     val light = remember { GlassLight() }
-    Box(modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
+    Box(modifier.onGloballyPositioned { if (!scrolling()) crop.value = it.homeCrop(backdrop) }
         .homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
             fill, rim, shadow = true, warp = lens),
     ) {
@@ -257,7 +262,7 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
     val position = animateFloatAsState(tracker.center,
         if (motion) tween(230) else androidx.compose.animation.core.snap(), label = "Quick action lens")
     val source = LocalMatrixGlassSource.current
-    Spacer(Modifier.matchParentSize().graphicsLayer {}.drawWithCache {
+    Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = MatrixControlStyle.toolbarButtonSize.toPx() * .5f
         val origin = Offset(radius, radius)
         val diameter = radius * 2f
@@ -315,7 +320,7 @@ private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
         !LocalMatrixCapabilities.current.transitions) return
     val lightX = animateFloatAsState(tracker.center, tween(380), label = "Glass focus")
     val intensity = animateFloatAsState(if (tracker.hasFocus) 1f else 0f, tween(240), label = "Glass light")
-    Spacer(Modifier.matchParentSize().graphicsLayer {}.drawWithCache {
+    Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = size.height.coerceAtLeast(1f)
         val focusLight = Brush.radialGradient(
             0f to Color(0x68FFF9EC), .28f to Color(0x32F1FAFF), 1f to Color.Transparent,

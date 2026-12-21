@@ -91,7 +91,7 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
                     true
                 }
                 Key.DirectionRight -> {
-                    if (event.type == KeyEventType.KeyDown) saveFocus.requestFocus()
+                    if (event.type == KeyEventType.KeyDown) saveFocus.requestFocusSafely()
                     true
                 }
                 else -> false
@@ -170,11 +170,12 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
     LaunchedEffect(page, focusRequest) {
         withFrameNanos { }
         val index = entries.indexOfFirst { it.id == focusId }
-        if (index < 0) { withFrameNanos { }; backFocus.requestFocus() }
+        if (index < 0) { withFrameNanos { }; backFocus.requestFocusSafely() }
         else {
             if (list.layoutInfo.visibleItemsInfo.none { it.key == focusId }) list.scrollToItem(index)
-            withFrameNanos { }; targets.getValue(focusId).requestFocus()
-            reveals.getValue(focusId).bringIntoView()
+            withFrameNanos { }
+            targets[focusId]?.requestFocusSafely()
+            reveals[focusId]?.bringIntoView()
         }
     }
 }

@@ -98,7 +98,7 @@ public class HomeKeyService extends AccessibilityService {
     /** disableSelf is how this service leaves for standby, not the user turning it off. */
     private boolean steppingOut;
     /** The bound helper, so the opt-in broadcast can arm it without waiting for a new connection. */
-    private static HomeKeyService running;
+    private static volatile HomeKeyService running;
     /** Loaded only after user unlock; key callbacks must not open credential-protected preferences at boot. */
     private boolean matrixRedirect,matrixKeyFilter;
     private final RemoteConfig.Loader configLoader = new RemoteConfig.Loader();
@@ -124,7 +124,8 @@ public class HomeKeyService extends AccessibilityService {
                 loadConfig();
             }
         };
-        registerReceiver(unlockReceiver, new IntentFilter(Intent.ACTION_USER_UNLOCKED));
+        androidx.core.content.ContextCompat.registerReceiver(this, unlockReceiver, new IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         // The unlock may have happened between the check and the registration.
         if (users.isUserUnlocked()) {
             stopWaitingForUnlock();
@@ -180,7 +181,8 @@ public class HomeKeyService extends AccessibilityService {
                 leaveForStandby();
             }
         };
-        registerReceiver(standbyExit, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        androidx.core.content.ContextCompat.registerReceiver(this, standbyExit, new IntentFilter(Intent.ACTION_SCREEN_OFF),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         PowerManager power = getSystemService(PowerManager.class);
         if (power != null && !power.isInteractive()) leaveForStandby();
     }
@@ -201,7 +203,7 @@ public class HomeKeyService extends AccessibilityService {
 
     static void updateHomeRedirect(){
         if(running==null)return;
-        if(running.getSharedPreferences("personal_home",MODE_PRIVATE).getBoolean("matrix_home_redirect",true))running.loadConfig();else {running.configLoader.cancel();running.disableSelf();}
+        if(running.getSharedPreferences(MatrixPrefs.FILE,MODE_PRIVATE).getBoolean(MatrixPrefs.MATRIX_HOME_REDIRECT,true))running.loadConfig();else {running.configLoader.cancel();running.disableSelf();}
     }
 
     private void loadConfig() {
@@ -209,9 +211,9 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     private void applyConfig(RemoteConfig config) {
-        SharedPreferences matrix=getSharedPreferences("personal_home",MODE_PRIVATE);
-        matrixRedirect=matrix.getBoolean("matrix_home_redirect",true);
-        matrixKeyFilter=matrix.getBoolean("matrix_home_key_filter",true);
+        SharedPreferences matrix=getSharedPreferences(MatrixPrefs.FILE,MODE_PRIVATE);
+        matrixRedirect=matrix.getBoolean(MatrixPrefs.MATRIX_HOME_REDIRECT,true);
+        matrixKeyFilter=matrix.getBoolean(MatrixPrefs.MATRIX_HOME_KEY_FILTER,true);
         RemoteKeys.release(this);
         if(gamepads!=null){gamepads.stop();gamepads=null;}
         settingsKeycodes=config.settingsKeycodes;settingsPanel=config.settingsKeyPanel;
@@ -357,6 +359,11 @@ public class HomeKeyService extends AccessibilityService {
         configLoader.cancel();
         if (running == this) running = null;
         RemoteKeys.release(this);
+        stopWaitingForUnlock();
+        disarmScreenOn();
+        disarmDreamWatcher();
+        disarmStandbyExit();
+        if (gamepads != null) { gamepads.stop(); gamepads = null; }
         if (repairRecord && !steppingOut) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
     }
@@ -418,7 +425,8 @@ public class HomeKeyService extends AccessibilityService {
                 if (powerOnAlways) handler.postDelayed(HomeKeyService.this::homeAtPowerOn, POWER_ON_ALWAYS_DELAY_MS);
             }
         };
-        registerReceiver(screenOnReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        androidx.core.content.ContextCompat.registerReceiver(this, screenOnReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
     /** power_on_home_always: after the firmware has brought its last source back (Philips: within 0.5 s). */

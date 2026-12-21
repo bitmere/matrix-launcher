@@ -34,8 +34,19 @@ internal class MatrixBackupFiles(private val external: File?, private val intern
         try {
             write(staged, bytes)
             if (!staged.renameTo(target)) throw IOException("Cannot finish backup")
+            pruneOverflow(directory, target)
             return target.absoluteFile
         } finally { staged.delete() }
+    }
+
+    private fun pruneOverflow(directory: File, keep: File) {
+        val entries = directory.listFiles { file -> file.isFile && file.extension == "json" }
+            ?.sortedByDescending { it.lastModified() } ?: return
+        if (entries.size <= MAX_FILES) return
+        val keepPath = keep.absolutePath
+        for (stale in entries.drop(MAX_FILES)) {
+            if (stale.absolutePath != keepPath) stale.delete()
+        }
     }
 
     /** Bound retained entries while iterating; never allocate the entire directory listing. */
