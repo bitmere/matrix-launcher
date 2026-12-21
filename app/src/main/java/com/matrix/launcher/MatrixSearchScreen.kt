@@ -471,12 +471,12 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         }
         when {
             busy -> {
-                MatrixSearchProgress(
+                MatrixSearchOrbStage(
                     progress = searchProgress,
-                    steps = searchSteps,
                     provider = provider,
                     aiModel = repository.search.ai.activeModel,
-                    aiProviderLabel = repository.search.ai.provider.label
+                    aiProviderLabel = repository.search.ai.provider.label,
+                    query = query,
                 )
             }
             !cards.isNullOrEmpty() || matchedApps.isNotEmpty() -> {
@@ -818,7 +818,7 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
 }
 
 @Composable
-private fun searchCardTone(): HomeGlassPolicy.SolidTone {
+internal fun searchCardTone(): HomeGlassPolicy.SolidTone {
     val colors = MaterialTheme.colorScheme
     return remember(colors.onSurface, colors.surfaceVariant, colors.background) {
         HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surfaceVariant.toArgb(), colors.background.toArgb())
@@ -913,119 +913,6 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
             verticalArrangement = Arrangement.spacedBy(summaryGap),
             content = bodyContent
         )
-    }
-}
-
-@Composable
-private fun MatrixSearchProgress(
-    progress: String,
-    steps: List<String>,
-    provider: MatrixSearchProvider,
-    aiModel: String,
-    aiProviderLabel: String
-) {
-    val isAi = provider == MatrixSearchProvider.AI
-    val activeText = progress.ifBlank {
-        if (isAi) "Consulting $aiModel ($aiProviderLabel)…" else "Searching ${provider.title}…"
-    }
-
-    val colors = MaterialTheme.colorScheme
-    val tone = searchCardTone()
-    val foreground = Color(tone.foreground)
-    // Theme radius token (default 24dp), not the pill-shaped control shape:
-    // MatrixControlStyle.shape is RoundedCornerShape(50) for buttons.
-    val shape = RoundedCornerShape(MatrixLayout.panelCorner)
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 840.dp)
-                .fillMaxWidth(0.85f)
-                .background(Color(tone.fill), shape)
-                .border(1.dp, foreground.copy(alpha = 0.12f), shape)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MatrixSearchIndicator()
-                    Text(
-                        text = stringResource(
-                            if (isAi) R.string.search_progress_ai_discovery else R.string.search_progress_searching
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = foreground
-                    )
-                }
-                if (isAi) {
-                    Text(
-                        text = "$aiModel · $aiProviderLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = foreground
-                    )
-                }
-            }
-
-            AnimatedContent(
-                targetState = activeText,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(220, delayMillis = 40)) +
-                        slideInVertically(animationSpec = tween(220, delayMillis = 40)) { h -> h / 2 })
-                        .togetherWith(fadeOut(animationSpec = tween(100)))
-                },
-                label = "activeStreamText"
-            ) { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = foreground
-                )
-            }
-
-            if (steps.size > 1) {
-                val historyFill = GlassContrast.over(tone.foreground, 0.06, tone.fill)
-                val history = HomeGlassPolicy.badge(tone.foreground, historyFill, tone.fill)
-                val latest = HomeGlassPolicy.badge(colors.primary.toArgb(), historyFill, tone.fill)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(history.fill), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val displaySteps = steps.takeLast(4)
-                    displaySteps.forEachIndexed { index, step ->
-                        val isLatest = index == displaySteps.lastIndex
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = if (isLatest) "▶" else "✓",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(if (isLatest) latest.foreground else history.foreground)
-                            )
-                            Text(
-                                text = step,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(history.foreground),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
