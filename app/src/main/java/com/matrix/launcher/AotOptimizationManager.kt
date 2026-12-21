@@ -3,40 +3,51 @@ package com.matrix.launcher
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.util.Log
 import dadb.AdbKeyPair
 import dadb.Dadb
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 
-object AotOptimizationManager {
+internal object AotOptimizationManager {
     private val compilation = Mutex()
     private val pending = mutableSetOf<String>()
+    private val keyPairLock = Any()
+    private val STATUS_REGEX = Regex("""status=([a-zA-Z0-9_-]+)""")
     val TRACKED_PACKAGES = mapOf(
         "com.stremio.one" to "Stremio",
         "com.nuvio.tv" to "Nuvio"
     )
 
-    private fun getKeyPair(context: Context): AdbKeyPair {
+    private fun getKeyPair(context: Context): AdbKeyPair = synchronized(keyPairLock) {
         val priv = File(context.filesDir, "matrix_adbkey")
         val pub = File(context.filesDir, "matrix_adbkey.pub")
         if (!priv.exists() || !pub.exists()) {
             AdbKeyPair.generate(priv, pub)
         }
-        return AdbKeyPair.read(priv, pub)
+        AdbKeyPair.read(priv, pub)
     }
 
     suspend fun runShell(context: Context, command: String, port: Int = 5555): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val keyPair = getKeyPair(context)
             Dadb.create("127.0.0.1", port, keyPair).use { dadb ->
                 val response = dadb.shell(command)
-                response.allOutput.trim()
+                Result.success(response.allOutput.trim())
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
@@ -52,11 +63,16 @@ object AotOptimizationManager {
         }
     }
 
+    internal fun parseDexoptStatus(output: String): String =
+        STATUS_REGEX.find(output)?.groupValues?.get(1) ?: "unknown"
+
+    internal fun isTrackedPackage(packageName: String?): Boolean =
+        packageName != null && packageName in TRACKED_PACKAGES
+
     suspend fun checkStatus(context: Context, packageName: String): String = withContext(Dispatchers.IO) {
         val res = runShell(context, "dumpsys package $packageName")
         val output = res.getOrNull() ?: return@withContext "unauthorized / offline"
-        val match = Regex("""status=([a-zA-Z0-9_-]+)""").find(output)
-        match?.groupValues?.get(1) ?: "unknown"
+        parseDexoptStatus(output)
     }
 
     suspend fun compileAllTracked(context: Context): Map<String, String> = withContext(Dispatchers.IO) {
@@ -65,7 +81,7 @@ object AotOptimizationManager {
             val installed = try {
                 context.packageManager.getPackageInfo(pkg, 0)
                 true
-            } catch (_: Exception) {
+            } catch (_: PackageManager.NameNotFoundException) {
                 false
             }
             if (installed) {
@@ -90,9 +106,12 @@ class AotPackageUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_PACKAGE_REPLACED || intent.action == Intent.ACTION_PACKAGE_ADDED) {
             val pkg = intent.data?.schemeSpecificPart ?: return
-            if (pkg in AotOptimizationManager.TRACKED_PACKAGES) {
+            if (AotOptimizationManager.isTrackedPackage(pkg)) {
                 val pending = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
+                val handler = CoroutineExceptionHandler { _, error ->
+                    Log.w("MatrixAot", "Background AOT compile failed for $pkg", error)
+                }
+                CoroutineScope(SupervisorJob() + Dispatchers.IO + handler).launch {
                     try {
                         AotOptimizationManager.compilePackage(context, pkg)
                     } finally {

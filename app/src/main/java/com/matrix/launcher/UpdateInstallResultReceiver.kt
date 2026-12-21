@@ -54,7 +54,13 @@ class UpdateInstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { handleResult(context, intent) } finally { pending.finish() }
+            try {
+                handleResult(context, intent)
+            } catch (error: Exception) {
+                android.util.Log.w("MatrixUpdate", "Update install callback failed: ${error.javaClass.simpleName}", error)
+            } finally {
+                pending.finish()
+            }
         }
     }
 

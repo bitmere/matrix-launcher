@@ -131,22 +131,6 @@ internal object MatrixTheme {
         return if (hex.length == 6) (0xFF000000L or value).toInt() else value.toInt()
     }
 
-    /** WCAG contrast ratio between two ARGB colours. */
-    fun contrastRatio(first: Int, second: Int): Double {
-        fun luminance(color: Int): Double {
-            fun channel(value: Int): Double {
-                val c = value / 255.0
-                return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * channel(color shr 16 and 0xFF) +
-                0.7152 * channel(color shr 8 and 0xFF) +
-                0.0722 * channel(color and 0xFF)
-        }
-        val lighter = maxOf(luminance(first), luminance(second))
-        val darker = minOf(luminance(first), luminance(second))
-        return (lighter + 0.05) / (darker + 0.05)
-    }
-
     /** Load theme.json from the app's files dir; a missing file yields defaults. */
     fun load(filesDir: File): ThemeState {
         val file = File(filesDir, THEME_FILE_NAME)

@@ -28,5 +28,5 @@ internal fun networkStates(context: Context) = callbackFlow {
     var registered = false
     try { manager?.registerDefaultNetworkCallback(callback); registered = manager != null; update() }
     catch (denied: SecurityException) { trySend(NetworkState()) }
-    awaitClose { if (registered) manager?.unregisterNetworkCallback(callback) }
+    awaitClose { if (registered) runCatching { manager?.unregisterNetworkCallback(callback) } }
 }.distinctUntilChanged()

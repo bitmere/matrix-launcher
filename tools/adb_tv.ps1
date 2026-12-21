@@ -8,7 +8,10 @@ $adb = if ($env:ANDROID_HOME -and (Test-Path (Join-Path $env:ANDROID_HOME 'platf
 } else {
     'adb.exe'
 }
-$serial = if ($env:TV_SERIAL) { $env:TV_SERIAL } else { '192.168.88.10:5555' }
+$serial = $env:TV_SERIAL
+if (-not $serial) {
+    throw 'Set TV_SERIAL to your TV ADB address (for example, 192.168.1.50:5555).'
+}
 
 # Ensure connected to TV
 & $adb connect $serial 2>$null | Out-Null

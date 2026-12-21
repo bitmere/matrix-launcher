@@ -258,11 +258,25 @@ private fun FocusAwareActionContent(title: String, icon: Int, focused: State<Boo
 internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: ComposeHomeRepository, icon: Int? = null) {
     val banner by rememberMatrixBanner(app?.id, repository)
     val bannerBitmap = remember(banner) { banner?.first?.asImageBitmap() }
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val miniRequest = remember(context, density, card?.image) {
+        val image = card?.image
+        if (image.isNullOrBlank()) null
+        else with(density) {
+            ImageRequest.Builder(context)
+                .data(image)
+                .size(64.dp.roundToPx(), 40.dp.roundToPx())
+                .crossfade(false)
+                .allowRgb565(true)
+                .build()
+        }
+    }
     Box(Modifier.size(64.dp, 40.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         when {
             icon != null -> androidx.tv.material3.Icon(painterResource(icon), null, Modifier.size(28.dp))
             bannerBitmap != null -> Image(bannerBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            !card?.image.isNullOrBlank() -> AsyncImage(card.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            miniRequest != null -> AsyncImage(miniRequest, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else -> Image(painterResource(R.drawable.ic_apps), null, Modifier.size(28.dp))
         }
     }
@@ -367,48 +381,47 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                     PosterStateMark(posterState, Modifier.fillMaxSize())
                 }
                 val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
-                val isUpcoming = remember(card.metadata, card.summary) { isUpcomingCard(card.metadata, card.summary) }
+                val today = remember { java.time.LocalDate.now() }
+                val isUpcoming = remember(card.metadata, card.summary, today) { isUpcomingCard(card.metadata, card.summary, today) }
                 val secondaryBadge = ratingBadge ?: if (isUpcoming) "UPCOMING" else null
                 if (card.mediaType.isNotBlank() || secondaryBadge != null) {
-                    BoxWithConstraints(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
-                        val hasPrimary = card.mediaType.isNotBlank()
-                        val showSecondary = secondaryBadge != null && (!hasPrimary || this@BoxWithConstraints.maxWidth >= 110.dp)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (hasPrimary) {
-                                Text(
-                                    text = card.mediaType,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .background(badgeSurface, MatrixControlStyle.shape)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = badgeText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            } else {
-                                Spacer(Modifier.width(0.dp))
-                            }
-                            if (showSecondary) {
-                                val tone = if (ratingBadge != null) ratingTone else upcomingTone
-                                Text(
-                                    text = secondaryBadge,
-                                    modifier = Modifier
-                                        .padding(start = 6.dp)
-                                        .background(Color(tone.fill), MatrixControlStyle.shape)
-                                        .border(0.8.dp, Color(tone.foreground).copy(alpha = 0.55f), MatrixControlStyle.shape)
-                                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(tone.foreground),
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                    val hasPrimary = card.mediaType.isNotBlank()
+                    val showSecondary = secondaryBadge != null && (!hasPrimary || artworkWidth >= 110.dp)
+                    Row(
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (hasPrimary) {
+                            Text(
+                                text = card.mediaType,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .background(badgeSurface, MatrixControlStyle.shape)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Spacer(Modifier.width(0.dp))
+                        }
+                        if (showSecondary) {
+                            val tone = if (ratingBadge != null) ratingTone else upcomingTone
+                            Text(
+                                text = secondaryBadge,
+                                modifier = Modifier
+                                    .padding(start = 6.dp)
+                                    .background(Color(tone.fill), MatrixControlStyle.shape)
+                                    .border(0.8.dp, Color(tone.foreground).copy(alpha = 0.55f), MatrixControlStyle.shape)
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(tone.foreground),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -653,9 +666,9 @@ private fun BoxScope.ArtworkFocusLayer(
     fallbackPalette: ArtworkPalette,
     glow: Boolean,
 ) {
-    val isFocused = focused.value
     val lastActivePalette = remember { arrayOfNulls<ArtworkPalette>(1) }
     Spacer(Modifier.matchParentSize().drawBehind {
+        val isFocused = focused.value
         val alpha = outline.value.coerceIn(0f, 1f)
         if (alpha <= 0f) {
             if (!isFocused) lastActivePalette[0] = null

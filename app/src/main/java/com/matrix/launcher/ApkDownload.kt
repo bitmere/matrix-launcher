@@ -72,17 +72,7 @@ internal object ApkDownload {
         }?.forEach { it.delete() }
         val cached = File(dir, "Matrix-${release.versionCode}-$expectedHash.apk")
         if (cached.absolutePath != protectedPath && cached.isFile && cached.length() == expectedSize) {
-            val hash = MessageDigest.getInstance("SHA-256")
-            cached.inputStream().use { stream ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    active()
-                    val count = stream.read(buffer)
-                    if (count < 0) break
-                    hash.update(buffer, 0, count)
-                }
-            }
-            if (hex(hash.digest()) == expectedHash) {
+            if (sha256Hex(cached, active) == expectedHash) {
                 cached.setLastModified(System.currentTimeMillis())
                 return@withLock cached
             }
@@ -130,8 +120,7 @@ internal object ApkDownload {
         if (length >= 0 && length != expected) throw IOException("Unexpected download length.")
     }
 
-    private fun hex(bytes: ByteArray): String =
-        bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 0xFF) }
+    private fun hex(bytes: ByteArray): String = PersonalImages.hex(bytes)
 
     /** Streaming SHA-256 of a file, lower-case hex. */
     internal fun sha256Hex(file: File, checkActive: () -> Unit = {}): String {

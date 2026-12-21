@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 — stable
+
+- **Reliability & safety**: fix update-check cancellation so disposing never overwrites state or deletes a cached verified APK, route AI IMDb cross-references through `SimklClient.lookupImdbId` without holding `simklGate`, harden AI and WebSearch HTTP connections against unexpected schemes and redirects, add `HomeFeedSource` fetch timeouts, synchronize `GuardKeep` receiver registration, standardize `RECEIVER_NOT_EXPORTED`, harden `AotOptimizationManager` and `UpdateInstallResultReceiver`, clean up `InputKeyService`/`HomeKeyService` on unbind, and propagate `CancellationException` cleanly across async calls.
+- **TV performance & stability**: pause `HomeDockGlass` tone and CPU warp while scrolling, remove `BoxWithConstraints` subcomposition from media cards, reuse a shared AGSL glow shader across focused cards, drop redundant `graphicsLayer` allocations, optimize `wallpaperBlur` vertical pass to row-major cache-friendly accumulators, size Coil previews with `RGB_565`, cap `rememberSaveable` search cards, move `themeFile.exists()` and voice-availability checks off the main thread, and guard focus requests safely across lazy lists and dialogs.
+- **Build, CI & APK size**: run `:app:lintRelease` and keyless `:app:assembleRelease` in CI, strip 84 unused AndroidX locale tables (`localeFilters += ['en']`), exclude duplicate `META-INF/androidx/**` license files, align `lifecycle-runtime-compose` to `2.10.0`, validate `versionCode`, remove the invalid `gradle.properties` flag, and add cleanup regression tests.
+- **Cleanup & docs**: remove dead code (`MatrixTheme.contrastRatio`, unused `MatrixLayout` fade constants, unused `MatrixPrefs.ROTATION_MINUTES_DEFAULT`), deduplicate SHA-256 hex formatting, unify `SimklClient.DEFAULT_SECTIONS` and `MatrixPrefs.FILE` references, prune local backups past `MAX_FILES` on save, reconcile screenshot rules, fix `docs/CLEANUP.md` links, and require `TV_SERIAL` in `tools/adb_tv.ps1`.
+
 ## 3.0.5 — stable
 
 - Exit Ambient Mode / screensaver before opening Matrix Home when the remote's Home button is pressed while wallpaper is showing, so Home lands directly on the launcher instead of staying behind the screensaver.
@@ -10,13 +17,13 @@
 - Settings → Home & remote refreshes live on return from Android Accessibility, clearly distinguishes *Active*, *Paused by TV*, and *Selected, not running* states, offers a direct **Repair Home control** action when permitted, and documents TV Auto-start setup alongside `WRITE_SECURE_SETTINGS`.
 - Matrix Home surfaces a single non-blocking notice on startup if Home control remains selected in Accessibility yet stopped by the TV.
 
-## 3.0.3 ? stable
+## 3.0.3 — stable
 
 - Search keeps one focus target for each result set and avoids repeatedly scanning cards as you browse.
 - Search, media lists and saved wallpapers skip unnecessary scrolling when the target card is fully visible.
 - Saved wallpapers reuse the current selection for both display and focus.
 
-## 3.0.2 ? stable
+## 3.0.2 — stable
 
 - The selected Quick Action magnifies the toolbar under its icon. The focus lens moves with your remote and respects reduced motion.
 - Quick Actions uses lighter glass with local highlight control and contrast checks for white labels. Favorites keeps its existing glass.
