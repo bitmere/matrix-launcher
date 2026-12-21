@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.2 — stable
+
+- **True Liquid Glass Siri AI Orb (AGSL + Silk Ribbon Fallback)**: rebuild `MatrixLiquidSiriOrb` with a real GPU AGSL `RuntimeShader` on API 33+ (zero readback or `saveLayer`) modeled after iOS 27's dark glass marble — Snell's-law lensing, R/G/B chromatic dispersion, 4 domain-warped volumetric spindle wave ribbons, additive hot-core fusion, curved top-left studio specular crescent, and bottom-right caustic meniscus arc — plus an upgraded clipped `BlendMode.Screen`/`Plus` flowing silk-ribbon fallback for API 26–32. Orb motion subtly intensifies by discovery stage and respects reduced motion.
+- **Live streaming activity for AI Discovery, MCP tools & Search**: enable real SSE streaming (`stream: true` for OpenAI-compatible providers and `:streamGenerateContent?alt=sse` for Gemini, with automatic non-streaming fallback) so reasoning progress, tool call requests, and streamed pick counts appear live; restore a sleek translucent Liquid Glass activity ticker under the orb showing real MCP tool starts & completions, web search queries, stream checks, and incremental poster counts for all search sizes (including Catalog, SIMKL, and TMDB).
+- **AI Discover poster reliability fixes**: fall back to Cinemeta whenever TMDB or SIMKL matches a title without a poster URL (merging missing posters/ratings/SIMKL refs), retry the alternate media type (`movie` ↔ `series`) on Cinemeta misses, add Tier-5 subtitle matching with ±1 year tolerance, guard against literal `"null"` and cleartext `http://` poster URLs (upgrading to `https://`), and fall back to Stremio's official Metahub CDN for verified `tt` IDs.
+
 ## 3.2.1 — stable
 
 - **Liquid Glass Siri Orb for AI Discovery & Search**: replace the boxy top-aligned MCP status card and technical log list with a centered, luminous Liquid Glass v2 orb stage (ambient iridescent halo, dark crystal core, four counter-orbiting silk plasma lobes, bottom-right caustic bounce, concave top-left specular glint, and hairline Fresnel rim) gliding at 60 fps on both `FULL` and `STATIC` TVs.
