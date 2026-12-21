@@ -818,7 +818,7 @@ private fun MatrixSearchResultsHeading(label: String, summary: String) {
 }
 
 @Composable
-private fun searchCardTone(): HomeGlassPolicy.SolidTone {
+internal fun searchCardTone(): HomeGlassPolicy.SolidTone {
     val colors = MaterialTheme.colorScheme
     return remember(colors.onSurface, colors.surfaceVariant, colors.background) {
         HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surfaceVariant.toArgb(), colors.background.toArgb())
