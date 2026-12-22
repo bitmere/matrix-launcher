@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.3 — stable
+
+- **Gemini 4-Color Flowing Aurora Ribbon**: replace the tight circular glass-marble orb in AI Discovery & Search with a wide, borderless flowing aurora ribbon (`360dp × 116dp` for AI Discovery, `240dp × 78dp` for standard search) powered by a premultiplied-alpha AGSL `RuntimeShader` on API 33+ and a hoisted-`Path` `BlendMode.Screen` Canvas fallback on API 26–32. Uses Google's 2025/2026 Gemini spark palette (`#3186FF`, `#BD99FE`, `#FC413D`, `#FFE432`, `#00B95C`) with screen-like hue-preserving blending and aligns the stage's pill rim, active progress bar, and live ticker dot to match; non-AI catalog search uses the calmer blue–periwinkle–lilac stops. Respects reduced motion.
+- **SIMKL custom lists reliability & clear error reporting**: fix `SimklClient.list()` so a failing `/lists/user/{id}` index never blocks loading a pinned or ID-added list; validate cached numeric `user_id` before fetching lists; raise the index request to `limit=500` with a 24h refresh cap (since followed/collaborated lists do not bump `/sync/activities`); clear `lists_stamp` on explicit Refresh; add a **Refresh lists** button and safe malformed-entry skipping in Settings; and surface exact reasons (such as `premium_only` / PRO-or-VIP required, `oauth2_token_required`, `private_list`, quota limits, or random-order auto lists) across Home, Browse/Pin, Test Connection, and List view.
+
 ## 3.2.2 — stable
 
 - **True Liquid Glass Siri AI Orb (AGSL + Silk Ribbon Fallback)**: rebuild `MatrixLiquidSiriOrb` with a real GPU AGSL `RuntimeShader` on API 33+ (zero readback or `saveLayer`) modeled after iOS 27's dark glass marble — Snell's-law lensing, R/G/B chromatic dispersion, 4 domain-warped volumetric spindle wave ribbons, additive hot-core fusion, curved top-left studio specular crescent, and bottom-right caustic meniscus arc — plus an upgraded clipped `BlendMode.Screen`/`Plus` flowing silk-ribbon fallback for API 26–32. Orb motion subtly intensifies by discovery stage and respects reduced motion.

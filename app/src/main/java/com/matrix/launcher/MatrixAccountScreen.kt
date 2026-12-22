@@ -189,16 +189,24 @@ private fun MatrixSimklLists(edit: Boolean, repository: ComposeHomeRepository, b
     var limitNotice by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(repository.prefs.getStringSet(MatrixPrefs.SIMKL_PINS, emptySet()).orEmpty().toSet()) }
     var attempt by remember { mutableIntStateOf(0) }
+    var forceRefresh by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
         error = ""
         limitNotice = ""
-        try { lists = repository.accounts.lists() }
+        try { lists = repository.accounts.lists(forceRefresh = forceRefresh) }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = "Lists unavailable. Check account access or try again later." }
+        catch (failure: Exception) { error = friendlySimklListError(failure) }
+        finally { forceRefresh = false }
     }
-    if (lists == null && error.isBlank()) MatrixStatusPage("SIMKL lists", "Loading cached lists…", true, back)
+    if (lists == null && error.isBlank()) MatrixStatusPage("SIMKL lists", "Loading custom lists…", true, back)
     else SettingsPage(if (edit) "Custom lists on Home" else "Your SIMKL lists",
-        error.ifBlank { limitNotice.ifBlank { if (edit) "Choose up to four lists; save to apply." else "Select a list to browse." } },
+        error.ifBlank {
+            limitNotice.ifBlank {
+                if (lists.orEmpty().isEmpty()) "No custom lists found on this SIMKL account yet. Tap Refresh or use Add list by ID."
+                else if (edit) "Choose up to four lists; save to apply."
+                else "Select a list to browse."
+            }
+        },
         lists.orEmpty().map { item ->
             val pinned = item.id in selected
             val detail = "${item.count} titles" + (if (pinned) " · Pinned to Home" else if (!edit) " · Select to view cards" else "")
@@ -212,9 +220,15 @@ private fun MatrixSimklLists(edit: Boolean, repository: ComposeHomeRepository, b
                     limitNotice = "Up to 4 custom lists can be pinned to Home. Unpin one first."
                 }
             }
-        } + if (error.isNotBlank()) listOf(SettingAction("Retry", role = MatrixControlRole.Action) { attempt++ }) else if (edit) listOf(SettingAction("Save lists", role = MatrixControlRole.Commit) {
-            repository.saveSimklRows(MatrixPrefs.SIMKL_PINS, selected, "simkl-list:"); refresh(false); back()
-        }) else emptyList(), back)
+        } + (if (error.isNotBlank()) listOf(SettingAction("Retry", role = MatrixControlRole.Action) { forceRefresh = true; lists = null; attempt++ })
+            else buildList {
+                if (edit && lists.orEmpty().isNotEmpty()) add(SettingAction("Save lists", role = MatrixControlRole.Commit) {
+                    repository.saveSimklRows(MatrixPrefs.SIMKL_PINS, selected, "simkl-list:"); refresh(false); back()
+                })
+                add(SettingAction("Refresh lists", "Fetch latest owned, followed and shared lists from SIMKL", role = MatrixControlRole.Secondary) {
+                    forceRefresh = true; lists = null; attempt++
+                })
+            }), back)
 }
 
 /** Replace the form before opening its list, so Back returns to SIMKL. */

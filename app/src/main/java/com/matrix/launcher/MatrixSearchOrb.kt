@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -48,9 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -157,8 +154,8 @@ internal fun orbEnergyForStage(stage: Int): Float = when (stage) {
 }
 
 /**
- * Centered Liquid Glass AI / Search status stage inspired by Apple's iOS 27 Liquid Glass Siri AI Orb.
- * Shows the live volumetric orb, calm stage headline, 4-stage indicator, and a sleek translucent
+ * Centered AI / Search status stage featuring the borderless Gemini 4-Color Flowing Aurora Ribbon.
+ * Shows the live flowing ribbon, calm stage headline, 4-stage indicator, and a sleek translucent
  * streaming activity feed so MCP searches, web queries, reasoning/token streaming, and poster
  * resolution are all visibly transparent as they happen.
  */
@@ -185,9 +182,15 @@ internal fun MatrixSearchOrbStage(
     val pillRim = remember {
         Brush.linearGradient(
             0f to Color(0x78F4F9FF),
-            0.40f to Color(0x16FFFFFF),
-            0.70f to Color(0x28C4A0FF),
-            1f to Color(0x467CEEFF),
+            0.38f to Color(0x16FFFFFF),
+            0.70f to Color(0x2CBD99FE),
+            1f to Color(0x463186FF),
+        )
+    }
+    val activeDotBrush = remember {
+        Brush.horizontalGradient(
+            0f to Color(0xFF3186FF),
+            1f to Color(0xFF00B95C),
         )
     }
     val pillFill = Color(GlassContrast.over(colors.onSurface.toArgb(), 0.08, tone.fill))
@@ -206,7 +209,8 @@ internal fun MatrixSearchOrbStage(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MatrixLiquidSiriOrb(
-                size = if (isAi) 138.dp else 90.dp,
+                width = if (isAi) 360.dp else 240.dp,
+                height = if (isAi) 116.dp else 78.dp,
                 isAi = isAi,
                 stage = stage,
             )
@@ -253,16 +257,18 @@ internal fun MatrixSearchOrbStage(
                     repeat(4) { index ->
                         val active = index == stage
                         val completed = index < stage
-                        val dotColor = when {
-                            active -> Color(0xFF7CEEFF)
-                            completed -> foreground.copy(alpha = 0.72f)
-                            else -> foreground.copy(alpha = 0.20f)
-                        }
+                        val dotModifier = Modifier
+                            .height(6.dp)
+                            .width(if (active) 24.dp else 6.dp)
                         Box(
-                            modifier = Modifier
-                                .height(6.dp)
-                                .width(if (active) 24.dp else 6.dp)
-                                .background(dotColor, CircleShape)
+                            modifier = if (active) {
+                                dotModifier.background(activeDotBrush, CircleShape)
+                            } else {
+                                dotModifier.background(
+                                    if (completed) foreground.copy(alpha = 0.72f) else foreground.copy(alpha = 0.20f),
+                                    CircleShape,
+                                )
+                            }
                         )
                     }
                 }
@@ -294,7 +300,7 @@ internal fun MatrixSearchOrbStage(
                     Brush.linearGradient(
                         0f to Color(0x46F4F9FF),
                         0.38f to Color(0x10FFFFFF),
-                        1f to Color(0x2A9EDDFF),
+                        1f to Color(0x2C3186FF),
                     )
                 }
                 Column(
@@ -318,7 +324,7 @@ internal fun MatrixSearchOrbStage(
                             Text(
                                 text = if (markedDone) "✓" else "●",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isLatest) Color(0xFF7CEEFF) else foreground.copy(alpha = 0.56f),
+                                color = if (isLatest) Color(0xFF3186FF) else foreground.copy(alpha = 0.56f),
                             )
                             Text(
                                 text = display,
@@ -336,24 +342,26 @@ internal fun MatrixSearchOrbStage(
 }
 
 /**
- * Liquid Glass Siri AI Orb modeled after iOS 27's dark glass marble with volumetric
- * spindle-tapered flowing ribbons, hot-core fusion, Snell's-law lensing, chromatic
- * Fresnel dispersion, curved studio specular crescent, and lower meniscus caustic arc.
+ * Borderless Gemini 4-Color Flowing Aurora Ribbon for AI Discovery & Search.
+ * Uses Google's 2025/2026 Gemini spark palette (#3186FF, #BD99FE, #FC413D, #FFE432, #00B95C)
+ * swept across four counter-phased volumetric silk curtains, soft atmospheric bloom, and a
+ * gentle luminous spine — zero circular rim or hard clipping boundary.
  *
  * Uses a real GPU AGSL RuntimeShader directly in Compose on API 33+ (zero readback or
- * saveLayer) and falls back cleanly to clipped BlendMode.Screen silk ribbons on API 26–32
+ * saveLayer) and falls back cleanly to hoisted-Path BlendMode.Screen aurora ribbons on API 26–32
  * or on drivers that reject shader compilation.
  */
 @Composable
 internal fun MatrixLiquidSiriOrb(
-    size: Dp,
+    width: Dp,
+    height: Dp,
     isAi: Boolean,
     stage: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val animated = LocalMatrixCapabilities.current.transitions
     val timeState = if (animated) {
-        val transition = rememberInfiniteTransition(label = "liquidSiriOrbTime")
+        val transition = rememberInfiniteTransition(label = "geminiAuroraTime")
         transition.animateFloat(
             initialValue = 0f,
             targetValue = (PI * 2.0 * 4.0).toFloat(),
@@ -361,58 +369,46 @@ internal fun MatrixLiquidSiriOrb(
                 animation = tween(durationMillis = if (isAi) 24000 else 18000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "orbTime",
+            label = "auroraTime",
         )
-    } else remember { mutableFloatStateOf(2.4f) }
+    } else remember { mutableFloatStateOf(2.6f) }
 
     val energyState = animateFloatAsState(
         targetValue = if (isAi) orbEnergyForStage(stage) else 0.85f,
         animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-        label = "orbEnergy",
+        label = "auroraEnergy",
     )
 
     val breatheState = if (animated) {
-        val transition = rememberInfiniteTransition(label = "liquidSiriBreathe")
+        val transition = rememberInfiniteTransition(label = "geminiAuroraBreathe")
         transition.animateFloat(
-            initialValue = 0.975f,
-            targetValue = 1.028f,
+            initialValue = 0.985f,
+            targetValue = 1.022f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
-            label = "orbBreathe",
+            label = "auroraBreathe",
         )
     } else remember { mutableFloatStateOf(1f) }
 
     val agslHandle = remember {
-        if (Build.VERSION.SDK_INT >= 33) SiriOrbAgslHandle.createOrNull() else null
+        if (Build.VERSION.SDK_INT >= 33) GeminiAuroraAgslHandle.createOrNull() else null
     }
 
-    // Reserve extra room for the ambient caustic glow leaking outside the curved glass rim.
     Box(
         modifier = modifier
-            .size(size)
+            .width(width)
+            .height(height)
             .graphicsLayer {
                 val s = breatheState.value
                 scaleX = s
                 scaleY = s
             }
             .drawWithCache {
-                val orbWidth = this.size.width
-                val orbHeight = this.size.height
-                val center = Offset(orbWidth * 0.5f, orbHeight * 0.5f)
-                val radius = this.size.minDimension * 0.36f
-                val clipCircle = Path().apply {
-                    addOval(
-                        androidx.compose.ui.geometry.Rect(
-                            left = center.x - radius,
-                            top = center.y - radius,
-                            right = center.x + radius,
-                            bottom = center.y + radius,
-                        )
-                    )
-                }
-                val fallbackPaintResources = rememberFallbackBrushes(center, radius, isAi)
+                val canvasWidth = this.size.width
+                val canvasHeight = this.size.height
+                val fallbackResources = rememberFallbackAuroraBrushes(canvasWidth, canvasHeight, isAi)
 
                 onDrawBehind {
                     val t = timeState.value
@@ -420,8 +416,8 @@ internal fun MatrixLiquidSiriOrb(
                     val renderedWithAgsl = if (Build.VERSION.SDK_INT >= 33 && agslHandle != null) {
                         agslHandle.draw(
                             drawScope = this,
-                            width = orbWidth,
-                            height = orbHeight,
+                            width = canvasWidth,
+                            height = canvasHeight,
                             time = t,
                             energy = energy,
                             isAi = if (isAi) 1f else 0f,
@@ -429,14 +425,13 @@ internal fun MatrixLiquidSiriOrb(
                     } else false
 
                     if (!renderedWithAgsl) {
-                        drawSilkRibbonOrbFallback(
-                            center = center,
-                            radius = radius,
-                            clipCircle = clipCircle,
+                        drawAuroraRibbonFallback(
+                            width = canvasWidth,
+                            height = canvasHeight,
                             time = t,
                             energy = energy,
                             isAi = isAi,
-                            brushes = fallbackPaintResources,
+                            brushes = fallbackResources,
                         )
                     }
                 }
@@ -445,8 +440,8 @@ internal fun MatrixLiquidSiriOrb(
 }
 
 @RequiresApi(33)
-private class SiriOrbAgslHandle(private val shader: RuntimeShader) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@SiriOrbAgslHandle.shader }
+private class GeminiAuroraAgslHandle(private val shader: RuntimeShader) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@GeminiAuroraAgslHandle.shader }
 
     fun draw(drawScope: DrawScope, width: Float, height: Float, time: Float, energy: Float, isAi: Float): Boolean {
         return try {
@@ -464,357 +459,259 @@ private class SiriOrbAgslHandle(private val shader: RuntimeShader) {
     }
 
     companion object {
-        fun createOrNull(): SiriOrbAgslHandle? = runCatching {
-            SiriOrbAgslHandle(RuntimeShader(SIRI_ORB_AGSL))
+        fun createOrNull(): GeminiAuroraAgslHandle? = runCatching {
+            GeminiAuroraAgslHandle(RuntimeShader(GEMINI_AURORA_AGSL))
         }.getOrNull()
     }
 }
 
 /**
- * Pure procedural AGSL shader for the iOS 27 Liquid Glass Siri AI Orb.
- * Evaluates a curved dark glass sphere with Snell's law edge refraction, RGB chromatic
- * dispersion, 4 domain-warped volumetric spindle wave ribbons with hot-core fusion,
- * top-left crescent studio specular reflection, and bottom-right caustic meniscus arc.
+ * Pure procedural AGSL shader for the borderless Gemini 4-Color Flowing Aurora Ribbon.
+ * Sweeps #3186FF (Blue Glow) -> #BD99FE (Gradient Lilac) -> #FC413D (Red Glow) ->
+ * #FFE432 (Yellow Glow) -> #00B95C (Green Glow) across the bright visible core using
+ * screen-like hue-preserving blending so complementary hues stay vivid without clipping.
+ * Standard catalog search softly blends toward a calmer blue-lilac gradient.
  * Output is premultiplied alpha for clean compositing over any TV wallpaper or surface.
  */
-private const val SIRI_ORB_AGSL = """
+private const val GEMINI_AURORA_AGSL = """
     uniform float2 resolution;
     uniform float time;
     uniform float energy;
     uniform float isAi;
 
-    float2 rotate2d(float2 p, float a) {
-        float c = cos(a);
-        float s = sin(a);
-        return float2(p.x * c - p.y * s, p.x * s + p.y * c);
+    float3 sampleGeminiRamp(float xNorm, float drift, float ai) {
+        // Verified Google Gemini 2025/2026 SVG palette stops.
+        float3 g0 = float3(0.1922, 0.5255, 1.0000); // #3186FF Blue Glow
+        float3 g1 = float3(0.7412, 0.6000, 0.9961); // #BD99FE Gradient Lilac
+        float3 g2 = float3(0.9882, 0.2549, 0.2392); // #FC413D Red Glow
+        float3 g3 = float3(1.0000, 0.8941, 0.1961); // #FFE432 Yellow Glow
+        float3 g4 = float3(0.0000, 0.7255, 0.3608); // #00B95C Green Glow
+
+        // Calmer blue-periwinkle-lilac stops for non-AI catalog search.
+        float3 c0 = float3(0.1922, 0.5255, 1.0000); // #3186FF
+        float3 c1 = float3(0.2824, 0.5765, 0.9882); // #4893FC
+        float3 c2 = float3(0.4549, 0.6078, 1.0000); // #749BFF
+        float3 c3 = float3(0.5882, 0.6157, 1.0000); // #969DFF
+        float3 c4 = float3(0.7412, 0.6000, 0.9961); // #BD99FE
+
+        float3 p0 = mix(c0, g0, ai);
+        float3 p1 = mix(c1, g1, ai);
+        float3 p2 = mix(c2, g2, ai);
+        float3 p3 = mix(c3, g3, ai);
+        float3 p4 = mix(c4, g4, ai);
+
+        float s = clamp(xNorm * 0.78 + 0.5 + drift, 0.0, 1.0);
+        if (s < 0.25) return mix(p0, p1, smoothstep(0.0, 1.0, s / 0.25));
+        if (s < 0.50) return mix(p1, p2, smoothstep(0.0, 1.0, (s - 0.25) / 0.25));
+        if (s < 0.75) return mix(p2, p3, smoothstep(0.0, 1.0, (s - 0.50) / 0.25));
+        return mix(p3, p4, smoothstep(0.0, 1.0, (s - 0.75) / 0.25));
     }
 
-    // Evaluates 4 interwoven volumetric spindle-tapered Siri wave ribbons inside the orb.
-    float3 siriWaves(float2 p, float t, float e, float ai) {
-        float3 col = float3(0.0);
-
-        float3 c0 = mix(float3(0.44, 0.80, 1.00), float3(0.06, 0.90, 1.00), ai);
-        float3 c1 = mix(float3(0.56, 0.68, 0.98), float3(0.32, 0.40, 1.00), ai);
-        float3 c2 = mix(float3(0.72, 0.84, 1.00), float3(0.80, 0.26, 1.00), ai);
-        float3 c3 = mix(float3(0.88, 0.94, 1.00), float3(1.00, 0.40, 0.72), ai);
-
-        float speed = t * (0.72 + 0.20 * e);
-
-        // Domain warp gives liquid silk inertia rather than rigid sine oscillation.
-        float2 wp = p;
-        wp.x += sin(p.y * 2.2 + speed * 0.65) * 0.14;
-        wp.y += cos(p.x * 1.9 - speed * 0.52) * 0.12;
-
-        for (int i = 0; i < 4; i++) {
-            float fi = float(i);
-            float tilt = (fi - 1.5) * 0.24 + sin(speed * 0.24 + fi * 1.55) * 0.28;
-            float2 q = rotate2d(wp, tilt);
-
-            // Spindle envelope clamps ribbon amplitude cleanly at both lateral edges.
-            float u = clamp(abs(q.x), 0.0, 1.0);
-            float spindle = pow(max(1.0 - u * u, 0.0001), 1.45);
-
-            float freq = 2.1 + fi * 0.48;
-            float phase = speed * (0.90 + fi * 0.16) + fi * 1.65;
-            float waveCenter = sin(q.x * freq + phase) * (0.24 + 0.04 * fi) * spindle
-                             + cos(q.x * (freq * 1.45) - phase * 0.62) * 0.08 * spindle;
-
-            float d = abs(q.y - waveCenter);
-            float body = smoothstep(0.56, 0.0, d) * spindle;
-            float ribbon = (0.048 + 0.012 * e) / (d + 0.068 + 0.016 * fi) * spindle;
-            float filament = exp(-d * 14.0) * spindle * (0.42 + 0.18 * e);
-
-            float3 tint = (i == 0) ? c0 : ((i == 1) ? c1 : ((i == 2) ? c2 : c3));
-            col += tint * (ribbon * 0.36 + body * 0.38 + filament * 0.48);
-        }
-
-        // Hot-core fusion: intersecting wave crests ignite a luminous white-hot glass core.
-        float r2 = dot(p, p);
-        float centerBoost = exp(-r2 * 3.0);
-        float density = dot(col, float3(0.32, 0.42, 0.26));
-        float hotCore = pow(max(density - 0.62, 0.0001), 1.85) * (0.52 + 0.48 * centerBoost);
-        col += float3(0.95, 0.98, 1.00) * hotCore * 0.78;
-
-        // Soft inner ambient swirl so the glass marble is never empty between ribbons.
-        float swirl = 0.5 + 0.5 * sin(atan(p.y, p.x) * 2.0 - speed * 0.55 + r2 * 2.2);
-        float3 ambientTint = mix(c1, c0, swirl);
-        col += ambientTint * exp(-r2 * 1.50) * 0.22 * e;
-
-        return col;
+    float voiceEnergy(float t, float seed) {
+        float a = 0.5 + 0.5 * sin(t * 2.1 + seed);
+        float b = 0.5 + 0.5 * sin(t * 3.47 + seed * 1.9);
+        float c = 0.5 + 0.5 * cos(t * 1.33 - seed * 0.7);
+        return 0.52 + 0.48 * (0.45 * a + 0.35 * b + 0.20 * c);
     }
 
     half4 main(float2 fragCoord) {
-        float2 center = resolution * 0.5;
-        float orbRadius = min(resolution.x, resolution.y) * 0.36;
-        float2 uv = (fragCoord - center) / max(orbRadius, 1.0);
-        float r = length(uv);
+        float2 res = max(resolution, float2(1.0, 1.0));
+        float2 uv = (fragCoord - 0.5 * res) / (0.5 * res.y);
+        float t = time;
         float ai = clamp(isAi, 0.0, 1.0);
-        float e = clamp(energy, 0.7, 1.7);
+        float e = clamp(energy, 0.7, 1.6);
 
-        // Ambient caustic aura breathing softly around the outer sphere.
-        float haloMask = exp(-max(r - 0.88, 0.0) * 4.0) * smoothstep(1.56, 0.90, r);
-        float haloAngle = atan(uv.y, uv.x) - time * 0.35;
-        float3 haloA = mix(float3(0.55, 0.82, 1.00), float3(0.14, 0.88, 1.00), ai);
-        float3 haloB = mix(float3(0.68, 0.78, 1.00), float3(0.82, 0.32, 1.00), ai);
-        float3 haloC = mix(float3(0.82, 0.90, 1.00), float3(1.00, 0.42, 0.74), ai);
-        float hMix = 0.5 + 0.5 * sin(haloAngle * 2.0);
-        float3 haloCol = mix(mix(haloA, haloB, hMix), haloC, 0.35 + 0.35 * sin(haloAngle + 1.8));
-        float haloAlpha = haloMask * (0.26 + 0.06 * e);
+        // Normalize horizontally across the full aspect ratio so both ends feather cleanly.
+        float halfSpan = max(0.5 * (res.x / res.y) * 0.84, 1.2);
+        float xNorm = uv.x / halfSpan;
+        float edgeFade = smoothstep(1.02, 0.16, abs(xNorm));
+        float absX = min(abs(xNorm), 1.0);
+        float spindle = pow(max(1.0 - absX * absX, 0.0001), 1.08);
 
-        if (r >= 1.02) {
-            return half4(haloCol * haloAlpha, haloAlpha);
+        float sweepDrift = sin(t * 0.38) * 0.08;
+        float3 sweepCol = sampleGeminiRamp(xNorm, sweepDrift, ai);
+
+        float3 col = float3(0.0);
+        float alphaAcc = 0.0;
+
+        // Soft atmospheric bloom underneath the flowing curtain (zero hard boundary).
+        float yBreath = uv.y - sin(uv.x * 0.95 - t * 0.85) * 0.10;
+        float atmos = exp(-(uv.x * uv.x * (0.95 / (halfSpan * halfSpan)) + yBreath * yBreath * 2.8)) * edgeFade;
+        col += sweepCol * atmos * (0.42 + 0.06 * e);
+        alphaAcc += atmos * 0.38;
+
+        // Four broad counter-phased silky aurora curtains drifting like liquid light.
+        for (int i = 0; i < 4; i++) {
+            float fi = float(i);
+            float env = voiceEnergy(t * (0.85 + fi * 0.06) * (0.88 + 0.12 * e), fi * 1.8);
+            float dir = (i == 1 || i == 2) ? -1.0 : 1.0;
+            float phase = uv.x * (1.05 + fi * 0.28) + t * (1.05 + fi * 0.18) * dir;
+            float yCurve = sin(phase + fi * 1.35) * (0.14 + 0.08 * env) * spindle
+                         + cos(uv.x * 0.65 - t * 0.6 + fi * 2.1) * 0.07 * spindle;
+
+            float dy = uv.y - yCurve;
+            float thickness = 0.20 + 0.08 * env + 0.05 * sin(uv.x * 1.7 + t * 0.9 + fi);
+            float band = exp(-(dy * dy) / max(thickness * thickness, 0.01)) * spindle;
+
+            float rim = exp(-abs(dy) * 16.0) * spindle * (0.36 + 0.16 * env);
+            float3 bandHue = sampleGeminiRamp(xNorm + (fi - 1.5) * 0.12, sweepDrift, ai);
+            float3 highlightHue = mix(bandHue, float3(1.0), 0.18);
+
+            float wBand = band * 0.56 * edgeFade;
+            float wRim = rim * 0.62 * edgeFade;
+            float3 layer = clamp(bandHue * wBand + highlightHue * wRim * 0.50, 0.0, 0.94);
+            col = 1.0 - (1.0 - col) * (1.0 - layer);
+            alphaAcc += (band * 0.44 + rim * 0.34) * edgeFade;
         }
 
-        // Hemisphere surface normal for Snell's law refraction & Fresnel optics.
-        float clampedR = min(r, 0.9999);
-        float z = sqrt(max(1.0 - clampedR * clampedR, 0.0));
-        float3 N = float3(uv, z);
+        // Delicate specular silk spine weaving along the center of the aurora.
+        float spineY = sin(uv.x * 1.35 - t * 1.25) * 0.07 * spindle
+                     + cos(uv.x * 2.2 + t * 0.9) * 0.03 * spindle;
+        float spineLine = exp(-abs(uv.y - spineY) * 28.0) * spindle * edgeFade * 0.50;
+        float3 spineTint = mix(sweepCol, float3(1.0), 0.40) * spineLine;
+        col = 1.0 - (1.0 - col) * (1.0 - spineTint);
 
-        // Curved lens refraction bending inner waves toward the glass thickness boundary.
-        float bend = 1.0 - 0.28 * (1.0 - z);
-        float2 refrUv = uv * bend;
-
-        // Per-channel chromatic dispersion strongest along the grazing curved rim.
-        float disp = 0.062 * pow(max(1.0 - z, 0.0001), 1.80) * (0.75 + 0.25 * ai);
-        float3 wR = siriWaves(refrUv * (1.0 - disp), time, e, ai);
-        float3 wG = siriWaves(refrUv, time, e, ai);
-        float3 wB = siriWaves(refrUv * (1.0 + disp), time, e, ai);
-        float3 plasma = float3(wR.r, wG.g, wB.b);
-
-        // Smoked dark obsidian Liquid Glass body (matches iOS 27's glossy glass marble).
-        float3 glassDeep = mix(float3(0.04, 0.055, 0.095), float3(0.025, 0.035, 0.078), ai);
-        float3 glassMid = mix(float3(0.09, 0.12, 0.19), float3(0.06, 0.08, 0.16), ai);
-        float3 body = mix(glassDeep, glassMid, smoothstep(0.0, 0.90, z));
-
-        // Combine dark glass substrate with luminous volumetric ribbons (filmic roll-off).
-        float3 color = body + plasma;
-        color = float3(1.0) - exp(-color * 1.16);
-
-        // Inner thickness absorption right inside the glass wall.
-        float innerRimShadow = smoothstep(0.68, 0.96, r) * (1.0 - smoothstep(0.955, 1.0, r));
-        color *= 1.0 - innerRimShadow * 0.34;
-
-        // Grazing Fresnel edge glow with subtle spectral prism tint.
-        float fresnel = pow(max(1.0 - z, 0.0001), 3.0);
-        float rimAngle = atan(uv.y, uv.x) + time * 0.28;
-        float3 prismRim = mix(
-            mix(float3(0.75, 0.92, 1.00), float3(0.24, 0.94, 1.00), ai),
-            mix(float3(0.92, 0.96, 1.00), float3(0.88, 0.38, 1.00), ai),
-            0.5 + 0.5 * sin(rimAngle * 2.0)
-        );
-        color += prismRim * fresnel * 0.68;
-
-        // Sharp directional studio specular highlight + curved upper-left meniscus crescent.
-        float3 keyDir = normalize(float3(-0.54, -0.74, 0.40));
-        float ndl = max(dot(N, keyDir), 0.0001);
-        float specTight = pow(ndl, 42.0);
-        float specBroad = pow(ndl, 8.0);
-        float upperArcMask = smoothstep(0.81, 0.87, r) * smoothstep(0.94, 0.885, r);
-        float upperArcDir = smoothstep(0.32, 0.90, dot(normalize(uv + 1e-4), normalize(float2(-0.58, -0.81))));
-        float upperCrescent = upperArcMask * upperArcDir * 0.62;
-
-        // Opposite lower-right prismatic caustic bounce arc (light exiting thick curved glass).
-        float lowerArcMask = smoothstep(0.82, 0.905, r) * smoothstep(0.985, 0.92, r);
-        float lowerArcDir = smoothstep(0.20, 0.88, dot(normalize(uv + 1e-4), normalize(float2(0.54, 0.84))));
-        float lowerCaustic = lowerArcMask * lowerArcDir;
-        float3 causticTint = mix(
-            float3(0.72, 0.92, 1.00),
-            mix(float3(0.34, 0.92, 1.00), float3(0.92, 0.48, 1.00), 0.5 + 0.5 * sin(uv.x * 2.8 - time * 0.4)),
-            ai
-        );
-
-        color += float3(0.96, 0.99, 1.00) * (specTight * 0.68 + specBroad * 0.12 + upperCrescent);
-        color += causticTint * lowerCaustic * 0.64;
-
-        // Ultra-crisp hairline edge lip (0.5–1px optical rim, never a thick white border).
-        float hairLip = smoothstep(0.962, 0.992, r) * smoothstep(1.004, 0.994, r);
-        float topBias = 0.50 + 0.50 * max(dot(normalize(uv + 1e-4), normalize(float2(-0.55, -0.83))), 0.0);
-        color += float3(0.94, 0.98, 1.00) * hairLip * (0.48 * topBias);
-
-        // Smooth antialiased sphere coverage composited over outer ambient aura.
-        float sphereAlpha = 1.0 - smoothstep(0.985, 1.008, r);
-        float outAlpha = sphereAlpha + haloAlpha * (1.0 - sphereAlpha);
-        float3 premul = color * sphereAlpha + haloCol * haloAlpha * (1.0 - sphereAlpha);
-        return half4(half3(clamp(premul, 0.0, 1.0)), half(clamp(outAlpha, 0.0, 1.0)));
+        float outAlpha = clamp(alphaAcc + spineLine * 0.44, 0.0, 1.0);
+        outAlpha *= smoothstep(1.0, 0.58, abs(uv.y));
+        float3 premul = clamp(col, 0.0, 1.0) * outAlpha;
+        return half4(half3(premul), half(outAlpha));
     }
 """
 
-private class FallbackOrbBrushes(
-    val halo: Brush,
-    val core: Brush,
-    val hotCore: Brush,
-    val upperSpecular: Brush,
-    val rimBrush: Brush,
-    val causticArcBrush: Brush,
-    val ribbonBrushes: Array<Brush>,
+private class FallbackAuroraBrushes(
+    val atmos: Brush,
+    val ribbonBrush: Brush,
+    val spineBrush: Brush,
     val ribbonPath: Path,
+    val spinePath: Path,
 )
 
-private fun rememberFallbackBrushes(center: Offset, radius: Float, isAi: Boolean): FallbackOrbBrushes {
-    val halo = Brush.radialGradient(
-        0f to if (isAi) Color(0x463CE6FF) else Color(0x329AD8FF),
-        0.55f to if (isAi) Color(0x22C45AFF) else Color(0x1480B8FF),
+private fun rememberFallbackAuroraBrushes(width: Float, height: Float, isAi: Boolean): FallbackAuroraBrushes {
+    val center = Offset(width * 0.5f, height * 0.5f)
+    val atmos = Brush.radialGradient(
+        0f to if (isAi) Color(0x48BD99FE) else Color(0x424893FC),
+        0.48f to if (isAi) Color(0x283186FF) else Color(0x22749BFF),
         1f to Color.Transparent,
         center = center,
-        radius = radius * 1.48f,
+        radius = width * 0.5f,
     )
-    val core = Brush.radialGradient(
-        0f to Color(0xF519233B),
-        0.65f to Color(0xF70C1120),
-        1f to Color(0xFC070A14),
-        center = Offset(center.x - radius * 0.14f, center.y - radius * 0.16f),
-        radius = radius,
-    )
-    val hotCore = Brush.radialGradient(
-        0f to Color(0x9EF5FBFF),
-        0.38f to if (isAi) Color(0x5288EAFF) else Color(0x3EA6E2FF),
-        1f to Color.Transparent,
-        center = center,
-        radius = radius * 0.56f,
-    )
-    val upperSpecular = Brush.linearGradient(
-        0f to Color(0xDCF6FBFF),
-        0.55f to Color(0x55E2F4FF),
-        1f to Color.Transparent,
-        start = Offset(center.x - radius, center.y - radius),
-        end = Offset(center.x + radius * 0.25f, center.y + radius * 0.25f),
-    )
-    val rimBrush = Brush.linearGradient(
-        0f to Color(0xE8F6FBFF),
-        0.24f to if (isAi) Color(0xA64AEFFF) else Color(0x88A8E4FF),
-        0.52f to Color(0x14FFFFFF),
-        0.78f to if (isAi) Color(0xB0D874FF) else Color(0x6698D4FF),
-        1f to if (isAi) Color(0xCC6CEBFF) else Color(0x88CBEBFF),
-        start = Offset(center.x - radius, center.y - radius),
-        end = Offset(center.x + radius, center.y + radius),
-    )
-    val causticArcBrush = Brush.linearGradient(
-        0f to Color.Transparent,
-        0.4f to if (isAi) Color(0x88B89EFF) else Color(0x66CBE8FF),
-        1f to if (isAi) Color(0xB86CEBFF) else Color(0x88E2F4FF),
-        start = Offset(center.x - radius * 0.2f, center.y - radius * 0.2f),
-        end = Offset(center.x + radius, center.y + radius),
-    )
-    val tints = if (isAi) {
-        arrayOf(
-            Color(0xD82CEEFF),
-            Color(0xCC4C6AFF),
-            Color(0xC8D856FF),
-            Color(0xBEFF74B2),
-        )
-    } else {
-        arrayOf(
-            Color(0xBA8CE0FF),
-            Color(0x9E7AA6FF),
-            Color(0x88CBE8FF),
-            Color(0x78EAF6FF),
-        )
-    }
-    val ribbonBrushes = tints.map { tint ->
+    val ribbonBrush = if (isAi) {
         Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.22f to tint.copy(alpha = 0.55f),
-            0.50f to tint,
-            0.78f to tint.copy(alpha = 0.55f),
+            0.14f to Color(0xCC3186FF),
+            0.34f to Color(0xDCBD99FE),
+            0.52f to Color(0xECFC413D),
+            0.70f to Color(0xE8FFE432),
+            0.88f to Color(0xCC00B95C),
             1f to Color.Transparent,
-            startX = center.x - radius,
-            endX = center.x + radius,
+            startX = 0f,
+            endX = width,
         )
-    }.toTypedArray()
-
-    return FallbackOrbBrushes(halo, core, hotCore, upperSpecular, rimBrush, causticArcBrush, ribbonBrushes, Path())
+    } else {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.18f to Color(0xBC3186FF),
+            0.42f to Color(0xD44893FC),
+            0.66f to Color(0xD4969DFF),
+            0.86f to Color(0xBCBD99FE),
+            1f to Color.Transparent,
+            startX = 0f,
+            endX = width,
+        )
+    }
+    val spineBrush = if (isAi) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.18f to Color(0xCC8CC2FF),
+            0.42f to Color(0xE6FFD2DC),
+            0.66f to Color(0xE6FFF4A0),
+            0.86f to Color(0xCC7BE0AE),
+            1f to Color.Transparent,
+            startX = 0f,
+            endX = width,
+        )
+    } else {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.22f to Color(0xCC8CC2FF),
+            0.55f to Color(0xE0E4E8FF),
+            0.82f to Color(0xCCD8C4FF),
+            1f to Color.Transparent,
+            startX = 0f,
+            endX = width,
+        )
+    }
+    return FallbackAuroraBrushes(atmos, ribbonBrush, spineBrush, Path(), Path())
 }
 
-/** Pure Canvas fallback for API 26–32: clipped flowing spindle ribbons with Screen/Plus fusion. */
-private fun DrawScope.drawSilkRibbonOrbFallback(
-    center: Offset,
-    radius: Float,
-    clipCircle: Path,
+/** Pure Canvas fallback for API 26–32: borderless layered Gemini aurora ribbons using Screen blend. */
+private fun DrawScope.drawAuroraRibbonFallback(
+    width: Float,
+    height: Float,
     time: Float,
     energy: Float,
     isAi: Boolean,
-    brushes: FallbackOrbBrushes,
+    brushes: FallbackAuroraBrushes,
 ) {
-    // 1. Soft breathing outer ambient aura.
-    drawCircle(brushes.halo, radius = radius * 1.48f, center = center)
-    // 2. Dark obsidian optical glass core.
-    drawCircle(brushes.core, radius = radius, center = center)
-    // 3. Clipped volumetric spindle-tapered Siri silk ribbons blended luminously.
-    clipPath(clipCircle) {
-        val speed = time * (0.75f + 0.20f * energy)
-        val path = brushes.ribbonPath
-        for (i in brushes.ribbonBrushes.indices) {
-            val tiltDeg = (i * 44f) + sin(speed * 0.26f + i * 1.45f) * 24f
-            val amp = radius * (0.28f + (i % 2) * 0.09f) * (0.85f + 0.15f * energy)
-            val thickness = radius * (0.22f - i * 0.025f)
-            val phase = speed * (0.95f + i * 0.18f) + i * 1.72f
-            path.reset()
-            val segments = 20
-            // Upper spindle contour
-            for (s in 0..segments) {
-                val frac = s.toFloat() / segments
-                val x = (frac * 2f - 1f) * radius
-                val env = (1f - (frac * 2f - 1f) * (frac * 2f - 1f)).coerceAtLeast(0f)
-                val waveY = sin(x / radius * 2.8f + phase) * amp * env
-                val y = waveY - thickness * env * 0.7f
-                if (s == 0) path.moveTo(center.x + x, center.y + y)
-                else path.lineTo(center.x + x, center.y + y)
-            }
-            // Lower spindle contour (reverse)
-            for (s in segments downTo 0) {
-                val frac = s.toFloat() / segments
-                val x = (frac * 2f - 1f) * radius
-                val env = (1f - (frac * 2f - 1f) * (frac * 2f - 1f)).coerceAtLeast(0f)
-                val waveY = sin(x / radius * 2.8f + phase) * amp * env
-                val y = waveY + thickness * env * 0.7f
-                path.lineTo(center.x + x, center.y + y)
-            }
-            path.close()
-            rotate(degrees = tiltDeg, pivot = center) {
-                drawPath(
-                    path = path,
-                    brush = brushes.ribbonBrushes[i],
-                    alpha = if (isAi) 0.72f else 0.56f,
-                    blendMode = BlendMode.Screen,
-                )
-            }
+    val midY = height * 0.5f
+    drawOval(
+        brush = brushes.atmos,
+        topLeft = Offset(0f, height * 0.08f),
+        size = Size(width, height * 0.84f),
+    )
+
+    val ribbonPath = brushes.ribbonPath
+    val segments = 28
+    for (i in 0 until 4) {
+        val fi = i.toFloat()
+        val dir = if (i == 1 || i == 2) -1f else 1f
+        val amp = height * (0.11f + (i % 2) * 0.035f) * (0.88f + 0.12f * energy)
+        val halfThick = height * (0.17f - i * 0.018f)
+        val phase = time * (1.05f + fi * 0.18f) * dir + fi * 1.35f
+
+        ribbonPath.reset()
+        for (s in 0..segments) {
+            val frac = s.toFloat() / segments
+            val u = frac * 2f - 1f
+            val env = (1f - u * u).coerceAtLeast(0f)
+            val yCenter = midY + sin(u * 3.1f + phase) * amp * env
+            val y = yCenter - halfThick * env
+            val x = frac * width
+            if (s == 0) ribbonPath.moveTo(x, y) else ribbonPath.lineTo(x, y)
         }
-        // Hot-core intersection glow.
-        drawCircle(
-            brush = brushes.hotCore,
-            radius = radius * 0.56f,
-            center = center,
-            blendMode = BlendMode.Plus,
-        )
-        // Curved upper-left studio specular crescent.
-        val insetTop = radius * 0.14f
-        drawArc(
-            brush = brushes.upperSpecular,
-            startAngle = 198f,
-            sweepAngle = 76f,
-            useCenter = false,
-            topLeft = Offset(center.x - radius + insetTop, center.y - radius + insetTop),
-            size = Size((radius - insetTop) * 2f, (radius - insetTop) * 2f),
-            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
-        )
-        // Opposite lower-right refractive caustic arc.
-        val insetBottom = radius * 0.10f
-        drawArc(
-            brush = brushes.causticArcBrush,
-            startAngle = 18f,
-            sweepAngle = 74f,
-            useCenter = false,
-            topLeft = Offset(center.x - radius + insetBottom, center.y - radius + insetBottom),
-            size = Size((radius - insetBottom) * 2f, (radius - insetBottom) * 2f),
-            style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round),
+        for (s in segments downTo 0) {
+            val frac = s.toFloat() / segments
+            val u = frac * 2f - 1f
+            val env = (1f - u * u).coerceAtLeast(0f)
+            val yCenter = midY + sin(u * 3.1f + phase) * amp * env
+            val y = yCenter + halfThick * env
+            ribbonPath.lineTo(frac * width, y)
+        }
+        ribbonPath.close()
+
+        drawPath(
+            path = ribbonPath,
+            brush = brushes.ribbonBrush,
+            alpha = if (isAi) (0.42f - i * 0.04f) else (0.34f - i * 0.03f),
+            blendMode = BlendMode.Screen,
         )
     }
-    // 4. Crisp hairline directional Fresnel glass rim.
-    val rimWidth = 1.0.dp.toPx()
-    drawCircle(
-        brush = brushes.rimBrush,
-        radius = radius - rimWidth * 0.5f,
-        center = center,
-        style = Stroke(width = rimWidth),
+
+    val spinePath = brushes.spinePath
+    spinePath.reset()
+    for (s in 0..segments) {
+        val frac = s.toFloat() / segments
+        val u = frac * 2f - 1f
+        val env = (1f - u * u).coerceAtLeast(0f)
+        val y = midY + sin(u * 3.6f - time * 1.25f) * height * 0.06f * env
+        val x = frac * width
+        if (s == 0) spinePath.moveTo(x, y) else spinePath.lineTo(x, y)
+    }
+    drawPath(
+        path = spinePath,
+        brush = brushes.spineBrush,
+        alpha = if (isAi) 0.72f else 0.58f,
+        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+        blendMode = BlendMode.Screen,
     )
 }

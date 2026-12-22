@@ -10,7 +10,7 @@ public final class SimklCachePolicy {
         return bucket==null?activities.optString("all"):bucket.toString();
     }
     public static String listStamp(JSONObject activities,JSONObject index,String id){
-        JSONArray lists=index.optJSONArray("lists");
+        JSONArray lists=index==null?null:index.optJSONArray("lists");
         if(lists!=null)for(int i=0;i<lists.length();i++){
             JSONObject list=lists.optJSONObject(i);
             if(list!=null && id.equals(list.optString("id")) && !list.isNull("updated_at") && !list.optString("updated_at").isEmpty())return list.optString("updated_at");
