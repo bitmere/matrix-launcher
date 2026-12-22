@@ -1,0 +1,6 @@
+# Spec — AI Discovery Orb, Posters & Live Streaming
+
+## Requirements
+- **Liquid Glass Siri AI Orb**: API 33+ renders a procedural AGSL `RuntimeShader` (zero readback/`saveLayer`) featuring a dark glass marble SDF, Snell's-law lensing, R/G/B chromatic dispersion, 4 domain-warped volumetric spindle wave ribbons, additive hot-core fusion, curved top-left specular crescent, and bottom-right caustic meniscus arc. API 26–32 (or shader failure) falls back to clipped `BlendMode.Screen`/`Plus` flowing spindle ribbons. Reduced motion freezes phase/breathing.
+- **Poster reliability**: TMDB/SIMKL matches lacking poster URLs fall back to Cinemeta; Cinemeta retries the alternate type (`movie`/`series`), adds Tier-5 subtitle matching, sanitizes `"null"` and upgrades cleartext `http://` URLs to `https://`, and uses `images.metahub.space` for verified `tt` IDs when still blank.
+- **Live streaming progress**: OpenAI-compatible providers use SSE `stream: true` and Gemini uses `:streamGenerateContent?alt=sse` (with safe non-streaming JSON fallback); MCP tools stream both start and completion; poster resolution reports progress for all search sizes; Catalog/SIMKL/TMDB report search progress; `MatrixSearchOrbStage` renders the latest 4 live steps inside a hairline Liquid Glass ticker with in-place counter updates.
