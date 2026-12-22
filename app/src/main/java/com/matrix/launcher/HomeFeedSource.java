@@ -76,7 +76,7 @@ final class HomeFeedSource {
                 completed.putAll(future.get(15, TimeUnit.SECONDS));
             } catch(ExecutionException | CancellationException | TimeoutException failed) {
                 future.cancel(true);
-                simklStatus(result,"Some lists could not be refreshed");
+                simklStatus(result, MatrixAccountsRepositoryKt.friendlySimklHomeStatus(failed));
             } catch(InterruptedException interrupted) {
                 for (Future<?> pending : futures) pending.cancel(true);
                 Thread.currentThread().interrupt();

@@ -157,7 +157,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     LaunchedEffect(page, destination, listPage, listRetry) {
         if (page == "list") { listData = null; listError = ""; try { listData = repository.list(destination, listPage) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (error: Exception) { listError = "List unavailable. Check the connected account in Settings → Integrations → SIMKL." } }
+            catch (error: Exception) { listError = friendlySimklListError(error) } }
         if (page == "inputs") {
             inputs = emptyList(); inputError = ""
             try { inputs = repository.inputs() }
