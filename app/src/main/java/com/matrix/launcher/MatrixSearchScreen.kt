@@ -177,7 +177,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     scope.launch {
                         if (operation.isCurrent(generation)) {
                             searchProgress = progress
-                            if (searchSteps.lastOrNull() != progress) searchSteps.add(progress)
+                            appendStreamStep(searchSteps, progress)
                         }
                     }
                 })
@@ -477,6 +477,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     aiModel = repository.search.ai.activeModel,
                     aiProviderLabel = repository.search.ai.provider.label,
                     query = query,
+                    steps = searchSteps,
                 )
             }
             !cards.isNullOrEmpty() || matchedApps.isNotEmpty() -> {

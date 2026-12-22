@@ -148,12 +148,12 @@ internal object CinemetaClient {
             val rawType = item.optString("type", fallbackType)
             val type = if (rawType == "series" || rawType == "tv") "series" else "movie"
             val name = item.optString("name", "Untitled").trim()
-            val poster = item.optString("poster", "").trim()
-            val releaseInfo = item.optString("releaseInfo", "").trim()
-            val imdbRating = item.optString("imdbRating", "").trim()
+            val poster = if (item.isNull("poster")) "" else validPosterUrl(item.optString("poster", ""))
+            val releaseInfo = if (item.isNull("releaseInfo")) "" else item.optString("releaseInfo", "").trim()
+            val imdbRating = if (item.isNull("imdbRating")) "" else item.optString("imdbRating", "").trim()
             val ratingSuffix = if (imdbRating.isNotBlank()) " · IMDb $imdbRating" else ""
             val metadata = (releaseInfo.ifBlank { if (type == "movie") "Movie" else "Series" } + ratingSuffix).trim()
-            val description = item.optString("description", "").trim().take(500)
+            val description = if (item.isNull("description")) "" else item.optString("description", "").trim().take(500)
             val link = MediaLinks.title(type, id)
             add(
                 MediaCard(
@@ -170,6 +170,17 @@ internal object CinemetaClient {
                     summary = description
                 )
             )
+        }
+    }
+
+    /** Rejects blank/null literals and non-HTTP URLs; upgrades cleartext http:// posters to https://. */
+    internal fun validPosterUrl(raw: String): String {
+        val clean = raw.trim()
+        if (clean.isEmpty() || clean.equals("null", ignoreCase = true)) return ""
+        return when {
+            clean.startsWith("https://", ignoreCase = true) -> clean
+            clean.startsWith("http://", ignoreCase = true) -> "https://" + clean.substring(7)
+            else -> ""
         }
     }
 

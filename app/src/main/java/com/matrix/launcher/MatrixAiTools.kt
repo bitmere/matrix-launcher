@@ -36,9 +36,26 @@ internal fun MatrixAiClient.recordMcpToolAction(
     }
 }
 
+private fun formatMcpToolCompletion(funcName: String, args: JSONObject, query: String, result: String): String =
+    when (funcName) {
+        "web_search" -> {
+            val q = args.optString("query", query).take(48)
+            val hits = result.lineSequence().count { it.trimStart().startsWith("[") || it.trimStart().startsWith("- ") }
+            if (hits > 0) "✓ Web search done: \"$q\" ($hits hits)" else "✓ Web search done: \"$q\""
+        }
+        "tv_context" -> "✓ TV apps checked"
+        "lookup_stream_availability" -> {
+            val t = args.optString("title", "").take(40)
+            if (result.contains("match", ignoreCase = true)) "✓ Catalog checked: \"$t\" (found)"
+            else "✓ Catalog checked: \"$t\""
+        }
+        else -> "✓ Tool done: $funcName"
+    }
+
 internal suspend fun MatrixAiClient.executeGeminiMcpTools(
     funcCalls: List<JSONObject>,
     ctx: AiDiscoverContext,
+    onToolComplete: ((String) -> Unit)? = null,
     execute: suspend (String, JSONObject) -> String = { name, args -> MatrixMcpEngine.executeTool(name, args, context, ctx.forceRefresh) }
 ): List<Pair<String, String>> {
     val query = ctx.query
@@ -52,6 +69,7 @@ internal suspend fun MatrixAiClient.executeGeminiMcpTools(
             recordMcpToolAction(funcName, args, query, onProgress, "Gemini")
             async(Dispatchers.IO) { throttle.withPermit {
                 val result = execute(funcName, args)
+                onToolComplete?.invoke(formatMcpToolCompletion(funcName, args, query, result))
                 funcName to result
             } }
         }.awaitAll()
@@ -61,6 +79,7 @@ internal suspend fun MatrixAiClient.executeGeminiMcpTools(
 internal suspend fun MatrixAiClient.executeOpenAiMcpTools(
     callsList: List<Triple<String, String, JSONObject>>,
     ctx: AiDiscoverContext,
+    onToolComplete: ((String) -> Unit)? = null,
     execute: suspend (String, JSONObject) -> String = { name, args -> MatrixMcpEngine.executeTool(name, args, context, ctx.forceRefresh) }
 ): List<Pair<String, Pair<String, String>>> {
     val query = ctx.query
@@ -72,6 +91,7 @@ internal suspend fun MatrixAiClient.executeOpenAiMcpTools(
             recordMcpToolAction(funcName, args, query, onProgress, "AI")
             async(Dispatchers.IO) { throttle.withPermit {
                 val toolResult = execute(funcName, args)
+                onToolComplete?.invoke(formatMcpToolCompletion(funcName, args, query, toolResult))
                 callId to (funcName to toolResult)
             } }
         }.awaitAll()

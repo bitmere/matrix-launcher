@@ -295,8 +295,8 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 if (it is CancellationException) throw it
                 throw CatalogUnavailableException(it)
             })
-            MatrixSearchProvider.SIMKL -> resultOf(simklPage(query, 1).first)
-            MatrixSearchProvider.TMDB -> resultOf(tmdb(query))
+            MatrixSearchProvider.SIMKL -> resultOf(simklPage(query, 1, onProgress).first)
+            MatrixSearchProvider.TMDB -> resultOf(tmdbPage(query, 1, onProgress).first)
         }
         currentCoroutineContext().ensureActive()
         if (result.cards.isNotEmpty()) {
@@ -318,8 +318,8 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             val pageKey = "$key:p$safePage"
             val saved = cachedSearchEntry(pageKey, forceRefresh)
             if (saved != null) return@withContext SearchPage(saved.cards, safePage, saved.hasMore)
-            val (results, hasMore) = if (provider == MatrixSearchProvider.SIMKL) simklPage(query, safePage)
-                else tmdbPage(query, safePage)
+            val (results, hasMore) = if (provider == MatrixSearchProvider.SIMKL) simklPage(query, safePage, onProgress)
+                else tmdbPage(query, safePage, onProgress)
             currentCoroutineContext().ensureActive()
             val cards = results.distinctBy { it.id }
             if (cards.isNotEmpty()) {
@@ -332,13 +332,16 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         return@withContext localSearchPage(result.cards, safePage, result.aiSummary)
     }
 
-    private suspend fun simklPage(query: String, page: Int): Pair<List<MediaCard>, Boolean> = simklGate.withLock {
+    private suspend fun simklPage(query: String, page: Int, onProgress: ((String) -> Unit)? = null): Pair<List<MediaCard>, Boolean> = simklGate.withLock {
         try {
+            onProgress?.invoke("Searching SIMKL (page $page)…")
             val result = simkl?.search(query, page) ?: return@withLock emptyList<MediaCard>() to false
-            result.items.map { item ->
-                MediaCard(item.intent, item.title.orEmpty(), item.poster.orEmpty(), item.intent,
+            val items = result.items.map { item ->
+                MediaCard(item.intent, item.title.orEmpty(), CinemetaClient.validPosterUrl(item.poster.orEmpty()), item.intent,
                     MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), item.summary.orEmpty(), item.simklReference.orEmpty())
-            } to result.hasMore
+            }
+            onProgress?.invoke("✓ Found ${items.size} SIMKL matches")
+            items to result.hasMore
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -351,10 +354,16 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
      * merging and ranking results based on query relevance and media popularity.
      */
     private suspend fun cinemetaSearch(query: String, onProgress: ((String) -> Unit)? = null): Result<List<MediaCard>> = coroutineScope {
-        onProgress?.invoke("Searching Cinemeta catalog…")
+        onProgress?.invoke("Searching Cinemeta movies & series…")
         val movieDeferred = async(Dispatchers.IO) { catalogSearch("movie", query) }
         val seriesDeferred = async(Dispatchers.IO) { catalogSearch("series", query) }
-        combineCatalogResults(movieDeferred.await(), seriesDeferred.await(), query)
+        val movies = movieDeferred.await()
+        val series = seriesDeferred.await()
+        val combined = combineCatalogResults(movies, series, query)
+        combined.onSuccess {
+            onProgress?.invoke("✓ Catalog: ${movies.getOrDefault(emptyList()).size} movies · ${series.getOrDefault(emptyList()).size} series")
+        }
+        combined
     }
 
     /**
@@ -379,6 +388,12 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         onProgress?.invoke("Resolving posters for $total recommendations…")
         val throttle = Semaphore(6)
         var resolvedCount = 0
+        var postersFound = 0
+        val reportStep = when {
+            total <= 12 -> 1
+            total <= 30 -> 2
+            else -> 5
+        }
         // Per-search memos (D-02): repeated titles share lookups within this one
         // search; the memos die with the call, so nothing goes stale.
         val tmdbMemo = BoundedCache<String, List<MediaCard>>(64)
@@ -395,8 +410,9 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                     val resolved = resolveRecommendation(group.first(), tmdbMemo, catalogMemo, metaMemo)
                     synchronized(this@coroutineScope) {
                         resolvedCount += group.size
-                        if (total >= 20 && (resolvedCount % 5 == 0 || resolvedCount == total)) {
-                            onProgress?.invoke("Resolving posters ($resolvedCount/$total titles)…")
+                        if (!resolved?.image.isNullOrBlank()) postersFound += group.size
+                        if (resolvedCount % reportStep == 0 || resolvedCount == total) {
+                            onProgress?.invoke("Resolving posters ($resolvedCount/$total · $postersFound found)…")
                         }
                     }
                     synchronized(resolvedByKey) { resolvedByKey[key] = resolved }
@@ -412,7 +428,8 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
 
     /** Resolves one recommendation to its poster card (D-02). Called once per
      * unique [ResolutionKey]; the memos share TMDB/Cinemeta lookups between
-     * groups within the same search. */
+     * groups within the same search. Falls back to Cinemeta whenever TMDB or
+     * SIMKL matches a title that is missing a poster URL. */
     private suspend fun resolveRecommendation(
         rec: AiRecommendation,
         tmdbMemo: BoundedCache<String, List<MediaCard>>,
@@ -424,24 +441,33 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         return if (tmdbKey.isNotBlank()) {
             val tmdbMatches = memoLookup(tmdbMemo, titleQuery) { runCatching { tmdb(titleQuery) }.getOrDefault(emptyList()) }
             val typedMatches = tmdbMatches.filter { mediaKind(it.mediaType) == rec.type }
-            val matchedTmdb = matchRecommendation(rec, typedMatches)
-            matchedTmdb ?: resolveCinemeta(rec, catalogMemo, metaMemo)
+            val matchedTmdb = matchRecommendation(rec, typedMatches) ?: matchRecommendation(rec, tmdbMatches)
+            when {
+                matchedTmdb == null -> resolveCinemeta(rec, catalogMemo, metaMemo)
+                matchedTmdb.image.isNotBlank() -> matchedTmdb
+                else -> {
+                    val cinemeta = resolveCinemeta(rec, catalogMemo, metaMemo)
+                    mergePosterFallback(matchedTmdb, cinemeta)
+                }
+            }
         } else if (simkl?.connected() == true) {
-            try {
+            val matchedSimkl = try {
                 simklGate.withLock {
-                    val items = simkl.search(titleQuery)?.items.orEmpty().filter { mediaKind(it.mediaType) == rec.type }
-                    val tier1 = items.firstOrNull { item ->
+                    val items = simkl.search(titleQuery)?.items.orEmpty()
+                    val typedItems = items.filter { mediaKind(it.mediaType) == rec.type }
+                    val pool = typedItems.ifEmpty { items }
+                    val tier1 = pool.firstOrNull { item ->
                         cleanTitle(item.title.orEmpty()) == targetClean && matchesYear(rec.year, item.metadata.orEmpty().substringBefore("\n"), tolerance = 0)
                     }
-                    val tier2 = items.firstOrNull { item ->
+                    val tier2 = pool.firstOrNull { item ->
                         cleanTitle(item.title.orEmpty()) == targetClean && matchesYear(rec.year, item.metadata.orEmpty().substringBefore("\n"), tolerance = 1)
                     }
-                    val tier3 = items.firstOrNull { item ->
+                    val tier3 = pool.firstOrNull { item ->
                         rec.year.isBlank() && cleanTitle(item.title.orEmpty()) == targetClean
                     }
                     val matchedItem = tier1 ?: tier2 ?: tier3
                     matchedItem?.let { item ->
-                        MediaCard(item.intent, item.title.orEmpty(), item.poster.orEmpty(), item.intent,
+                        MediaCard(item.intent, item.title.orEmpty(), CinemetaClient.validPosterUrl(item.poster.orEmpty()), item.intent,
                             MediaLinks.SOURCE, true, 0, 0, item.metadata.orEmpty(), item.mediaType.orEmpty(), rec.reason, item.simklReference.orEmpty())
                     }
                 }
@@ -449,7 +475,15 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 throw cancelled
             } catch (_: Exception) {
                 null
-            } ?: resolveCinemeta(rec, catalogMemo, metaMemo)
+            }
+            when {
+                matchedSimkl == null -> resolveCinemeta(rec, catalogMemo, metaMemo)
+                matchedSimkl.image.isNotBlank() -> matchedSimkl
+                else -> {
+                    val cinemeta = resolveCinemeta(rec, catalogMemo, metaMemo)
+                    mergePosterFallback(matchedSimkl, cinemeta)
+                }
+            }
         } else {
             resolveCinemeta(rec, catalogMemo, metaMemo)
         }
@@ -531,7 +565,9 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         catalogMemo: BoundedCache<Pair<String, String>, List<MediaCard>>,
         metaMemo: BoundedCache<Pair<String, String>, JSONObject?>
     ): MediaCard? = try {
-        val type = if (rec.type == "series") "series" else "movie"
+        val primaryType = if (rec.type == "series") "series" else "movie"
+        val fallbackType = if (primaryType == "series") "movie" else "series"
+        var resolvedType = primaryType
         var validId = rec.imdbId.takeIf { it.startsWith("tt") }.orEmpty()
         var poster = ""
         var title = rec.title
@@ -541,10 +577,10 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
 
         // 1. If validId is present, verify that its title and release year match rec
         if (validId.isNotBlank()) {
-            val meta = memoLookup(metaMemo, type to validId) { CinemetaClient.getMeta(type, validId) }
+            val meta = memoLookup(metaMemo, primaryType to validId) { CinemetaClient.getMeta(primaryType, validId) }
             if (meta != null) {
-                val metaTitle = meta.optString("name", "")
-                val metaYear = meta.optString("releaseInfo", "")
+                val metaTitle = if (meta.isNull("name")) "" else meta.optString("name", "")
+                val metaYear = if (meta.isNull("releaseInfo")) "" else meta.optString("releaseInfo", "")
                 val metaClean = cleanTitle(metaTitle)
                 val titleMatches = metaTitle.isBlank() || metaClean == targetClean ||
                         metaClean.startsWith(targetClean) || targetClean.startsWith(metaClean)
@@ -553,10 +589,10 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 if (!titleMatches || !yearMatches) {
                     validId = ""
                 } else {
-                    title = meta.optString("name", rec.title)
-                    poster = meta.optString("poster", "")
+                    title = metaTitle.ifBlank { rec.title }
+                    poster = if (meta.isNull("poster")) "" else CinemetaClient.validPosterUrl(meta.optString("poster", ""))
                     if (year.isBlank()) year = metaYear.filter(Char::isDigit).take(4)
-                    val r = meta.optString("imdbRating", "").trim()
+                    val r = if (meta.isNull("imdbRating")) "" else meta.optString("imdbRating", "").trim()
                     if (r.isNotBlank()) imdbRating = r
                 }
             } else {
@@ -564,11 +600,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             }
         }
 
-        // 2. If no valid ID (or mismatched), search Cinemeta catalog with tiered matching
-        if (poster.isBlank() || validId.isBlank()) {
-            val cards = memoLookup(catalogMemo, type to rec.title) {
-                CinemetaClient.searchCatalog(type, rec.title).getOrDefault(emptyList())
-            }
+        fun pickCatalogMatch(cards: List<MediaCard>): MediaCard? {
             val tier1 = cards.firstOrNull {
                 cleanTitle(it.title) == targetClean && matchesYear(rec.year, it.metadata, tolerance = 0)
             }
@@ -580,36 +612,52 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             }
             val tier4 = cards.firstOrNull {
                 val candClean = cleanTitle(it.title)
-                candClean.startsWith(targetClean) && matchesYear(rec.year, it.metadata, tolerance = 0)
+                candClean.startsWith(targetClean) && matchesYear(rec.year, it.metadata, tolerance = 1)
             }
-            val match = tier1 ?: tier2 ?: tier3 ?: tier4
-            if (match != null) {
-                if (validId.isBlank()) validId = match.id.removePrefix("cinemeta:").takeIf { it.startsWith("tt") }.orEmpty()
-                if (poster.isBlank()) poster = match.image
-                if (cleanTitle(match.title) == targetClean) title = match.title
-                if (year.isBlank()) year = match.metadata.filter(Char::isDigit).take(4)
-                val r = match.metadata.substringAfter("IMDb ", "").trim()
-                if (imdbRating.isBlank() && r.isNotBlank()) imdbRating = r
+            val tier5 = cards.firstOrNull {
+                val candClean = cleanTitle(it.title)
+                candClean.length >= 4 && targetClean.startsWith(candClean) && matchesYear(rec.year, it.metadata, tolerance = 1)
+            }
+            return tier1 ?: tier2 ?: tier3 ?: tier4 ?: tier5
+        }
+
+        // 2. If no valid ID (or mismatched) or poster missing, search Cinemeta catalog with
+        // tiered matching; retry the alternate type once if the AI misclassified movie/series.
+        if (poster.isBlank() || validId.isBlank()) {
+            val searchTypes = if (validId.isBlank()) listOf(primaryType, fallbackType) else listOf(primaryType)
+            for (candidateType in searchTypes) {
+                val cards = memoLookup(catalogMemo, candidateType to rec.title) {
+                    CinemetaClient.searchCatalog(candidateType, rec.title).getOrDefault(emptyList())
+                }
+                val match = pickCatalogMatch(cards)
+                if (match != null) {
+                    resolvedType = candidateType
+                    if (validId.isBlank()) validId = match.id.removePrefix("cinemeta:").takeIf { it.startsWith("tt") }.orEmpty()
+                    if (poster.isBlank()) poster = CinemetaClient.validPosterUrl(match.image)
+                    if (cleanTitle(match.title) == targetClean) title = match.title
+                    if (year.isBlank()) year = match.metadata.filter(Char::isDigit).take(4)
+                    val r = match.metadata.substringAfter("IMDb ", "").trim()
+                    if (imdbRating.isBlank() && r.isNotBlank()) imdbRating = r
+                    if (validId.isNotBlank() && poster.isNotBlank()) break
+                }
             }
         }
 
         // 3. If validId was found from catalog search but the poster or the year
-        // is still missing, fetch detail meta. A missing IMDb rating alone does
-        // not justify another round-trip: the card is built without it, and the
-        // SIMKL cross-reference below may still supply a rating.
+        // is still missing, fetch detail meta.
         if (validId.isNotBlank() && (poster.isBlank() || year.isBlank())) {
-            val meta = memoLookup(metaMemo, type to validId) { CinemetaClient.getMeta(type, validId) }
+            val meta = memoLookup(metaMemo, resolvedType to validId) { CinemetaClient.getMeta(resolvedType, validId) }
             if (meta != null) {
-                val r = meta.optString("imdbRating", "").trim()
+                val r = if (meta.isNull("imdbRating")) "" else meta.optString("imdbRating", "").trim()
                 if (imdbRating.isBlank() && r.isNotBlank()) imdbRating = r
-                if (poster.isBlank()) poster = meta.optString("poster", "")
-                if (year.isBlank()) year = meta.optString("releaseInfo", "").filter(Char::isDigit).take(4)
+                if (poster.isBlank() && !meta.isNull("poster")) poster = CinemetaClient.validPosterUrl(meta.optString("poster", ""))
+                if (year.isBlank() && !meta.isNull("releaseInfo")) year = meta.optString("releaseInfo", "").filter(Char::isDigit).take(4)
             }
         }
 
         if (year.isBlank()) year = rec.year.filter(Char::isDigit).take(4)
 
-        val link = if (validId.isNotBlank()) MediaLinks.title(type, validId) else ""
+        val link = if (validId.isNotBlank()) MediaLinks.title(resolvedType, validId) else ""
         if (link.isBlank()) return null
 
         // Cross-reference SIMKL via SimklClient.lookupImdbId (URL-encoded, shared headers,
@@ -635,9 +683,11 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                     if (rating > 0.0) {
                         simklRatingText = String.format(java.util.Locale.ROOT, " · SIMKL %.1f", rating)
                     }
-                    if (poster.isBlank()) {
-                        val sPoster = sObj.optString("poster", "")
-                        if (sPoster.isNotBlank()) poster = "https://simkl.in/posters/${sPoster}_m.jpg"
+                    if (poster.isBlank() && !sObj.isNull("poster")) {
+                        val sPoster = sObj.optString("poster", "").trim()
+                        if (sPoster.isNotBlank() && !sPoster.equals("null", ignoreCase = true)) {
+                            poster = "https://simkl.in/posters/${sPoster}_m.jpg"
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -650,6 +700,11 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 simklLookupBlockedUntil = System.currentTimeMillis() + 60_000L
             } catch (_: Exception) {
             }
+        }
+
+        // Final best-effort artwork fallback for verified IMDb IDs via Stremio's official CDN.
+        if (poster.isBlank() && validId.startsWith("tt")) {
+            poster = "https://images.metahub.space/poster/medium/$validId/img.jpg"
         }
 
         val ratingSuffix = if (imdbRating.isNotBlank()) " · IMDb $imdbRating" else simklRatingText
@@ -696,13 +751,15 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
     }
     private fun tmdb(query: String): List<MediaCard> = tmdbPage(query, 1).first
 
-    private fun tmdbPage(query: String, page: Int): Pair<List<MediaCard>, Boolean> {
+    private fun tmdbPage(query: String, page: Int, onProgress: ((String) -> Unit)? = null): Pair<List<MediaCard>, Boolean> {
         val safePage = page.coerceAtLeast(1)
+        onProgress?.invoke("Searching TMDB (page $safePage)…")
         val response = tmdbRequest("https://api.themoviedb.org/3/search/multi".toUri().buildUpon()
             .appendQueryParameter("query", query)
             .appendQueryParameter("include_adult", "false")
             .appendQueryParameter("page", safePage.toString()))
         val cards = tmdbCards(response)
+        onProgress?.invoke("✓ Found ${cards.size} TMDB matches")
         val currentPage = response.optInt("page", safePage)
         val totalPages = response.optInt("total_pages", 1)
         return cards to (currentPage < totalPages && cards.isNotEmpty())
@@ -799,3 +856,15 @@ internal fun localSearchPage(cards: List<MediaCard>, page: Int, summary: String)
     val end = from + minOf(SEARCH_PAGE_SIZE, cards.size - from)
     return SearchPage(cards.subList(from, end).toList(), safePage, end < cards.size, summary)
 }
+
+/** Keeps the primary provider card when it matched, borrowing missing poster/rating/SIMKL data from Cinemeta. */
+internal fun mergePosterFallback(primary: MediaCard, fallback: MediaCard?): MediaCard {
+    if (fallback == null) return primary
+    val image = primary.image.ifBlank { fallback.image }
+    val primaryHasRating = extractRatingBadge(primary.metadata) != null
+    val fallbackHasRating = extractRatingBadge(fallback.metadata) != null
+    val metadata = if (!primaryHasRating && fallbackHasRating) fallback.metadata else primary.metadata
+    val simklRef = primary.simklReference.ifBlank { fallback.simklReference }
+    return primary.copy(image = image, metadata = metadata, simklReference = simklRef)
+}
+

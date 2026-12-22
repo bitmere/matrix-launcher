@@ -9,4 +9,4 @@
 - [x] Upgrade and SHA-pin all GitHub Actions in `ci.yml` and `release.yml`.
 - [x] Update `exifinterface` (`1.4.2`), `zxing:core` (`3.5.4`), and `org.json:json` (`20260814`).
 - [x] Add Liquid Glass section to `DESIGN.md`, add `ToolbarWarpTest` chroma test, bump `version.properties` to `3.2.0` (`211`).
-- [ ] Run structure & Python tests, push PR, wait for green CI, squash merge, tag `v3.2.0`, and publish release.
+- [x] Run structure & Python tests, push PR, wait for green CI, squash merge, tag `v3.2.0`, and publish release.
