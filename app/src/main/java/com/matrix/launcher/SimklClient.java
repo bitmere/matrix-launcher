@@ -176,14 +176,15 @@ public final class SimklClient {
             int code=connection.getResponseCode();InputStream stream=code>=400?connection.getErrorStream():connection.getInputStream();
             JSONObject response=new JSONObject();
             if(stream!=null)try(InputStream in=stream){String text=PersonalImages.text(in,8*1024*1024);try{response=parseResponse(text);}catch(JSONException invalid){if(code<400)throw invalid;}}
-            String error=response.optString("error",code==429?"rate_limit":"http_"+code);
+            String bodyError=(response.has("error") && !response.isNull("error"))?response.optString("error","").trim():"";
+            String error=bodyError.isEmpty()?(code==429?"rate_limit":"http_"+code):bodyError;
             if(authenticated){
                 synchronized (stateLock) {
                     policy.observe(System.currentTimeMillis(),code,error,connection.getHeaderField("X-RateLimit-Limit"),connection.getHeaderField("X-RateLimit-Remaining"),connection.getHeaderField("Retry-After"));
                     if(code>=500)policy.networkFailure(System.currentTimeMillis());savePolicy();
                 }
             }
-            if(code>=400 || response.has("error") || stream==null)throw new ApiException(error);
+            if(code>=400 || !bodyError.isEmpty() || stream==null)throw new ApiException(error);
             return response;
         }catch(IOException error){
             if(authenticated && !(error instanceof ApiException)){
@@ -272,7 +273,8 @@ public final class SimklClient {
         return error instanceof IOException;
     }
     /** Single preferences write; SharedPreferences edits are thread-safe. */
-    void refreshOnNextRead() { prefs.edit().remove("activities_checked").apply(); }
+    void refreshOnNextRead() { prefs.edit().remove("activities_checked").remove("lists_stamp").apply(); }
+    void refreshListsOnNextRead() { prefs.edit().remove("activities_checked").remove("lists_stamp").remove("lists_saved").apply(); }
     private synchronized JSONObject activities()throws Exception {
         // Only invoked by visible Home/user actions, never a repeating sync timer.
         long now=System.currentTimeMillis();JSONObject old=read("activities");
@@ -286,20 +288,29 @@ public final class SimklClient {
         JSONObject index=read("lists");
         try{if(activity==null)activity=activities();
         JSONObject custom=activity.optJSONObject("custom_lists");String stamp=custom==null?activity.optString("all"):custom.toString();
-        if(index!=null && stamp.equals(prefs.getString("lists_stamp","")))return index;
-        if(!prefs.contains("user_id")) {
+        long savedAt=prefs.getLong("lists_saved",0);
+        // Followed and collaborated lists do not move /sync/activities; refresh at most daily.
+        boolean fresh=savedAt>0 && System.currentTimeMillis()-savedAt<86400000;
+        if(index!=null && fresh && stamp.equals(prefs.getString("lists_stamp","")))return index;
+        String userId=prefs.getString("user_id","");
+        if(!userId.matches("[0-9]+")) {
             JSONObject settings=request("/users/settings",null,true);
-            prefs.edit().putString("user_id",String.valueOf(settings.getJSONObject("account").getLong("id")))
+            JSONObject account=settings.getJSONObject("account");
+            userId=String.valueOf(account.getLong("id"));
+            prefs.edit().putString("user_id",userId)
                     .putString("display_name",settings.getJSONObject("user").optString("name","SIMKL")).apply();
         }
-        index=request("/lists/user/"+prefs.getString("user_id","")+"?followed=true&collaborants=true&limit=50",null,true);
-        write("lists",index);prefs.edit().putString("lists_stamp",stamp).apply();return index;
+        index=request("/lists/user/"+userId+"?followed=true&collaborants=true&limit=500",null,true);
+        write("lists",index);prefs.edit().putString("lists_stamp",stamp).putLong("lists_saved",System.currentTimeMillis()).apply();return index;
         }catch(Exception error){return fallback(index,error);}
     }
     JSONObject list(String id,int page)throws Exception {
         if(!id.matches("[0-9]+"))throw new IOException("Invalid list");
         String key="list-"+id+"-"+Math.max(1,page);JSONObject saved=read(key);
-        try{JSONObject activity=activities();String stamp=SimklCachePolicy.listStamp(activity,index(activity),id);
+        try{JSONObject activity=activities();
+        JSONObject idx=null;
+        try{idx=index(activity);}catch(Exception ignored){ /* Direct list reads must still work even if index fails. */ }
+        String stamp=SimklCachePolicy.listStamp(activity,idx,id);
         // Auto lists can change daily without activity timestamps; cap this cache at one day as well.
         if(saved!=null && stamp.equals(saved.optString("_stamp")) && System.currentTimeMillis()-saved.optLong("_saved")<86400000)return saved;
         JSONObject result=request("/lists/"+id+"?limit=24&page="+Math.max(1,page)+"&extended=full",null,true);
