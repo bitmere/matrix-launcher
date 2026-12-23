@@ -271,9 +271,9 @@ internal fun MatrixButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     val minHeight = if (compact) MatrixControlStyle.compactMinHeight else MatrixControlStyle.minHeight
     val padding = if (compact) MatrixControlStyle.compactPadding else MatrixControlStyle.padding
     Button(onClick = onClick, onLongClick = onLongClick, interactionSource = interaction,
-        modifier = (if (menuRow) modifier else modifier.matrixFocusScale(interaction)).heightIn(min = minHeight),
+        modifier = modifier.matrixFocusScale(interaction).heightIn(min = minHeight),
         scale = ButtonDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
-        shape = ButtonDefaults.shape(if (menuRow) RoundedCornerShape(14.dp) else MatrixControlStyle.shape),
+        shape = ButtonDefaults.shape(if (menuRow) MatrixCardDefaults.artworkShape else MatrixControlStyle.shape),
         colors = matrixControlColors(role, menuRow = menuRow), border = matrixControlBorder(role),
         contentPadding = padding) {
         androidx.tv.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge) {

@@ -272,7 +272,8 @@ internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: Co
                 .build()
         }
     }
-    Box(Modifier.size(64.dp, 40.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+    val miniCorner = (MatrixLayout.cardCorner * 0.72f).coerceAtLeast(6.dp)
+    Box(Modifier.size(64.dp, 40.dp).clip(RoundedCornerShape(miniCorner)), contentAlignment = Alignment.Center) {
         when {
             icon != null -> androidx.tv.material3.Icon(painterResource(icon), null, Modifier.size(28.dp))
             bannerBitmap != null -> Image(bannerBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -300,7 +301,8 @@ internal fun MediaCard.isSeeAllCard(): Boolean =
 @Composable
 internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Unit,
                              modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width,
-                             home: HomeMediaCardLayout? = null, palette: ArtworkPalette? = null, onClick: () -> Unit) {
+                             home: HomeMediaCardLayout? = null, palette: ArtworkPalette? = null,
+                             reserveMetaLine: Boolean = false, compactCaption: Boolean = false, onClick: () -> Unit) {
     val isSeeAll = card.isSeeAllCard()
     val effectiveLongClick = if (isSeeAll) null else onLongClick
     val progress = if (!isSeeAll && card.duration > 0 && card.position > 0)
@@ -351,19 +353,11 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             fill = actionTone?.let { Color(it.fill) } ?: colors.surfaceVariant,
         ) {
             if (isSeeAll) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MatrixControlStyle.fill(colors))
-                        .border(MatrixControlStyle.stroke(colors), MatrixCardDefaults.artworkShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    FocusAwareActionContent(
-                        title = card.title.ifBlank { "See all" },
-                        icon = R.drawable.ic_matrix_list,
-                        focused = focused,
-                    )
-                }
+                FocusAwareActionContent(
+                    title = card.title.ifBlank { "See all" },
+                    icon = R.drawable.ic_matrix_list,
+                    focused = focused,
+                )
             } else {
                 if (request != null) AsyncImage(
                     model = request,
@@ -437,7 +431,8 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         val resolvedStyle = captions?.style(style) ?: style
         val resolvedColor = captions?.color
         // Keep the 2-line caption height on Home so "See all" artwork matches sibling posters.
-        FocusAwareMediaTitle(if (isSeeAll) "" else card.title, focused, resolvedStyle, resolvedColor, colors)
+        FocusAwareMediaTitle(if (isSeeAll) "" else card.title, focused, resolvedStyle, resolvedColor, colors,
+            lines = if (compactCaption) 1 else 2)
     }
     val details: @Composable () -> Unit = {
         if (!isSeeAll) {
@@ -445,7 +440,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             val captionStyle = captions?.style(style) ?: style
             val captionColor = captions?.color ?: colors.onSurfaceVariant
             val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
-            if (metaText.isNotBlank()) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
+            if (metaText.isNotBlank() || reserveMetaLine) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (card.summary.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
@@ -470,7 +465,12 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             }
         },
         title = {
-            if (home == null && !isSeeAll) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            if (home == null && !isSeeAll) Column(
+                Modifier.fillMaxWidth().padding(
+                    horizontal = MatrixLayout.posterCaptionHorizontalPadding,
+                    vertical = MatrixLayout.posterCaptionVerticalPadding,
+                )
+            ) {
                 title()
                 details()
             }
@@ -492,6 +492,7 @@ private fun FocusAwareMediaTitle(
     style: androidx.compose.ui.text.TextStyle,
     fixedColor: Color?,
     colors: ColorScheme,
+    lines: Int = 2,
 ) {
     val isFocused = focused.value
     Text(
@@ -501,8 +502,8 @@ private fun FocusAwareMediaTitle(
         color = if (isFocused) colors.onSurface else (fixedColor ?: cardTitleColor(false, colors.onSurface, colors.onSurfaceVariant)),
         fontWeight = cardTitleWeight(isFocused),
         textAlign = TextAlign.Center,
-        minLines = 2,
-        maxLines = 2,
+        minLines = lines,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
     )
 }

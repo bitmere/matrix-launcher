@@ -89,9 +89,14 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
                         item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).crossfade(false).allowRgb565(true).build() }
                     }
                     val artLift = androidx.compose.animation.core.animateFloatAsState(
-                        if (focused && capabilities.transitions) 1.035f else 1f,
-                        if (capabilities.transitions) androidx.compose.animation.core.spring(stiffness = 500f, dampingRatio = 0.85f)
+                        if (focused && capabilities.transitions) MatrixLayout.cardFocusScale else 1f,
+                        if (capabilities.transitions) androidx.compose.animation.core.spring(
+                            stiffness = MatrixFocusMotion.stiffness,
+                            dampingRatio = MatrixFocusMotion.damping,
+                            visibilityThreshold = MatrixFocusMotion.threshold,
+                        )
                         else androidx.compose.animation.core.snap(),
+                        visibilityThreshold = MatrixFocusMotion.threshold,
                         label = "now playing artwork lift"
                     )
                     Box(Modifier.size(76.dp).graphicsLayer { scaleX = artLift.value; scaleY = artLift.value }

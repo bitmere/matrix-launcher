@@ -38,18 +38,23 @@ internal fun MatrixMediaGrid(
 ) {
     val inspection = LocalMatrixUiInspection.current
     val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = 1f) }
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    // Explicit neutral/theme palette so secondary grids never inherit stale Home MatrixAppearance.palette.
-    val gridPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
+    val colors = MaterialTheme.colorScheme
+    // Local theme-derived palette so secondary grids get the same luminous glow rhythm as Home
+    // without inheriting or mutating Home's global MatrixAppearance.palette.
+    val gridPalette = remember(colors.primary, colors.secondary) {
+        ArtworkPalette(colors.primary.toArgb(), colors.secondary.toArgb())
+    }
     BoxWithConstraints(modifier) {
         val portraitOnly = remember(cards) { cards.isNotEmpty() && cards.all { it.portrait } }
+        val isWallpaperGrid = remember(cards) { cards.isNotEmpty() && cards.all { it.source == "matrix.wallpaper" } }
         val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val portraitLimit = gridArtworkLimit(maxHeight, true, scale)
         val landscapeLimit = gridArtworkLimit(maxHeight, false, scale)
         val explanations = remember(cards) { cards.any { it.summary.startsWith("Why:") } }
+        val hasMetadata = remember(cards) { cards.any { it.metadata.isNotBlank() } }
         val posterWidth = MatrixLayout.preferredPortraitWidth(windowWidth, columns)
-        val count = if (explanations) columns.coerceIn(3, 4) else if (portraitOnly) MatrixLayout.fittingColumns(maxWidth, posterWidth, 10.dp) else columns.coerceIn(3, 6)
-        val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 10.dp)
+        val count = if (explanations) columns.coerceIn(3, 4) else if (portraitOnly) MatrixLayout.fittingColumns(maxWidth, posterWidth, 12.dp) else columns.coerceIn(3, 6)
+        val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 12.dp)
         MatrixScrollViewport {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(count),
@@ -64,7 +69,7 @@ internal fun MatrixMediaGrid(
                         isNav && event.type == KeyEventType.KeyDown &&
                             ComposeRevealPolicy.deferRepeat(event.nativeKeyEvent.repeatCount, state.isScrollInProgress)
                     },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
@@ -86,6 +91,8 @@ internal fun MatrixMediaGrid(
                             },
                             artworkWidth = artworkWidth,
                             palette = gridPalette,
+                            reserveMetaLine = hasMetadata && !isWallpaperGrid,
+                            compactCaption = isWallpaperGrid,
                         ) { open(card) }
                     }
                 }

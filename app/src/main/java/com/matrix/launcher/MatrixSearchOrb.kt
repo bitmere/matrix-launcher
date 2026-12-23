@@ -293,7 +293,7 @@ internal fun MatrixSearchOrbStage(
             // reasoning/draft streaming counts, and incremental poster resolution).
             if (steps.size > 1 || (steps.size == 1 && !isAi)) {
                 val visibleSteps = steps.takeLast(4)
-                val tickerShape = RoundedCornerShape(16.dp)
+                val tickerShape = MatrixCardDefaults.artworkShape
                 val tickerFill = Color(GlassContrast.over(colors.onSurface.toArgb(), 0.06, tone.fill))
                     .copy(alpha = 0.92f)
                 val tickerRim = remember {

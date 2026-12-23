@@ -2,6 +2,12 @@
 package com.matrix.launcher
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -115,10 +121,13 @@ internal fun MatrixTextEntry(label: String, value: String, changed: (String) -> 
         }
     Column(modifier) {
         if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 8.dp))
+        val surfaceInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         Surface(onClick = { editing = true; textFocus.requestFocus(); keyboard?.show() },
-            modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) MatrixControlStyle.headerButtonSize else MatrixControlStyle.fieldHeight).focusRequester(focus),
+            interactionSource = surfaceInteraction,
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) MatrixControlStyle.headerButtonSize else MatrixControlStyle.fieldHeight)
+                .matrixFocusScale(surfaceInteraction).focusRequester(focus),
             shape = ClickableSurfaceDefaults.shape(MatrixControlStyle.shape),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = MatrixLayout.cardFocusScale),
+            scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = MatrixControlStyle.fill(colors), contentColor = colors.onSurface,
                 focusedContainerColor = MatrixControlStyle.fill(colors), focusedContentColor = colors.onSurface),
             border = ClickableSurfaceDefaults.border(border = Border(MatrixControlStyle.stroke(colors)), focusedBorder = Border(BorderStroke(1.5.dp, colors.onSurface)))) {
@@ -202,11 +211,23 @@ internal fun SettingsForm(title: String, help: String, fields: List<FormField>, 
 /** Loading/error states use the same card surfaces as the content that replaces them. */
 @Composable
 internal fun MatrixLoadState(message: String, loading: Boolean = false) {
+    val pulse = if (loading && LocalMatrixCapabilities.current.transitions) {
+        val transition = rememberInfiniteTransition(label = "loadPulse")
+        transition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 0.80f,
+            animationSpec = infiniteRepeatable(
+                tween(950, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "loadPulseAlpha",
+        ).value
+    } else 0.72f
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)) {
         Text(message, style = MaterialTheme.typography.bodyMedium)
         if (loading) repeat(3) {
             Box(Modifier.fillMaxWidth(if (it == 2) .65f else 1f).height(56.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, MatrixControlStyle.shape))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulse), MatrixCardDefaults.artworkShape))
         }
     }
 }
