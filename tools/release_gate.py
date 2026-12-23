@@ -394,9 +394,81 @@ def anonymous(meta, tag, work):
     return sha
 
 
+REQUIRED_CI_JOBS = ('build', 'quality-gate')
+ACTIVE_RUN_STATUSES = ('queued', 'in_progress', 'waiting', 'pending', 'requested')
+HARD_FAIL_CONCLUSIONS = ('failure', 'timed_out', 'action_required', 'startup_failure')
+
+
+def _ci_jobs_passed(run_id):
+    jobs_resp = api(f'{repo_path()}/actions/runs/{run_id}/jobs?per_page=100')
+    if not isinstance(jobs_resp, dict):
+        return False
+    jobs = jobs_resp.get('jobs')
+    if not isinstance(jobs, list):
+        return False
+    by_name = {j.get('name'): j for j in jobs if isinstance(j, dict)}
+    return all(
+        name in by_name
+        and by_name[name].get('status') == 'completed'
+        and by_name[name].get('conclusion') == 'success'
+        for name in REQUIRED_CI_JOBS
+    )
+
+
+def check_ci(source, max_polls=24, poll_seconds=15):
+    require(re.fullmatch(r'[0-9a-f]{40}', source), 'Invalid SOURCE_SHA')
+    endpoint = f'{repo_path()}/actions/workflows/ci.yml/runs?head_sha={source}&per_page=100'
+    for poll in range(max_polls + 1):
+        try:
+            data = api(endpoint)
+        except (APIError, ValueError, subprocess.TimeoutExpired) as error:
+            print(f'CI check unavailable ({error}); running full keyless validation.')
+            return False, None
+        runs = data.get('workflow_runs') if isinstance(data, dict) else None
+        if not isinstance(runs, list):
+            print('CI workflow run list missing or invalid; running full keyless validation.')
+            return False, None
+        matching = [
+            r for r in runs
+            if isinstance(r, dict)
+            and r.get('head_sha') == source
+            and r.get('path') == '.github/workflows/ci.yml'
+            and type(r.get('id')) is int
+        ]
+        if not matching:
+            print(f'No ci.yml run found for {source}; running full keyless validation.')
+            return False, None
+        latest = max(matching, key=lambda r: r['id'])
+        status = latest.get('status')
+        conclusion = latest.get('conclusion')
+        if status in ACTIVE_RUN_STATUSES:
+            if poll == max_polls:
+                print(f'CI run {latest["id"]} still {status} after waiting; running full keyless validation.')
+                return False, None
+            print(f'CI run {latest["id"]} is {status} for {source}; waiting {poll_seconds}s ({poll + 1}/{max_polls})...')
+            time.sleep(poll_seconds)
+            continue
+        if status == 'completed' and conclusion == 'success':
+            try:
+                jobs_ok = _ci_jobs_passed(latest['id'])
+            except (APIError, ValueError, subprocess.TimeoutExpired) as error:
+                print(f'CI jobs check unavailable ({error}); running full keyless validation.')
+                return False, None
+            if jobs_ok:
+                print(f'Verified completed CI run {latest["id"]} ({latest.get("html_url", "")}) for {source}.')
+                return True, latest
+            print(f'CI run {latest["id"]} missing required passing jobs {REQUIRED_CI_JOBS}; running full keyless validation.')
+            return False, None
+        if status == 'completed' and conclusion in HARD_FAIL_CONCLUSIONS:
+            raise ValueError(f'Latest CI run {latest["id"]} failed ({conclusion}) for {source}; refusing release')
+        print(f'CI run {latest["id"]} finished with status={status} conclusion={conclusion}; running full keyless validation.')
+        return False, None
+    return False, None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['prepare', 'recover', 'verify', 'stage', 'publish', 'anonymous'])
+    parser.add_argument('command', choices=['prepare', 'check-ci', 'recover', 'verify', 'stage', 'publish', 'anonymous'])
     args = parser.parse_args()
     tag, source = os.environ['RELEASE_TAG'], os.environ['SOURCE_SHA']
     meta = metadata(tag)
@@ -405,6 +477,17 @@ def main():
     apk = work / APK
     if args.command == 'prepare':
         (work / 'notes.md').write_text(meta['notes'])
+    elif args.command == 'check-ci':
+        passed, ci_run = check_ci(source)
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            output.write(f'ci_passed={str(passed).lower()}\n')
+        summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+        if summary_path:
+            with open(summary_path, 'a') as summary:
+                if passed and ci_run:
+                    summary.write(f'\nValidation reused from completed CI run `{ci_run["id"]}`: {ci_run.get("html_url", "")}\n')
+                else:
+                    summary.write(f'\nNo completed passing CI run reused for `{source}`; running full keyless validation.\n')
     elif args.command == 'recover':
         recover(meta, tag, source, work)
     elif args.command == 'verify':

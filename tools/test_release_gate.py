@@ -762,6 +762,75 @@ class PublicReleaseTest(unittest.TestCase):
                 gate.verified_checksum(work)
 
 
+class CheckCiGateTest(unittest.TestCase):
+    SHA = '4e5c2427e8f59660779ae4be0f2395351ad7567b'
+
+    def _run(self, run_id=10, status='completed', conclusion='success', sha=None, path='.github/workflows/ci.yml'):
+        return dict(id=run_id, head_sha=sha or self.SHA, path=path, status=status, conclusion=conclusion,
+                    html_url=f'https://github.com/{gate.REPO}/actions/runs/{run_id}')
+
+    def _jobs(self, build='success', quality='success'):
+        return dict(jobs=[
+            dict(name='build', status='completed', conclusion=build),
+            dict(name='quality-gate', status='completed', conclusion=quality),
+        ])
+
+    def test_reuses_completed_passing_ci_run_with_required_jobs(self):
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), \
+             patch.object(gate, 'api', side_effect=[dict(workflow_runs=[self._run()]), self._jobs()]):
+            passed, run = gate.check_ci(self.SHA, max_polls=0)
+        self.assertTrue(passed)
+        self.assertEqual(run['id'], 10)
+
+    def test_missing_required_job_falls_back_to_full_validation(self):
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), \
+             patch.object(gate, 'api', side_effect=[dict(workflow_runs=[self._run()]), self._jobs(quality='failure')]):
+            passed, _ = gate.check_ci(self.SHA, max_polls=0)
+        self.assertFalse(passed)
+
+    def test_waits_for_active_ci_run_then_reuses_on_success(self):
+        responses = [
+            dict(workflow_runs=[self._run(status='in_progress', conclusion=None)]),
+            dict(workflow_runs=[self._run(status='completed', conclusion='success')]),
+            self._jobs(),
+        ]
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), \
+             patch.object(gate, 'api', side_effect=responses), \
+             patch.object(gate.time, 'sleep') as sleep:
+            passed, run = gate.check_ci(self.SHA, max_polls=2, poll_seconds=1)
+        self.assertTrue(passed)
+        self.assertEqual(run['id'], 10)
+        sleep.assert_called_once_with(1)
+
+    def test_failed_latest_ci_run_fails_closed(self):
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), \
+             patch.object(gate, 'api', return_value=dict(workflow_runs=[self._run(conclusion='failure')])):
+            with self.assertRaisesRegex(ValueError, 'refusing release'):
+                gate.check_ci(self.SHA, max_polls=0)
+
+    def test_missing_cancelled_or_api_error_falls_back_to_validation(self):
+        for effect in ([dict(workflow_runs=[])], [dict(workflow_runs=[self._run(conclusion='cancelled')])], gate.APIError('down')):
+            with self.subTest(effect=effect), patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO):
+                with patch.object(gate, 'api', side_effect=effect if isinstance(effect, list) else effect):
+                    passed, _ = gate.check_ci(self.SHA, max_polls=0)
+                self.assertFalse(passed)
+
+    def test_invalid_sha_and_wrong_commit_ignored(self):
+        with self.assertRaisesRegex(ValueError, 'Invalid SOURCE_SHA'):
+            gate.check_ci('not-a-sha')
+        wrong = self._run(sha='0' * 40)
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), \
+             patch.object(gate, 'api', return_value=dict(workflow_runs=[wrong])):
+            passed, _ = gate.check_ci(self.SHA, max_polls=0)
+        self.assertFalse(passed)
+
+    def test_release_workflow_wires_check_ci_with_actions_read(self):
+        workflow = Path('.github/workflows/release.yml').read_text()
+        self.assertIn('actions: read', workflow)
+        self.assertIn('release_gate.py" check-ci', workflow)
+        self.assertIn("steps.ci.outputs.ci_passed != 'true'", workflow)
+
+
 if __name__ == '__main__':
     unittest.main()
 
