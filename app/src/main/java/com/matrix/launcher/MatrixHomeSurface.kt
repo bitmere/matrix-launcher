@@ -244,7 +244,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
         focusMove = scope.launch {
             try {
                 if (!list.shows(target)) {
-                    if (tier == MatrixMaterialQuality.FULL && allowMotion) list.animateScrollToItem(index)
+                    if (allowMotion) list.animateScrollToItem(index)
                     else list.scrollToItem(index)
                 }
                 if (target == favoritesKey && !dockState.shows(dockTargetKey())) dockState.scrollToItem(dockTargetIndex())

@@ -52,7 +52,7 @@ internal fun Modifier.matrixChoice(checked: Boolean? = null, chosen: Boolean? = 
 /** The list owns one focus marker. Keep label contrast and click semantics on the TV buttons. */
 @Composable
 private fun MenuMarker(list: LazyListState, focused: State<String?>) {
-    if (!LocalMatrixCapabilities.current.animations) return
+    if (!LocalMatrixCapabilities.current.transitions) return
     val color = MaterialTheme.colorScheme.primary
     val center = remember(list) { Animatable(0f) }
     var visible by remember(list) { mutableStateOf(false) }

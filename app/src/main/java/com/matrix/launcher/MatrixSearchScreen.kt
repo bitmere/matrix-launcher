@@ -469,8 +469,29 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 }
             }
         }
-        when {
-            busy -> {
+        val searchPane = when {
+            busy -> "busy"
+            !cards.isNullOrEmpty() || matchedApps.isNotEmpty() -> "results"
+            error.isNotBlank() -> "error"
+            cards == null -> "idle"
+            else -> "empty"
+        }
+        val allowPaneFade = ornamentalMotion || LocalMatrixCapabilities.current.transitions
+        androidx.compose.animation.AnimatedContent(
+            targetState = searchPane,
+            transitionSpec = {
+                if (allowPaneFade) {
+                    (androidx.compose.animation.fadeIn(tween(200)))
+                        .togetherWith(androidx.compose.animation.fadeOut(tween(110)))
+                } else {
+                    androidx.compose.animation.EnterTransition.None.togetherWith(androidx.compose.animation.ExitTransition.None)
+                }
+            },
+            label = "searchPaneTransition",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { pane ->
+        when (pane) {
+            "busy" -> {
                 MatrixSearchOrbStage(
                     progress = searchProgress,
                     provider = provider,
@@ -480,13 +501,18 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     steps = searchSteps,
                 )
             }
-            !cards.isNullOrEmpty() || matchedApps.isNotEmpty() -> {
+            "results" -> {
                 val results = cards.orEmpty()
                 val providerLabel = if (provider == MatrixSearchProvider.AI) {
                     "${repository.search.ai.activeModel} (${repository.search.ai.provider.label})"
                 } else {
                     provider.title
                 }
+                val searchAppWidth = MatrixLayout.cardWidth(
+                    windowWidth - MatrixLayout.panelInset * 2,
+                    com.matrix.launcher.core.HomeCardSizing.APP_COLUMNS,
+                    12.dp,
+                ).coerceIn(110.dp, 200.dp)
                 Column(Modifier.fillMaxSize()) {
                     val installedApps: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -499,7 +525,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                             LazyRow(
                                 state = appResults,
                                 cacheWindow = rowCacheWindow,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                                 contentPadding = PaddingValues(MatrixLayout.focusInset),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -507,7 +533,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                     MatrixAppCard(
                                         app = app,
                                         repository = repository,
-                                        width = 132.dp,
+                                        width = searchAppWidth,
                                         onFocus = { _, _ -> },
                                         modifier = if (index == 0) Modifier.focusRequester(firstApp) else Modifier,
                                         showTitle = true,
@@ -588,10 +614,10 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     }
                 }
             }
-            error.isNotBlank() -> MatrixLoadState(error)
-            cards == null -> {
+            "error" -> MatrixLoadState(error)
+            "idle" -> {
                 val idleScroll = rememberScrollState()
-                MatrixScrollViewport(Modifier.weight(1f).fillMaxWidth()) {
+                MatrixScrollViewport(Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -665,6 +691,15 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 }
                             }
                             if (suggestions == null) {
+                                val chipPulse = if (ornamentalMotion || LocalMatrixCapabilities.current.transitions) {
+                                    val pulseTrans = rememberInfiniteTransition(label = "aiChipPulse")
+                                    pulseTrans.animateFloat(
+                                        initialValue = 0.25f,
+                                        targetValue = 0.55f,
+                                        animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                                        label = "aiChipPulseAlpha"
+                                    ).value
+                                } else 0.35f
                                 LazyRow(
                                     cacheWindow = rowCacheWindow,
                                     contentPadding = PaddingValues(MatrixLayout.focusInset),
@@ -677,7 +712,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                                 .width((140 + idx * 30).dp)
                                                 .height(36.dp)
                                                 .background(
-                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chipPulse),
                                                     MatrixControlStyle.shape
                                                 )
                                         )
@@ -715,6 +750,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 }
             }
             else -> MatrixLoadState("No matches. Change the query above and search again.")
+        }
         }
     }
     LaunchedEffect(provider == null, resultsFocusToken) {

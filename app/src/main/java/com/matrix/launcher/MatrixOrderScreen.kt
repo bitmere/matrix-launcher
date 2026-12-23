@@ -117,6 +117,7 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
             position >= 0 -> "Moving ${entries[position].title} · ${position + 1} of ${entries.size}\n↑/↓ moves · OK saves · Back cancels · → Save order"
             else -> (if (status.isBlank()) "" else "$status\n") + "OK picks up · Save order keeps changes" + if (page.visibility) "\nHold OK to show or hide" else ""
         }, Modifier.heightIn(min = 68.dp).padding(bottom = MatrixLayout.gap), style = MaterialTheme.typography.bodyMedium)
+        val transitions = LocalMatrixCapabilities.current.transitions
         MatrixScrollViewport(Modifier.weight(1f)) {
             LazyColumn(
                 state = list,
@@ -129,14 +130,24 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+                    val itemAnim = if (transitions) {
+                        Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = androidx.compose.animation.core.spring(
+                                stiffness = MatrixFocusMotion.stiffness,
+                                dampingRatio = MatrixFocusMotion.damping,
+                            ),
+                        )
+                    } else Modifier
                     // One explicit press lifecycle, shared with the home cards: the
                     // modifier times holds with a 380 ms timer on the initial DOWN
                     // instead of depending on key repeats (many remotes send none),
                     // fires a short press at once, and suppresses it after a hold.
                     // The Button's own onLongClick stays null so the built-in
                     // repeat-dependent long-press cannot double-fire.
-                    MatrixButton(onClick = { begin(entry.id) }, role = MatrixControlRole.Option,
-                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(reveals.getValue(entry.id)).focusRequester(targets.getValue(entry.id))
+                    MatrixButton(onClick = { begin(entry.id) }, role = MatrixControlRole.Option, menuRow = true,
+                        modifier = itemAnim.fillMaxWidth().bringIntoViewRequester(reveals.getValue(entry.id)).focusRequester(targets.getValue(entry.id))
                             .onFocusChanged { if (it.isFocused && movingId == null) focusId = entry.id }
                             .tvCardClickable(
                                 onClick = { begin(entry.id) },

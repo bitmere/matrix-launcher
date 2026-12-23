@@ -259,8 +259,12 @@ internal fun Modifier.glassTarget(): Modifier {
 @Composable
 private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame?) {
     val motion = LocalMatrixCapabilities.current.transitions
-    val position = animateFloatAsState(tracker.center,
-        if (motion) tween(230) else androidx.compose.animation.core.snap(), label = "Quick action lens")
+    val position = animateFloatAsState(
+        tracker.center,
+        if (motion) androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f)
+        else androidx.compose.animation.core.snap(),
+        label = "Quick action lens",
+    )
     val source = LocalMatrixGlassSource.current
     val shaderMatrix = remember { android.graphics.Matrix() }
     val cachedSource = remember { arrayOfNulls<android.graphics.Bitmap>(1) }
@@ -330,14 +334,18 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
 /** Animate tight specular rim glints independently of wallpaper sampling, contrast and layout. */
 @Composable
 private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
-    if (path == HeaderTreatment.SOLID || !LocalMatrixSurfaceVisible.current ||
-        !LocalMatrixCapabilities.current.transitions) return
+    val motion = LocalMatrixCapabilities.current.transitions
+    if (path == HeaderTreatment.SOLID || !LocalMatrixSurfaceVisible.current || !motion) return
     val lightX = animateFloatAsState(
         tracker.center,
-        androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 360f),
+        androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "Glass focus"
     )
-    val intensity = animateFloatAsState(if (tracker.hasFocus) 1f else 0f, tween(220), label = "Glass light")
+    val intensity = animateFloatAsState(
+        if (tracker.hasFocus) 1f else 0f,
+        if (motion) tween(200) else androidx.compose.animation.core.snap(),
+        label = "Glass light",
+    )
     Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = size.height.coerceAtLeast(1f)
         val focusLight = Brush.radialGradient(

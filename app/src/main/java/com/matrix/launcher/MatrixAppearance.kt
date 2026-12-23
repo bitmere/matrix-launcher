@@ -41,19 +41,28 @@ internal fun MatrixPanel(wide: Boolean = false, page: String = "", depth: Int = 
         // Move only the incoming content. Never retain a second focus tree or fade the whole screen.
         val motion = LocalMatrixCapabilities.current.transitions
         var previousDepth by remember { mutableIntStateOf(0) }
-        val offset = remember(page, depth, motion) {
-            Animatable(if (!motion || previousDepth == 0 || depth == previousDepth) 0f else if (depth < previousDepth) -1f else 1f)
+        var previousPage by remember { mutableStateOf("") }
+        val progress = remember(page, depth, motion) {
+            Animatable(if (!motion || page == previousPage) 1f else 0f)
         }
-        SideEffect { previousDepth = depth }
-        LaunchedEffect(offset) {
-            if (offset.value != 0f) offset.animateTo(0f, tween(210))
+        val slideDirection = remember(page, depth, motion) {
+            if (!motion || previousPage.isEmpty() || depth >= previousDepth) 1f else -1f
         }
-        val direction = if (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-        val entering = remember(offset) { offset.value != 0f }
-        val slide = if (entering) Modifier.graphicsLayer {
-            translationX = direction * 14.dp.toPx() * offset.value
+        SideEffect {
+            previousDepth = depth
+            previousPage = page
+        }
+        LaunchedEffect(progress) {
+            if (progress.value < 1f) progress.animateTo(1f, tween(220))
+        }
+        val rtlSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+        val transitionModifier = if (motion) Modifier.graphicsLayer {
+            val t = progress.value
+            val remaining = 1f - t
+            translationX = rtlSign * slideDirection * 18.dp.toPx() * remaining
+            alpha = 0.72f + 0.28f * t
         } else Modifier
-        Box(Modifier.fillMaxSize().then(slide)
+        Box(Modifier.fillMaxSize().then(transitionModifier)
             .padding(horizontal = MatrixLayout.panelInset, vertical = MatrixLayout.panelVerticalInset), content = content)
     }
 }
