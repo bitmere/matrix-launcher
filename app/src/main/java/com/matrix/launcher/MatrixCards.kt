@@ -435,10 +435,10 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             lines = if (compactCaption) 1 else 2)
     }
     val details: @Composable () -> Unit = {
+        val style = MaterialTheme.typography.bodySmall
+        val captionStyle = captions?.style(style) ?: style
+        val captionColor = captions?.color ?: colors.onSurfaceVariant
         if (!isSeeAll) {
-            val style = MaterialTheme.typography.bodySmall
-            val captionStyle = captions?.style(style) ?: style
-            val captionColor = captions?.color ?: colors.onSurfaceVariant
             val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
             if (metaText.isNotBlank() || reserveMetaLine) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
                 style = captionStyle, color = captionColor,
@@ -446,6 +446,10 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             if (card.summary.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else if (reserveMetaLine) {
+            Text("", Modifier.fillMaxWidth().padding(top = 3.dp),
+                style = captionStyle, color = captionColor,
+                textAlign = TextAlign.Center, minLines = 1, maxLines = 1)
         }
     }
     ClassicCard(
@@ -465,7 +469,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             }
         },
         title = {
-            if (home == null && !isSeeAll) Column(
+            if (home == null) Column(
                 Modifier.fillMaxWidth().padding(
                     horizontal = MatrixLayout.posterCaptionHorizontalPadding,
                     vertical = MatrixLayout.posterCaptionVerticalPadding,

@@ -385,6 +385,30 @@ class ToolbarWarpTest {
         }
     }
 
+    @Test fun transientWarpMissRetriesUntilTheCurrentRequestPublishes() = runBlocking {
+        withTimeout(5_000) {
+            val requested = mutableStateOf(request)
+            val attempts = Channel<ToolbarWarpRequest>(Channel.UNLIMITED)
+            val publications = Channel<ToolbarWarpRequest?>(Channel.UNLIMITED)
+            var misses = 0
+            val collector = launch {
+                collectToolbarWarps({ requested.value }, prepare = { next ->
+                    attempts.trySend(next)
+                    if (misses < 2) {
+                        misses++
+                        null
+                    } else next
+                }, discard = {}, publish = { publications.trySend(it).getOrThrow() })
+            }
+            assertNull(publications.receive())
+            assertEquals(request, attempts.receive())
+            assertEquals(request, attempts.receive())
+            assertEquals(request, attempts.receive())
+            assertEquals(request, publications.receive())
+            collector.cancelAndJoin()
+        }
+    }
+
     @Test fun balanceQuickActionsPreservesSkyChromaWhileCappingBrightLuma() {
         val skyBlue = HomeGlassPolicy.black or (130 shl 16) or (185 shl 8) or 240
         val white = HomeGlassPolicy.white

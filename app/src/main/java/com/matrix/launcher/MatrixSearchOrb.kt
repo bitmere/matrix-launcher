@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -231,11 +232,17 @@ internal fun MatrixSearchOrbStage(
                 )
             }
 
+            val statusMotion = LocalMatrixCapabilities.current.transitions
             AnimatedContent(
                 targetState = statusText,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { h -> h / 3 })
-                        .togetherWith(fadeOut(tween(110)))
+                    if (statusMotion) {
+                        (fadeIn(tween(220)) + slideInVertically(tween(220)) { h -> h / 3 })
+                            .togetherWith(fadeOut(tween(110)))
+                    } else {
+                        androidx.compose.animation.EnterTransition.None
+                            .togetherWith(androidx.compose.animation.ExitTransition.None)
+                    }
                 },
                 label = "orbStatusHeadline",
             ) { msg ->
@@ -375,7 +382,7 @@ internal fun MatrixLiquidSiriOrb(
 
     val energyState = animateFloatAsState(
         targetValue = if (isAi) orbEnergyForStage(stage) else 0.85f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        animationSpec = if (animated) tween(durationMillis = 480, easing = FastOutSlowInEasing) else snap(),
         label = "auroraEnergy",
     )
 

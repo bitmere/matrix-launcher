@@ -523,7 +523,8 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             return MediaCard(
                 id = if (rec.imdbId.isNotBlank()) "ai:${rec.imdbId}" else "ai:${rec.type}:${cleanTitle(rec.title)}:${rec.year}",
                 title = rec.title,
-                image = "",
+                image = rec.imdbId.takeIf { it.startsWith("tt") }
+                    ?.let { "https://images.metahub.space/poster/medium/$it/img.jpg" }.orEmpty(),
                 link = link,
                 source = MediaLinks.SOURCE,
                 portrait = true,
@@ -574,6 +575,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         var year = rec.year
         var imdbRating = ""
         val targetClean = cleanTitle(rec.title)
+        var idVerified = false
 
         // 1. If validId is present, verify that its title and release year match rec
         if (validId.isNotBlank()) {
@@ -581,45 +583,24 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             if (meta != null) {
                 val metaTitle = if (meta.isNull("name")) "" else meta.optString("name", "")
                 val metaYear = if (meta.isNull("releaseInfo")) "" else meta.optString("releaseInfo", "")
-                val metaClean = cleanTitle(metaTitle)
-                val titleMatches = metaTitle.isBlank() || metaClean == targetClean ||
-                        metaClean.startsWith(targetClean) || targetClean.startsWith(metaClean)
+                val titleMatches = metaTitle.isBlank() || cleanTitle(metaTitle) == targetClean
                 val yearMatches = rec.year.isBlank() || metaYear.isBlank() || matchesYear(rec.year, metaYear, tolerance = 1)
 
                 if (!titleMatches || !yearMatches) {
                     validId = ""
                 } else {
+                    idVerified = true
                     title = metaTitle.ifBlank { rec.title }
                     poster = if (meta.isNull("poster")) "" else CinemetaClient.validPosterUrl(meta.optString("poster", ""))
                     if (year.isBlank()) year = metaYear.filter(Char::isDigit).take(4)
                     val r = if (meta.isNull("imdbRating")) "" else meta.optString("imdbRating", "").trim()
                     if (r.isNotBlank()) imdbRating = r
                 }
-            } else {
-                validId = ""
             }
+            // A transient metadata miss keeps the supplied id so catalog/Metahub can still recover artwork.
         }
 
-        fun pickCatalogMatch(cards: List<MediaCard>): MediaCard? {
-            val tier1 = cards.firstOrNull {
-                cleanTitle(it.title) == targetClean && matchesYear(rec.year, it.metadata, tolerance = 0)
-            }
-            val tier2 = cards.firstOrNull {
-                cleanTitle(it.title) == targetClean && matchesYear(rec.year, it.metadata, tolerance = 1)
-            }
-            val tier3 = cards.firstOrNull {
-                rec.year.isBlank() && cleanTitle(it.title) == targetClean
-            }
-            val tier4 = cards.firstOrNull {
-                val candClean = cleanTitle(it.title)
-                candClean.startsWith(targetClean) && matchesYear(rec.year, it.metadata, tolerance = 1)
-            }
-            val tier5 = cards.firstOrNull {
-                val candClean = cleanTitle(it.title)
-                candClean.length >= 4 && targetClean.startsWith(candClean) && matchesYear(rec.year, it.metadata, tolerance = 1)
-            }
-            return tier1 ?: tier2 ?: tier3 ?: tier4 ?: tier5
-        }
+        fun pickCatalogMatch(cards: List<MediaCard>): MediaCard? = pickExactCatalogMatch(cards, targetClean, rec.year)
 
         // 2. If no valid ID (or mismatched) or poster missing, search Cinemeta catalog with
         // tiered matching; retry the alternate type once if the AI misclassified movie/series.
@@ -632,7 +613,10 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 val match = pickCatalogMatch(cards)
                 if (match != null) {
                     resolvedType = candidateType
-                    if (validId.isBlank()) validId = match.id.removePrefix("cinemeta:").takeIf { it.startsWith("tt") }.orEmpty()
+                    if (validId.isBlank() || !idVerified) {
+                        validId = match.id.removePrefix("cinemeta:").takeIf { it.startsWith("tt") }.orEmpty()
+                        if (validId.isNotBlank()) idVerified = true
+                    }
                     if (poster.isBlank()) poster = CinemetaClient.validPosterUrl(match.image)
                     if (cleanTitle(match.title) == targetClean) title = match.title
                     if (year.isBlank()) year = match.metadata.filter(Char::isDigit).take(4)
@@ -828,6 +812,20 @@ internal fun cleanTitle(s: String): String =
         .replace(CLEAN_TITLE_ARTICLE_REGEX, "")
         .replace(CLEAN_TITLE_NON_ALNUM_REGEX, "")
         .trim().ifEmpty { "raw:" + s.trim() }
+
+/** Exact cleaned-title catalog match. Prefix/subtitle overlap is rejected so sequels cannot inherit a parent film. */
+internal fun pickExactCatalogMatch(cards: List<MediaCard>, targetClean: String, year: String): MediaCard? {
+    val tier1 = cards.firstOrNull {
+        cleanTitle(it.title) == targetClean && matchesYear(year, it.metadata, tolerance = 0)
+    }
+    val tier2 = cards.firstOrNull {
+        cleanTitle(it.title) == targetClean && matchesYear(year, it.metadata, tolerance = 1)
+    }
+    val tier3 = cards.firstOrNull {
+        year.isBlank() && cleanTitle(it.title) == targetClean
+    }
+    return tier1 ?: tier2 ?: tier3
+}
 
 /** Tolerant release year matching across cinema databases (handles ±1 year festival/theatrical discrepancies). */
 internal fun matchesYear(year1: String, year2: String, tolerance: Int = 1): Boolean {
