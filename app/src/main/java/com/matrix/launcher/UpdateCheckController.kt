@@ -87,6 +87,8 @@ internal class UpdateCheckController(
         uiState = UpdateUiState.Checking
         job = scope.launch {
             val (result, installedName) = withContext(Dispatchers.IO) { backend.check() to backend.installedName }
+            currentCoroutineContext().ensureActive()
+            if (disposed) return@launch
             uiState = when (result) {
                 is UpdateCheckResult.Available -> UpdateUiState.Available(result.release)
                 UpdateCheckResult.UpToDate ->

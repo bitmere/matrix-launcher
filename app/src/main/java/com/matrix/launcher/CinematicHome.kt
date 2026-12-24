@@ -64,6 +64,7 @@ private suspend fun Context.landscape(card: MediaCard, width: Int): Bitmap? {
                 0x99000000.toInt(), android.graphics.Color.TRANSPARENT, Shader.TileMode.CLAMP)
         }
         canvas.drawPaint(shade)
+        output.setHasAlpha(false)
         return output
     }
     return null

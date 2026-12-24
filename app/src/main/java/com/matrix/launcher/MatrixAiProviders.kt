@@ -70,6 +70,14 @@ private class StreamedToolCall(
     val args: StringBuilder = StringBuilder(),
 )
 
+/** Keep one tool name across SSE deltas. Repeated full names must not concatenate. */
+internal fun mergeStreamedToolName(current: String, incoming: String): String {
+    if (incoming.isBlank()) return current
+    if (current.isBlank() || current == incoming || incoming.startsWith(current)) return incoming
+    if (current.endsWith(incoming)) return current
+    return current + incoming
+}
+
 private data class OpenAiStreamTurn(
     val code: Int,
     val content: String,
@@ -134,7 +142,9 @@ private suspend fun MatrixAiClient.runOpenAiTurn(
                 tc.optString("id").takeIf { it.isNotBlank() && !tc.isNull("id") }?.let { acc.id = it }
                 val fn = tc.optJSONObject("function")
                 if (fn != null) {
-                    fn.optString("name").takeIf { it.isNotBlank() && !fn.isNull("name") }?.let { acc.name += it }
+                    fn.optString("name").takeIf { it.isNotBlank() && !fn.isNull("name") }?.let {
+                        acc.name = mergeStreamedToolName(acc.name, it)
+                    }
                     fn.optString("arguments").takeIf { it.isNotEmpty() && !fn.isNull("arguments") }?.let { acc.args.append(it) }
                     if (acc.name.isNotBlank() && announcedTools.add(idx)) {
                         onProgress?.invoke("AI requested tool: ${acc.name}…")
@@ -266,16 +276,17 @@ private suspend fun MatrixAiClient.runGeminiTurn(
             }
         }
         is AiStreamResponse.Streamed -> {
-            val contentObj = if (mergedParts.isNotEmpty() || textBuf.isNotEmpty()) {
+            val streamedText = textBuf.toString().ifBlank { thoughtBuf.toString() }
+            val contentObj = if (mergedParts.isNotEmpty() || streamedText.isNotEmpty()) {
                 JSONObject().apply {
                     put("role", "model")
                     put("parts", JSONArray().apply {
                         mergedParts.forEach { put(it) }
-                        if (textBuf.isNotEmpty()) put(JSONObject().apply { put("text", textBuf.toString()) })
+                        if (streamedText.isNotEmpty()) put(JSONObject().apply { put("text", streamedText) })
                     })
                 }
             } else null
-            GeminiStreamResult(res.code, finishReason, textBuf.toString(), funcCalls, contentObj)
+            GeminiStreamResult(res.code, finishReason, streamedText, funcCalls, contentObj)
         }
     }
 }

@@ -191,7 +191,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 else -> null
             }?.takeUnless { list.firstVisibleItemIndex == it && list.firstVisibleItemScrollOffset == 0 }
         }.collect { anchor ->
-            if (anchor != null) list.requestScrollToItem(anchor)
+            if (anchor != null) {
+                if (allowMotion) list.animateScrollToItem(anchor)
+                else list.scrollToItem(anchor)
+            }
         }
     }
 
@@ -277,10 +280,15 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 MatrixUiInspection.VerticalMove(if (down) "Down" else "Up", repeat, it.homeFocus())
                     .also { move -> it.verticalMove = move }
             }
-            if (resettingHome || focusMove != null || ComposeRevealPolicy.deferRepeat(repeat, list.isScrollInProgress)) {
+            if (resettingHome || (focusMove != null && repeat > 0) ||
+                ComposeRevealPolicy.deferRepeat(repeat, list.isScrollInProgress)) {
                 if (repeat > 0 && inspection != null) inspection.deferredRepeats++
                 trace?.result = "deferred"
                 return@onPreviewKeyEvent true
+            }
+            if (focusMove != null && repeat == 0) {
+                focusMove?.cancel()
+                focusMove = null
             }
             if (down && toolbarFocused && (!list.shows(favoritesKey) || !dockState.shows(dockTargetKey()))) {
                 if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"

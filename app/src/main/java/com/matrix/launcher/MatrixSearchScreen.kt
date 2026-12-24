@@ -174,11 +174,9 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 if (!operation.isCurrent(generation)) return@launch
                 matchedApps = apps
                 val resultPage = repository.search.searchPage(selected, value, page = safePage, forceRefresh = forceRefresh, onProgress = { progress ->
-                    scope.launch {
-                        if (operation.isCurrent(generation)) {
-                            searchProgress = progress
-                            appendStreamStep(searchSteps, progress)
-                        }
+                    if (operation.isCurrent(generation)) {
+                        searchProgress = progress
+                        appendStreamStep(searchSteps, progress)
                     }
                 })
                 currentCoroutineContext().ensureActive()
@@ -512,7 +510,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     windowWidth - MatrixLayout.panelInset * 2,
                     com.matrix.launcher.core.HomeCardSizing.APP_COLUMNS,
                     12.dp,
-                ).coerceIn(110.dp, 200.dp)
+                )
                 Column(Modifier.fillMaxSize()) {
                     val installedApps: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {

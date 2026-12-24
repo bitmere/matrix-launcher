@@ -52,11 +52,11 @@ internal fun Modifier.matrixChoice(checked: Boolean? = null, chosen: Boolean? = 
 /** The list owns one focus marker. Keep label contrast and click semantics on the TV buttons. */
 @Composable
 private fun MenuMarker(list: LazyListState, focused: State<String?>) {
-    if (!LocalMatrixCapabilities.current.transitions) return
+    val motion = LocalMatrixCapabilities.current.transitions
     val color = MaterialTheme.colorScheme.primary
     val center = remember(list) { Animatable(0f) }
     var visible by remember(list) { mutableStateOf(false) }
-    LaunchedEffect(list, focused) {
+    LaunchedEffect(list, focused, motion) {
         snapshotFlow {
             val info = list.layoutInfo
             val item = info.visibleItemsInfo.firstOrNull { it.key == focused.value }
@@ -65,7 +65,7 @@ private fun MenuMarker(list: LazyListState, focused: State<String?>) {
             if (y == null) {
                 visible = false
             } else {
-                if (visible && !list.isScrollInProgress) center.animateTo(y, tween(145))
+                if (motion && visible && !list.isScrollInProgress) center.animateTo(y, tween(145))
                 else center.snapTo(y)
                 visible = true
             }
@@ -189,7 +189,7 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
     val focusRemoved by remember(title, ids) {
         derivedStateOf { focusedId?.let { it !in ids } == true }
     }
-    LaunchedEffect(title, focusRemoved) {
+    LaunchedEffect(title, focusRemoved, restoreId, ids) {
         val index = entries.indexOfFirst { it.id == restoreId }.coerceAtLeast(0)
         if (entries.isNotEmpty() && (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0) &&
             list.layoutInfo.visibleItemsInfo.none { it.key == restoreId }) {
