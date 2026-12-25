@@ -16,6 +16,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -49,14 +50,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.tv.material3.MaterialTheme
@@ -77,13 +76,20 @@ import kotlinx.coroutines.withContext
 internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: androidx.compose.ui.unit.Dp, back: () -> Unit,
     integrations: () -> Unit, open: (MediaCard) -> Unit) {
     val providers = repository.search.providers()
+    val titleProviders = providers.filter { it != MatrixSearchProvider.AI }
+    val allAvailable = titleProviders.size > 1
     val savedProvider = repository.prefs.getString(MatrixPrefs.LAST_SEARCH_PROVIDER, null)
-    val defaultProvider = if (savedProvider != null && providers.any { it.name == savedProvider }) savedProvider
-        else if (providers.any { it == MatrixSearchProvider.CATALOG }) MatrixSearchProvider.CATALOG.name
-        else if (providers.any { it == MatrixSearchProvider.AI }) MatrixSearchProvider.AI.name
-        else providers.firstOrNull()?.name.orEmpty()
+    val defaultProvider = when {
+        savedProvider == "ALL" && allAvailable -> "ALL"
+        savedProvider != null && providers.any { it.name == savedProvider } -> savedProvider
+        allAvailable -> "ALL"
+        providers.any { it == MatrixSearchProvider.CATALOG } -> MatrixSearchProvider.CATALOG.name
+        providers.any { it == MatrixSearchProvider.AI } -> MatrixSearchProvider.AI.name
+        else -> providers.firstOrNull()?.name.orEmpty()
+    }
     var providerName by rememberSaveable { mutableStateOf(defaultProvider) }
-    val provider = providers.find { it.name == providerName } ?: providers.firstOrNull()
+    val allSources = providerName == "ALL" && allAvailable
+    val provider = if (allSources) null else providers.find { it.name == providerName } ?: providers.firstOrNull()
     var query by rememberSaveable { mutableStateOf("") }
     var submittedQuery by rememberSaveable { mutableStateOf("") }
     var searchJob by remember { mutableStateOf<Job?>(null) }
@@ -117,7 +123,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     val focusManager = LocalFocusManager.current
     val inspection = LocalMatrixUiInspection.current
     SideEffect {
-        inspection?.searchProvider = provider?.name ?: "none"
+        inspection?.searchProvider = if (allSources) "ALL" else provider?.name ?: "none"
         inspection?.searchResults = (cards?.size ?: 0) + matchedApps.size
         inspection?.searchBusy = busy
     }
@@ -143,7 +149,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
 
     fun submit(overrideQuery: String? = null, forceRefresh: Boolean = false, page: Int = 1) {
         stopListeningHardware()
-        val selected = provider ?: return
+        if (!allSources && provider == null) return
+        val selected = provider
         val value = (overrideQuery ?: query).trim()
         if (overrideQuery != null) query = overrideQuery
         if (value.length !in 2..120) { error = "Enter 2–120 characters."; return }
@@ -158,10 +165,11 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         aiSummary = ""
         searchSteps.clear()
         searchSteps.add("Query: \"$value\"" + if (safePage > 1) " (Page $safePage)" else "")
-        val initialMsg = when (selected) {
-            MatrixSearchProvider.AI -> "Consulting ${repository.search.ai.activeModel} (${repository.search.ai.provider.label})…"
-            MatrixSearchProvider.CATALOG -> "Searching Cinemeta catalog…"
-            else -> "Searching ${selected.title}…"
+        val initialMsg = when {
+            allSources -> "Searching ${titleProviders.joinToString(", ") { it.title }}…"
+            selected == MatrixSearchProvider.AI -> "Consulting ${repository.search.ai.activeModel} (${repository.search.ai.provider.label})…"
+            selected == MatrixSearchProvider.CATALOG -> "Searching Cinemeta catalog…"
+            else -> "Searching ${selected?.title ?: "catalog"}…"
         }
         searchProgress = initialMsg
         searchSteps.add(initialMsg)
@@ -173,7 +181,12 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 currentCoroutineContext().ensureActive()
                 if (!operation.isCurrent(generation)) return@launch
                 matchedApps = apps
-                val resultPage = repository.search.searchPage(selected, value, page = safePage, forceRefresh = forceRefresh, onProgress = { progress ->
+                val resultPage = if (allSources) repository.search.searchAllPage(value, page = safePage, forceRefresh = forceRefresh, onProgress = { progress ->
+                    if (operation.isCurrent(generation)) {
+                        searchProgress = progress
+                        appendStreamStep(searchSteps, progress)
+                    }
+                }) else repository.search.searchPage(selected!!, value, page = safePage, forceRefresh = forceRefresh, onProgress = { progress ->
                     if (operation.isCurrent(generation)) {
                         searchProgress = progress
                         appendStreamStep(searchSteps, progress)
@@ -366,18 +379,23 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         }
     }
     BackHandler { navigateBack() }
-    if (provider == null) {
+    if (providers.isEmpty()) {
         SettingsPage("Search", "Enable a search provider in Settings → Integrations. Catalog provides keyless search; SIMKL needs a connected account; TMDB needs your own API key.",
             listOf(SettingAction("Integrations", "Enable Catalog, SIMKL or set up TMDB") { integrations() }), back)
     } else Column {
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val searchTitle = if (provider == MatrixSearchProvider.AI) "AI Discovery (${repository.search.ai.activeModel})" else provider.title
+            val searchTitle = when {
+                allSources -> "All sources"
+                provider == MatrixSearchProvider.AI -> "AI Discovery (${repository.search.ai.activeModel})"
+                else -> provider?.title ?: "Search"
+            }
             val searchPlaceholder = when {
                 isListening -> "Listening… Speak a title"
+                allSources -> "Search movies and series across enabled sources"
                 provider == MatrixSearchProvider.AI -> "Ask AI · ${repository.search.ai.activeModel} (e.g. mind-bending sci-fi)"
                 provider == MatrixSearchProvider.CATALOG -> "Search movies and series (Catalog)"
-                else -> "Search ${provider.title} movies and series"
+                else -> "Search ${provider?.title ?: "catalog"} movies and series"
             }
             MatrixIconButton(R.drawable.ic_matrix_back, "Back", ::navigateBack, compact = true)
             MatrixTextEntry("Search · $searchTitle", query, { query = it.take(120) }, field,
@@ -446,15 +464,28 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 )
             }
         }
-        if (providers.size > 1) LazyRow(
+        if (providers.size > 1 || allAvailable) LazyRow(
             cacheWindow = chipCacheWindow,
             contentPadding = PaddingValues(MatrixLayout.focusInset),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         ) {
+            if (allAvailable) item(key = "ALL") {
+                MatrixButton(onClick = { if (!allSources) {
+                    stopListeningHardware()
+                    operation.begin()
+                    searchJob?.cancel(); busy = false; searchProgress = ""; searchSteps.clear()
+                    cards = null; error = ""; matchedApps = emptyList()
+                    currentPage = 1; hasMorePages = false; focusedCardId = null; aiSummary = ""
+                    providerName = "ALL"
+                    repository.prefs.edit { putString(MatrixPrefs.LAST_SEARCH_PROVIDER, "ALL") }
+                } }, role = if (allSources) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
+                    Text("All", maxLines = 1)
+                }
+            }
             items(providers, key = { it.name }) { choice ->
-                val isSelected = choice == provider
-                MatrixButton(onClick = { if (choice != provider) {
+                val isSelected = !allSources && choice == provider
+                MatrixButton(onClick = { if (allSources || choice != provider) {
                     stopListeningHardware()
                     operation.begin()
                     searchJob?.cancel(); busy = false; searchProgress = ""; searchSteps.clear()
@@ -492,7 +523,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             "busy" -> {
                 MatrixSearchOrbStage(
                     progress = searchProgress,
-                    provider = provider,
+                    provider = provider ?: titleProviders.first(),
                     aiModel = repository.search.ai.activeModel,
                     aiProviderLabel = repository.search.ai.provider.label,
                     query = query,
@@ -501,10 +532,10 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             }
             "results" -> {
                 val results = cards.orEmpty()
-                val providerLabel = if (provider == MatrixSearchProvider.AI) {
-                    "${repository.search.ai.activeModel} (${repository.search.ai.provider.label})"
-                } else {
-                    provider.title
+                val providerLabel = when {
+                    allSources -> "All sources"
+                    provider == MatrixSearchProvider.AI -> "${repository.search.ai.activeModel} (${repository.search.ai.provider.label})"
+                    else -> provider?.title ?: "Search"
                 }
                 val searchAppWidth = MatrixLayout.cardWidth(
                     windowWidth - MatrixLayout.panelInset * 2,
@@ -751,8 +782,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         }
         }
     }
-    LaunchedEffect(provider == null, resultsFocusToken) {
-        if (provider == null) return@LaunchedEffect
+    LaunchedEffect(providers.isEmpty(), resultsFocusToken) {
+        if (providers.isEmpty()) return@LaunchedEffect
         val savedCards = cards
         val target = when {
             !savedCards.isNullOrEmpty() -> {
@@ -772,82 +803,25 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     }
 }
 private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-private val summaryCompactPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
 private val summaryInnerPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
 private val summaryGap = 4.dp
 private val summaryMarkerSize = 7.dp
 private val summaryMarkerGap = 8.dp
 
-/**
- * Compact search heading budget: the heading row (label + Read action) may take
- * at most two thirds of the remaining results height, reserving at least a third
- * for the media grid. A full-height Read control in a short viewport otherwise
- * consumes the grid's whole height and D-pad can never reach the results.
- * At the re-audit's 63 dp example the cap is 42 dp, leaving a 21 dp grid sliver
- * that focus can enter and scroll.
- */
-internal fun compactSearchHeadingCap(availableHeightPx: Int): Int = (availableHeightPx * 2L / 3).toInt()
-
 @Composable
 private fun MatrixSearchResultsHeading(label: String, summary: String) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val title = stringResource(R.string.search_ai_summary_title)
-        val typography = MaterialTheme.typography
-        val cap = maxHeight / 3
-        // Captured here: the nested Column scope cannot read BoxWithConstraintsScope.maxHeight.
-        val headingCap = with(LocalDensity.current) { compactSearchHeadingCap(constraints.maxHeight).toDp() }
-        // Keep room for the poster and its explanation on compact TV windows.
-        val compact = summary.isNotBlank() && maxHeight < 560.dp
-        var reading by remember(summary) { mutableStateOf(false) }
-        var restoreFocus by remember(summary) { mutableStateOf(false) }
-        val readButton = remember { FocusRequester() }
-        LaunchedEffect(compact, reading, restoreFocus) {
-            if (compact && !reading && restoreFocus) {
-                withFrameNanos { }
-                readButton.requestFocusSafely()
-                restoreFocus = false
-            }
-        }
-        Column {
-            if (summary.isNotBlank() && !compact) {
-                MatrixAiResultSummary(title, summary, Modifier.heightIn(max = cap))
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .then(if (compact) Modifier.heightIn(max = headingCap) else Modifier)
-                    .padding(if (compact) summaryCompactPadding else summaryOuterPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(label, Modifier.weight(1f), style = typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    maxLines = if (compact) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
-                if (compact) {
-                    MatrixButton(onClick = { reading = true }, modifier = Modifier.focusRequester(readButton),
-                        compact = true) {
-                        Text(stringResource(R.string.search_ai_summary_read), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-        if (reading && compact) {
-            val close = {
-                reading = false
-                restoreFocus = true
-            }
-            Dialog(
-                onDismissRequest = close,
-                properties = rememberMatrixDialogProperties()
-            ) {
-                BoxWithConstraints(
-                    Modifier.fillMaxSize().background(matrixDialogScrimColor()).padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val panelHeight = minOf(maxHeight * 0.85f, 720.dp)
-                    MatrixAiResultSummary(title, summary,
-                        Modifier.widthIn(max = 720.dp).height(panelHeight), onClose = close)
-                }
-            }
+    val title = stringResource(R.string.search_ai_summary_title)
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            label,
+            Modifier.fillMaxWidth().padding(summaryOuterPadding),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (summary.isNotBlank()) {
+            MatrixAiResultSummary(title, summary, Modifier.fillMaxWidth().heightIn(max = 168.dp))
         }
     }
 }
@@ -861,18 +835,11 @@ internal fun searchCardTone(): HomeGlassPolicy.SolidTone {
 }
 
 @Composable
-private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modifier, onClose: (() -> Unit)? = null) {
+private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modifier) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val body = remember { FocusRequester() }
-    val closeButton = remember { FocusRequester() }
-    val expanded = onClose != null
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            withFrameNanos { }
-            body.requestFocus()
-        }
-    }
+    var expanded by remember(summary) { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(MatrixLayout.panelCorner)
@@ -881,28 +848,22 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
         MatrixGlass.panelMaterial(analysis, colors.onSurface)
     }
     val tone = searchCardTone()
-    val foreground = if (expanded) colors.onSurface else Color(tone.foreground)
-    val baseArgb = if (expanded) glassMaterial.scrim.base else tone.fill
+    val foreground = Color(tone.foreground)
+    val baseArgb = tone.fill
     val accent = GlassContrast.onBase(colors.primary.toArgb(), baseArgb)
     val headingColor = if (GlassContrast.ratio(accent, baseArgb) >= GlassContrast.text) Color(accent) else foreground
     val bodyContent: @Composable ColumnScope.() -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(summaryMarkerGap)) {
             Box(Modifier.size(summaryMarkerSize).background(headingColor, CircleShape))
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = headingColor)
-            if (onClose != null) {
-                MatrixButton(onClick = onClose, modifier = Modifier.focusRequester(closeButton)
-                    .focusProperties { down = body }) {
-                    Text(stringResource(R.string.search_ai_summary_close))
-                }
-            }
         }
-        MatrixScrollViewport(if (expanded) Modifier.weight(1f) else Modifier) {
+        MatrixScrollViewport(if (expanded) Modifier.heightIn(max = 120.dp) else Modifier) {
             Text(
                 summary,
                 modifier = Modifier.fillMaxWidth()
                     .matrixScrollEdges({ scroll.canScrollBackward }, { scroll.canScrollForward })
                     .focusRequester(body)
-                    .focusProperties { if (expanded) up = closeButton }
+                    .clickable { expanded = !expanded }
                     .onPreviewKeyEvent { event ->
                         val direction = when (event.key) {
                             Key.DirectionUp -> if (scroll.canScrollBackward) -1 else return@onPreviewKeyEvent false
@@ -916,43 +877,28 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
                         true
                     }
                     .onFocusChanged { focused = it.isFocused }
-                    .focusable(enabled = expanded || (scroll.viewportSize > 0 && scroll.maxValue > 0))
-                    .verticalScroll(scroll),
+                    .focusable()
+                    .then(if (expanded) Modifier.verticalScroll(scroll) else Modifier),
                 style = MaterialTheme.typography.bodySmall,
                 color = foreground,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
-    if (expanded) {
-        Box(
-            modifier.fillMaxWidth()
-                .padding(summaryOuterPadding)
-                .clip(shape)
-                .border(MatrixGlass.edgeWidth, glassMaterial.edgeLight, shape)
-        ) {
-            MatrixBackdropSurface(panel = true) {
-                Column(
-                    Modifier.fillMaxSize().padding(summaryInnerPadding),
-                    verticalArrangement = Arrangement.spacedBy(summaryGap),
-                    content = bodyContent
-                )
-            }
-        }
-    } else {
-        Column(
-            modifier.fillMaxWidth()
-                .padding(summaryOuterPadding)
-                .background(Color(tone.fill), shape)
-                .border(
-                    MatrixGlass.edgeWidth,
-                    if (focused) androidx.compose.ui.graphics.SolidColor(foreground) else glassMaterial.edgeLight,
-                    shape,
-                )
-                .padding(summaryInnerPadding),
-            verticalArrangement = Arrangement.spacedBy(summaryGap),
-            content = bodyContent
-        )
-    }
+    Column(
+        modifier.fillMaxWidth()
+            .padding(summaryOuterPadding)
+            .background(Color(tone.fill), shape)
+            .border(
+                MatrixGlass.edgeWidth,
+                if (focused) androidx.compose.ui.graphics.SolidColor(foreground) else glassMaterial.edgeLight,
+                shape,
+            )
+            .padding(summaryInnerPadding),
+        verticalArrangement = Arrangement.spacedBy(summaryGap),
+        content = bodyContent
+    )
 }
 
 private const val MAX_SAVED_SEARCH_CARDS = 25
