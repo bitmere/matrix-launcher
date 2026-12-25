@@ -45,8 +45,11 @@ class MatrixCapabilitiesTest {
     @Test fun wallpaperWorkStartsStoppedAndResumes() {
         val stopped = WallpaperWorkState.Stopped
         assertFalse(stopped.allowed)
+        assertTrue(stopped.keepsHeldWallpaper)
         val ready = stopped.resume()
         assertTrue(ready.allowed)
+        assertFalse(ready.keepsHeldWallpaper)
+        assertFalse(ready.trim(true).keepsHeldWallpaper)
         assertTrue(ready.accepts(ready))
         assertFalse(stopped.accepts(stopped))
     }

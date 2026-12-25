@@ -21,6 +21,8 @@ internal data class WallpaperWorkState private constructor(private val mode: Mod
 
     fun stop() = if (mode == Mode.FAILED) this else moveTo(Mode.STOPPED)
     fun resume() = if (mode == Mode.STOPPED) moveTo(Mode.READY) else this
+    /** Stopped Home can resume and should keep the last decoded wallpaper on screen. */
+    val keepsHeldWallpaper get() = mode == Mode.STOPPED
     fun recoverFromPressure() = if (mode == Mode.PRESSURE) moveTo(Mode.READY) else this
     fun fail() = moveTo(Mode.FAILED)
     fun accepts(started: WallpaperWorkState) = allowed && this == started

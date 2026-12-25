@@ -10,3 +10,4 @@
 - **AI identity:** Catalog and metadata title checks require exact cleaned-title equality. A transient `getMeta` miss keeps the supplied IMDb id. Unresolved cards with a `tt` id use the Metahub poster URL.
 - **Streaming and updates:** Repeated SSE tool-call names do not concatenate. Gemini streams fall back to thought text when the visible text is empty. Update checks do not write UI state after dispose.
 - **Home control and AOT:** `HomeKeyService.openHome()` catches start failures. The AOT package receiver finishes its async broadcast before the speed compile returns.
+- **Held wallpaper:** Stopping Home or returning with the Home button SHALL keep the last decoded wallpaper visible. Cold start SHALL restore the saved hold frame for the current wallpaper before the fresh decode finishes. Pressure and failure SHALL still release the rasters.

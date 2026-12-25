@@ -16,6 +16,7 @@ Matrix Launcher 3.2.4 is the latest published release (`versionCode` 215). A sou
 - Settle dock glass crops after scroll, retry transient warp misses, keep Compose slots stable, and drive lens/light motion from the shared focus spring.
 - Keep Home row animation responsive to a fresh D-pad press, restore Inputs focus after the async load, and align remaining Search/Now Playing/orb motion with reduced-motion policy.
 - Tighten AI title matching, keep verified IMDb ids across metadata misses, apply Metahub fallbacks, and harden SSE, update-check, Home-key, and AOT paths.
+- Keep the last decoded wallpaper across Home stop/resume, and restore a saved hold frame on cold start, so Home does not flash black while the wallpaper reloads.
 - Bump release metadata to `3.2.5` (`versionCode` 216).
 
 ## Non-goals

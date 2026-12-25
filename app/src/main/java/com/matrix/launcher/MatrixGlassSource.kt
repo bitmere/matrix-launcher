@@ -37,7 +37,8 @@ import kotlin.math.roundToInt
 
 /**
  * Owns the held wallpaper rasters, analysis and pressure epoch. Publishes only
- * completed source work and releases the rasters when wallpaper work is parked.
+ * completed source work. Stopping Home keeps the last decoded wallpaper so the
+ * next Home frame is not black; pressure and failure still release the rasters.
  */
 @Stable
 internal class MatrixGlassSource {
@@ -76,12 +77,19 @@ internal class MatrixGlassSource {
         homeFrost = null
     }
 
+    /** Drop frost and in-flight glass, but keep the decoded wallpaper for the next Home frame. */
+    fun parkHeldWallpaper() {
+        outgoing = null
+        blurred = null
+        homeFrost = null
+    }
+
     fun changeWork(next: WallpaperWorkState) {
         if (work == next) return
         work = next
         if (!next.allowed) {
             workJob?.cancel()
-            clear()
+            if (next.keepsHeldWallpaper) parkHeldWallpaper() else clear()
         }
     }
 
@@ -267,6 +275,13 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             density, GlassCrop(), HomeGlassPolicy.wallpaperRadiusDp(android.os.Build.VERSION.SDK_INT),
             base, GlassDim())
         if (key == source.key && source.homeFrost != null) return@LaunchedEffect
+        if (source.decoded == null && picture == null) {
+            val held = withContext(Dispatchers.IO) { WallpaperHoldCache.load(context, uri) }
+            if (held != null && source.work.accepts(work) && source.decoded == null) {
+                source.publishDecoded(held)
+                wallpaperTiming?.decodeFinished()
+            }
+        }
         source.loadWallpaper(work, load = {
             wallpaperTiming?.decodeStarted()
             val bitmap = picture ?: withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
@@ -276,6 +291,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
                     wallpaperTiming?.decodeFinished()
                 }
             }
+            if (picture == null) withContext(Dispatchers.IO) { WallpaperHoldCache.save(context, uri, bitmap) }
             withContext(Dispatchers.Default) {
                 val colors = ArtworkColor.ambientColors(bitmap.toDrawable(context.resources))
                 val analysis = WallpaperAnalysis.from(ArtworkPalette(colors[0], colors[1]))
