@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.6 — stable
+
+- **Larger AI Discovery posters**: keep explanation-grid posters at the shared portrait width for the columns on screen, grow them up to the size ceiling when the grid is tall enough, and make each card the same width as its image so titles and reasons no longer sit in a wider empty column. A short Search or list viewport no longer shrinks portrait posters below the Card size setting.
+
 ## 3.2.5 — stable
 
 - **Faster, settled Home glass**: snapshot the Favorites dock crop when Home scrolling stops so the dock lens and contrast no longer stay on the pre-scroll wallpaper; retry a transient AGSL/CPU warp miss while the same request is current; keep chrome-tone and FocusLight Compose slots stable when frost, dialogs, or reduced motion change; drive Quick Action lens X/Y and FocusLight from the shared `MatrixFocusMotion` spring; keep the lens visible through wallpaper crossfades; and mark cinematic artwork opaque so Home skips the extra gradient overdraw.
