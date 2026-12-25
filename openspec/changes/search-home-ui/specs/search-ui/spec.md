@@ -7,11 +7,11 @@ On a 960×540 TV viewport, a search result title SHALL be fully inside the visib
 #### Scenario: Compact AI results
 - **Given** Card size Compact and a 540 dp tall search page with the discovery summary
 - **When** the first result title is measured
-- **Then** the title bounds match its unclipped bounds and stay within the viewport
+- **Then** the title and the one-line description match their unclipped bounds and stay within the viewport
 
 ### Requirement: Home does not focus Edit favorites during the first load
 
-While Home is loading and the favorites list is still empty, focus SHALL NOT move to Edit favorites.
+While Home is loading and the favorites list is still empty, Edit favorites SHALL stay hidden and focus SHALL stay off that control. When favorites arrive, focus SHALL move to the first favorite.
 
 ### Requirement: Down from a Home card moves to the next row
 

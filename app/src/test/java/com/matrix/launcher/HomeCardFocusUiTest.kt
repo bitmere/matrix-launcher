@@ -115,4 +115,70 @@ class HomeCardFocusUiTest {
             "Down in the See all grid did not move to the card below"
         }
     }
+
+    @Test fun movingFocusAcrossHomeCardsKeepsTheirPlaces() {
+        val repository = ComposeHomeRepository(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        val first = MediaCard("a", "Alpha row", "", "link-a", metadata = "2024", mediaType = "Movie", summary = "First")
+        val second = MediaCard("b", "Bravo row", "", "link-b", metadata = "2023", mediaType = "Movie", summary = "Second")
+        val below = MediaCard("c", "Charlie row", "", "link-c", metadata = "2022", mediaType = "Series", summary = "Third")
+        compose.setContent {
+            MatrixTvTheme {
+                MatrixHome(
+                    snapshot = HomeSnapshot(
+                        apps = listOf(LaunchApp("app.one", "One")),
+                        favorites = listOf("app.one"),
+                        rows = listOf(
+                            MediaRow("row-1", "First channel", listOf(first, second)),
+                            MediaRow("row-2", "Second channel", listOf(below)),
+                        ),
+                        status = "",
+                    ),
+                    loading = false,
+                    clockProvider = { java.time.LocalDateTime.of(2026, 12, 25, 12, 0) },
+                    repository = repository,
+                    active = true,
+                    wallpaper = null,
+                    network = NetworkState(connected = true),
+                    homeRequest = 0,
+                    cinema = null,
+                    movieFocus = {},
+                    settings = {},
+                    apps = {},
+                    refresh = {},
+                    inputs = {},
+                    wifi = {},
+                    search = {},
+                    appClick = {},
+                    favoritesEdit = {},
+                    mediaClick = {},
+                    mediaHold = { _, _ -> },
+                    appHold = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("One").assertIsFocused()
+        compose.onNodeWithContentDescription("One").performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        val alpha = compose.onNodeWithText("Alpha row")
+        alpha.assertIsFocused()
+        val alphaBefore = alpha.getBoundsInRoot()
+        val bravoBefore = compose.onNodeWithText("Bravo row").getBoundsInRoot()
+        alpha.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Bravo row").assertIsFocused()
+        val alphaAfter = compose.onNodeWithText("Alpha row").getBoundsInRoot()
+        val bravoAfter = compose.onNodeWithText("Bravo row").getBoundsInRoot()
+        fun centerX(bounds: androidx.compose.ui.unit.DpRect) = (bounds.left.value + bounds.right.value) / 2f
+        fun centerY(bounds: androidx.compose.ui.unit.DpRect) = (bounds.top.value + bounds.bottom.value) / 2f
+        check(kotlin.math.abs(centerX(alphaBefore) - centerX(alphaAfter)) < 1f &&
+            kotlin.math.abs(centerY(alphaBefore) - centerY(alphaAfter)) < 1f &&
+            kotlin.math.abs(centerX(bravoBefore) - centerX(bravoAfter)) < 1f &&
+            kotlin.math.abs(centerY(bravoBefore) - centerY(bravoAfter)) < 1f) {
+            "Home cards moved while focus changed. alpha $alphaBefore -> $alphaAfter bravo $bravoBefore -> $bravoAfter"
+        }
+        compose.onNodeWithText("Bravo row").performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Charlie row").assertIsFocused()
+    }
 }
