@@ -132,6 +132,28 @@ class SearchCardUiTest {
         assertEquals("metadata is clipped", yearFull.right.value, yearClipped.right.value, 0.5f)
     }
 
+    @Test fun shortResultAreaKeepsTheCardSizePoster() {
+        compose.setContent {
+            MatrixTvTheme {
+                Box(Modifier.fillMaxWidth().height(140.dp)) {
+                    MatrixMediaGrid(
+                        cards = cards,
+                        windowWidth = 960.dp,
+                        columns = 5,
+                        state = rememberLazyGridState(),
+                        restoreId = null,
+                        initial = remember { FocusRequester() },
+                        focused = { _, _ -> },
+                        open = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        val title = compose.onNodeWithText("Dhandoraa", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("short grid title width ${title.right - title.left}", (title.right - title.left) >= 80.dp)
+    }
+
     @Test fun pinnedListButtonShowsOneCheck() {
         compose.setContent {
             MatrixTvTheme {

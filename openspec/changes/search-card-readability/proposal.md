@@ -7,5 +7,6 @@ A TV photo of AI Discovery showed result posters shrunk to small circles. Titles
 ## What changes
 
 - Size the discovery summary to its text.
-- Keep the Card size poster when the title, year, and reason fit under it.
+- Size search posters from the Card size and the measured column, using the caption text styles.
+- Keep that poster size when the result area is short, and scroll instead of shrinking the artwork.
 - Require the search card title to stay wide enough to read on a 960×540 TV viewport.
