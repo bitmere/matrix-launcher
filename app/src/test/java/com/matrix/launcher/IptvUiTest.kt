@@ -27,9 +27,18 @@ class IptvUiTest {
         compose.setContent {
             MatrixTvTheme { Box(Modifier.fillMaxSize()) { MatrixIptvScreen("iptv", {}, {}, {}, {}) } }
         }
+        compose.onNodeWithText("Public playlists").assertIsDisplayed()
         compose.onNodeWithText("Playlist address").assertIsDisplayed()
         compose.onNodeWithText("Playlist file").assertIsDisplayed()
         compose.onNodeWithText("Channels").assertDoesNotExist()
+    }
+
+    @Test fun publicPlaylistChoicesAreListed() {
+        compose.setContent {
+            MatrixTvTheme { Box(Modifier.fillMaxSize()) { MatrixIptvScreen("iptv-sources", {}, {}, {}, {}) } }
+        }
+        compose.onNodeWithText("India").assertIsDisplayed()
+        compose.onNodeWithText("News").assertIsDisplayed()
     }
 
     @Test fun savedPlaylistShowsChannelNames() {

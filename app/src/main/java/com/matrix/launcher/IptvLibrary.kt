@@ -3,6 +3,7 @@ package com.matrix.launcher
 import android.content.Context
 import android.net.Uri
 import com.matrix.launcher.core.IptvPlaylist
+import com.matrix.launcher.core.IptvSources
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -23,6 +24,7 @@ internal object IptvLibrary {
 
     fun sourceLabel(context: Context): String {
         val url = savedUrl(context)
+        IptvSources.match(url)?.let { return it.title }
         if (IptvPlaylist.playlistAddress(url)) return IptvPlaylist.playlistLabel(url)
         if (hasFile(context)) return "Playlist file"
         return ""

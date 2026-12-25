@@ -263,11 +263,15 @@
 
     <!-- IPTV: user playlist, player handoff -->
     <string name="iptv_title">IPTV</string>
-    <string name="iptv_settings_detail">Channels from a playlist you provide</string>
-    <string name="iptv_description">Matrix lists channels from your playlist and opens each one in an installed player. It does not include channels or play the stream.</string>
+    <string name="iptv_settings_detail">Public playlists, or a playlist you provide</string>
+    <string name="iptv_description">Choose a public playlist or add your own. Matrix lists the channels and opens each one in an installed player.</string>
+    <string name="iptv_sources_title">Public playlists</string>
+    <string name="iptv_sources_detail">India, news, sports, kids, and other public lists</string>
+    <string name="iptv_sources_help">These lists come from the iptv-org catalog of streams published as publicly available. Channel links can go offline. Use your own playlist for a private provider.</string>
     <string name="iptv_url_title">Playlist address</string>
     <string name="iptv_url_help">Enter the http or https address of an M3U playlist. The address stays on this TV and is left out of backups.</string>
     <string name="iptv_url_field">Playlist address</string>
+    <string name="iptv_url_detail">Use a playlist address from your provider</string>
     <string name="iptv_url_empty">Not set</string>
     <string name="iptv_url_invalid">Enter an http or https playlist address.</string>
     <string name="iptv_file_title">Playlist file</string>

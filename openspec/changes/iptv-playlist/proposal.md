@@ -7,6 +7,7 @@ Several open-source Android TV launchers let a person add their own live-TV play
 ## What changes
 
 - Add an optional IPTV page under Home settings.
+- Offer public iptv-org playlists for India, the United Kingdom, the United States, news, sports, kids, documentary, and music.
 - Accept an M3U playlist from an http or https address, or from a file the user picks.
 - Show channel groups and channel names on the TV remote.
 - Open a selected channel in an installed player. Matrix does not play the stream itself.
@@ -15,6 +16,6 @@ Several open-source Android TV launchers let a person add their own live-TV play
 
 ## Non-goals
 
-- No bundled channel list, account, or stream resolver.
+- No paid-provider channel dump, account, or stream resolver. The full world iptv-org index stays out because it exceeds the playlist size and channel bounds.
 - No in-app playback engine, recording, or TV guide grid.
 - No Xtream Codes login form in this change.
