@@ -62,8 +62,9 @@ internal fun MatrixPanel(wide: Boolean = false, page: String = "", depth: Int = 
             translationX = rtlSign * slideDirection * 18.dp.toPx() * remaining
             alpha = 0.72f + 0.28f * t
         } else Modifier
+        val verticalInset = if (page == "search") 10.dp else MatrixLayout.panelVerticalInset
         Box(Modifier.fillMaxSize().then(transitionModifier)
-            .padding(horizontal = MatrixLayout.panelInset, vertical = MatrixLayout.panelVerticalInset), content = content)
+            .padding(horizontal = MatrixLayout.panelInset, vertical = verticalInset), content = content)
     }
 }
 
