@@ -40,6 +40,7 @@ class MatrixGlassSourceTest {
         assertEquals(0, published)
         // Recovery is the stop/resume cycle: the same wallpaper publishes again.
         source.changeWork(source.work.stop())
+        assertTrue(source.work.keepsHeldWallpaper)
         source.changeWork(source.work.resume())
         val recovered = source.work
         assertTrue(recovered.allowed)
@@ -63,6 +64,7 @@ class MatrixGlassSourceTest {
         source.trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, foreground = true)
         assertFalse(source.work.allowed)
         assertFalse(source.work.pressured)
+        assertTrue(source.work.keepsHeldWallpaper)
         source.changeWork(source.work.resume())
         assertTrue(source.work.allowed)
 
