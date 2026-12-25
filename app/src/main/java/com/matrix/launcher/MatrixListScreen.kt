@@ -52,7 +52,7 @@ internal fun MatrixList(
             if (!resultsVisible && !errorHasRetry && !emptyPageHasControls) initial else null, if (page > 1) "Page one" else "Back") {
             if (listId != null && togglePin != null) {
                 MatrixButton(onClick = { togglePin(listId) }, role = if (pinned) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
-                    Text(if (pinned) "On Home ✓" else "Add to Home")
+                    Text(if (pinned) "On Home" else "Add to Home")
                 }
             }
             MatrixButton(onClick = home, role = MatrixControlRole.Secondary) { Text("Go to Home") }
