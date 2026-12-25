@@ -10,4 +10,5 @@
 - [x] Tighten AI title matching, keep IMDb ids across metadata misses, and apply Metahub posters on unresolved cards.
 - [x] Fix SSE tool-name assembly, Gemini thought fallback, stream cancellation checks, update-check dispose, Home key start failures, and AOT broadcast lifetime.
 - [x] Keep the decoded wallpaper across Home stop/resume and restore the hold cache on cold start.
+- [x] Restyle Search and AI Discovery progress chrome to panel glass while keeping the live search flow.
 - [x] Add regression tests, bump `3.2.5` / `versionCode` 216, and run unit tests plus a debug build.
