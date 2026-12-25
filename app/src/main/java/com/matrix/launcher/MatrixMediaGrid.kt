@@ -114,7 +114,7 @@ internal fun MatrixMediaGrid(
                         isNav && event.type == KeyEventType.KeyDown &&
                             ComposeRevealPolicy.deferRepeat(event.nativeKeyEvent.repeatCount, state.isScrollInProgress)
                     },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isWallpaperGrid) 16.dp else 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isWallpaperGrid) 16.dp else 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                 verticalArrangement = Arrangement.spacedBy(if (rowFits) 20.dp else 12.dp)
             ) {

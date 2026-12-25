@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -52,6 +51,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -383,7 +384,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         SettingsPage("Search", "Enable a search provider in Settings → Integrations. Catalog provides keyless search; SIMKL needs a connected account; TMDB needs your own API key.",
             listOf(SettingAction("Integrations", "Enable Catalog, SIMKL or set up TMDB") { integrations() }), back)
     } else Column {
-        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val searchTitle = when {
                 allSources -> "All sources"
@@ -468,7 +469,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             cacheWindow = chipCacheWindow,
             contentPadding = PaddingValues(MatrixLayout.focusInset),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
         ) {
             if (allAvailable) item(key = "ALL") {
                 MatrixButton(onClick = { if (!allSources) {
@@ -802,11 +803,9 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         target.requestFocusSafely()
     }
 }
-private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-private val summaryInnerPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-private val summaryGap = 4.dp
-private val summaryMarkerSize = 7.dp
-private val summaryMarkerGap = 8.dp
+private val summaryOuterPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+private val summaryInnerPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+private val summaryGap = 2.dp
 
 @Composable
 internal fun MatrixSearchResultsHeading(label: String, summary: String) {
@@ -849,14 +848,7 @@ internal fun MatrixAiResultSummary(title: String, summary: String, modifier: Mod
     }
     val tone = searchCardTone()
     val foreground = Color(tone.foreground)
-    val baseArgb = tone.fill
-    val accent = GlassContrast.onBase(colors.primary.toArgb(), baseArgb)
-    val headingColor = if (GlassContrast.ratio(accent, baseArgb) >= GlassContrast.text) Color(accent) else foreground
     val bodyContent: @Composable ColumnScope.() -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(summaryMarkerGap)) {
-            Box(Modifier.size(summaryMarkerSize).background(headingColor, CircleShape))
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = headingColor)
-        }
         MatrixScrollViewport(if (expanded) Modifier.heightIn(max = 120.dp) else Modifier) {
             Text(
                 summary,
@@ -876,6 +868,7 @@ internal fun MatrixAiResultSummary(title: String, summary: String, modifier: Mod
                         }
                         true
                     }
+                    .semantics { contentDescription = title }
                     .onFocusChanged { focused = it.isFocused }
                     .focusable()
                     .then(if (expanded) Modifier.verticalScroll(scroll) else Modifier),
