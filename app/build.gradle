@@ -97,6 +97,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -115,4 +122,9 @@ dependencies {
     // JVM tests for reusable geometry, navigation and backend policies; never included in the APK.
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20260814'
+    // Compose UI checks on the JVM. This environment has no TV or emulator.
+    testImplementation 'org.robolectric:robolectric:4.15.1'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    testImplementation 'androidx.compose.ui:ui-test-manifest'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

@@ -287,6 +287,14 @@ internal fun MatrixMiniArtwork(app: LaunchApp?, card: MediaCard?, repository: Co
 internal fun MediaCard.isSeeAllCard(): Boolean =
     link.startsWith("simkl-list:") || link.startsWith("simkl-library:")
 
+/** Home rows keep one caption height so Down cannot land on a taller neighbor. */
+internal fun homeRowCaptionReserve(cards: List<MediaCard>): Pair<Boolean, Boolean> {
+    val media = cards.filterNot { it.isSeeAllCard() }
+    val meta = media.any { it.metadata.replace("\n", " · ").isNotBlank() }
+    val summary = media.any { it.summary.isNotBlank() }
+    return meta to summary
+}
+
 /**
  * Primary TV Material 3 media card for Home channels, lists, and search grids.
  *
@@ -303,7 +311,8 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                              modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width,
                              home: HomeMediaCardLayout? = null, palette: ArtworkPalette? = null,
                              reserveMetaLine: Boolean = false, reserveSummaryLine: Boolean = false,
-                             compactCaption: Boolean = false, onClick: () -> Unit) {
+                             compactCaption: Boolean = false, titleLines: Int = if (compactCaption) 1 else 2,
+                             onClick: () -> Unit) {
     val isSeeAll = card.isSeeAllCard()
     val effectiveLongClick = if (isSeeAll) null else onLongClick
     val progress = if (!isSeeAll && card.duration > 0 && card.position > 0)
@@ -381,13 +390,16 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                 val secondaryBadge = ratingBadge ?: if (isUpcoming) "UPCOMING" else null
                 if (card.mediaType.isNotBlank() || secondaryBadge != null) {
                     val hasPrimary = card.mediaType.isNotBlank()
-                    val showSecondary = secondaryBadge != null && (!hasPrimary || artworkWidth >= 110.dp)
+                    // "Movie" plus a rating needs more width than a Compact poster. A squeezed
+                    // badge becomes "Mo…". Keep the rating, and show the type only when both fit.
+                    val showPrimary = hasPrimary && artworkWidth >= if (secondaryBadge != null) 156.dp else 72.dp
+                    val showSecondary = secondaryBadge != null && (!showPrimary || artworkWidth >= 110.dp)
                     Row(
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (hasPrimary) {
+                        if (showPrimary) {
                             Text(
                                 text = card.mediaType,
                                 modifier = Modifier
@@ -433,7 +445,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         val resolvedColor = captions?.color
         // Keep the 2-line caption height on Home so "See all" artwork matches sibling posters.
         FocusAwareMediaTitle(if (isSeeAll) "" else card.title, focused, resolvedStyle, resolvedColor, colors,
-            lines = if (compactCaption) 1 else 2)
+            lines = titleLines)
     }
     val details: @Composable () -> Unit = {
         val style = MaterialTheme.typography.bodySmall
@@ -447,8 +459,12 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             if (card.summary.isNotBlank() || reserveSummaryLine) Text(card.summary, Modifier.fillMaxWidth(),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else if (reserveMetaLine) {
-            Text("", Modifier.fillMaxWidth().padding(top = 3.dp),
+        } else {
+            // A shorter See all card lets Down land on the taller card beside it.
+            if (reserveMetaLine) Text("", Modifier.fillMaxWidth().padding(top = 3.dp),
+                style = captionStyle, color = captionColor,
+                textAlign = TextAlign.Center, minLines = 1, maxLines = 1)
+            if (reserveSummaryLine) Text("", Modifier.fillMaxWidth(),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1)
         }
