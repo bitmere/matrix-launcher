@@ -18,29 +18,19 @@ class SearchGridFitTest {
         }
     }
 
-    @Test fun shortAiGridKeepsTheSharedFourColumnPoster() {
-        val preferred = MatrixLayout.preferredPortraitWidth(960.dp, 4)
-        val ceiling = MatrixLayout.portraitCeiling(4, 960.dp)
-        val slot = MatrixLayout.cardWidth(900.dp, 4, 12.dp)
-        val shortLimit = gridArtworkLimit(280.dp, true, 1f)
-        assertTrue(shortLimit < preferred)
-        assertEquals(preferred.value, gridPosterWidth(slot, preferred, shortLimit, ceiling).value, .001f)
-        assertTrue(gridPosterWidth(slot, preferred, shortLimit, ceiling) > shortLimit)
+    @Test fun mediaGridsUseTheCardSizeColumnCount() {
+        assertEquals(3, gridMediaColumns(3))
+        assertEquals(5, gridMediaColumns(5))
+        assertEquals(6, gridMediaColumns(6))
+        assertEquals(3, gridMediaColumns(1))
+        assertEquals(6, gridMediaColumns(9))
     }
 
-    @Test fun roomyGridGrowsPosterUpToTheSizeCeiling() {
-        val preferred = MatrixLayout.preferredPortraitWidth(960.dp, 4)
-        val ceiling = MatrixLayout.portraitCeiling(4, 960.dp)
-        val slot = MatrixLayout.cardWidth(900.dp, 4, 12.dp)
-        val roomy = gridArtworkLimit(420.dp, true, 1f)
-        assertTrue(roomy > preferred)
-        assertEquals(minOf(roomy, ceiling, slot).value, gridPosterWidth(slot, preferred, roomy, ceiling).value, .001f)
-        assertTrue(gridPosterWidth(slot, preferred, roomy, ceiling) <= ceiling)
-    }
-
-    @Test fun posterNeverExceedsANarrowSlot() {
-        val preferred = MatrixLayout.preferredPortraitWidth(960.dp, 4)
-        val ceiling = MatrixLayout.portraitCeiling(4, 960.dp)
-        assertEquals(80f, gridPosterWidth(80.dp, preferred, 140.dp, ceiling).value, .001f)
+    @Test fun posterWidthFollowsCardSizeAndFitsTheColumn() {
+        val preferred = MatrixLayout.preferredPortraitWidth(960.dp, 5)
+        val slot = MatrixLayout.cardWidth(900.dp, 5, 12.dp)
+        assertEquals(preferred.value, gridPosterWidth(slot, preferred).value, .001f)
+        assertEquals(80f, gridPosterWidth(80.dp, preferred).value, .001f)
+        assertTrue(preferred < slot)
     }
 }

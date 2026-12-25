@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.7 — stable
+
+- **Uniform media cards**: Search, AI Discovery, combined source search, and lists use the Card size setting for column count and poster width. Each card is as wide as its poster, with a two-line title, one-line year and rating, and one-line description. Long text ends in an ellipsis, and missing lines keep their height so rows stay aligned.
+- **All sources**: when more than one title catalog is enabled, Search opens on All and merges Catalog, SIMKL, and TMDB into one poster grid. The richer poster, rating, and overview win when the same title appears twice.
+- **AI summary on the page**: the discovery summary stays under the result count, shows two lines, and expands in place with OK. The separate Read summary button is gone.
+- **Catalog posters**: a Cinemeta title with no poster URL uses the Metahub poster for its IMDb id. AI cards badge Movie or Series like the other sources.
+
 ## 3.2.6 — stable
 
 - **Larger AI Discovery posters**: keep explanation-grid posters at the shared portrait width for the columns on screen, grow them up to the size ceiling when the grid is tall enough, and make each card the same width as its image so titles and reasons no longer sit in a wider empty column. A short Search or list viewport no longer shrinks portrait posters below the Card size setting.

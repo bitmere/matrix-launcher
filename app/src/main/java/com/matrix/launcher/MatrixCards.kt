@@ -293,7 +293,7 @@ internal fun MediaCard.isSeeAllCard(): Boolean =
  * Artwork features:
  * - Proportional aspect ratio fitting (portrait 2:3 or landscape 16:9).
  * - Focused outward glass glow shader.
- * - Top-start media type badge ("AI Pick", "Movie", "Series").
+ * - Top-start media type badge ("Movie", "Series").
  * - Top-end rating overlay badge ("★ 8.7", "★ 7.6") or "UPCOMING" indicator.
  * - Bottom-center quiet translucent playback progress bar.
  * - Dual-line title, clean formatted metadata, and optional AI recommendation reason.
@@ -302,7 +302,8 @@ internal fun MediaCard.isSeeAllCard(): Boolean =
 internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Unit,
                              modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, artworkWidth: Dp = width,
                              home: HomeMediaCardLayout? = null, palette: ArtworkPalette? = null,
-                             reserveMetaLine: Boolean = false, compactCaption: Boolean = false, onClick: () -> Unit) {
+                             reserveMetaLine: Boolean = false, reserveSummaryLine: Boolean = false,
+                             compactCaption: Boolean = false, onClick: () -> Unit) {
     val isSeeAll = card.isSeeAllCard()
     val effectiveLongClick = if (isSeeAll) null else onLongClick
     val progress = if (!isSeeAll && card.duration > 0 && card.position > 0)
@@ -443,9 +444,9 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             if (metaText.isNotBlank() || reserveMetaLine) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (card.summary.isNotBlank()) Text(card.summary, Modifier.fillMaxWidth(),
+            if (card.summary.isNotBlank() || reserveSummaryLine) Text(card.summary, Modifier.fillMaxWidth(),
                 style = captionStyle, color = captionColor,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else if (reserveMetaLine) {
             Text("", Modifier.fillMaxWidth().padding(top = 3.dp),
                 style = captionStyle, color = captionColor,
