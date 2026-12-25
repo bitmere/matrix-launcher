@@ -61,7 +61,7 @@ class SearchCardUiTest {
                 }
             }
         }
-        val title = compose.onNodeWithText("Dhandoraa")
+        val title = compose.onNodeWithText("Dhandoraa", useUnmergedTree = true)
         val clipped = title.getBoundsInRoot()
         val full = title.getUnclippedBoundsInRoot()
         assertEquals("title is clipped", full.bottom.value, clipped.bottom.value, 0.5f)
@@ -80,6 +80,12 @@ class SearchCardUiTest {
         val ratingClipped = rating.getBoundsInRoot()
         val ratingFull = rating.getUnclippedBoundsInRoot()
         assertEquals("rating badge is clipped", ratingFull.right.value, ratingClipped.right.value, 0.5f)
+
+        val summary = compose.onNodeWithText("Why: exact title match", useUnmergedTree = true)
+        val summaryClipped = summary.getBoundsInRoot()
+        val summaryFull = summary.getUnclippedBoundsInRoot()
+        assertEquals("summary is clipped", summaryFull.bottom.value, summaryClipped.bottom.value, 0.5f)
+        assertTrue("summary bottom ${summaryClipped.bottom} exceeds the TV viewport", summaryClipped.bottom <= 540.dp)
     }
 
     @Test fun pinnedListButtonShowsOneCheck() {

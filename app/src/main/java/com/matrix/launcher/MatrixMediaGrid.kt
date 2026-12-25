@@ -63,7 +63,14 @@ internal fun MatrixMediaGrid(
         // grid, including AI Discovery, Catalog, lists, and combined search, uses Card size.
         val count = if (isWallpaperGrid) 3 else gridMediaColumns(columns)
         val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 12.dp)
-        val portraitPoster = gridPosterWidth(slotWidth, MatrixLayout.preferredPortraitWidth(windowWidth, count))
+        // Keep the title, metadata, and one-line description inside a short grid.
+        // A tall list still uses the Card size poster.
+        val captionReserve = if (isWallpaperGrid) 36.dp else 132.dp
+        val fittedPortrait = ((maxHeight - 16.dp - captionReserve).coerceAtLeast(72.dp) * (2f / 3f))
+        val portraitPoster = gridPosterWidth(
+            slotWidth,
+            minOf(MatrixLayout.preferredPortraitWidth(windowWidth, count), fittedPortrait),
+        )
         MatrixScrollViewport {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(count),

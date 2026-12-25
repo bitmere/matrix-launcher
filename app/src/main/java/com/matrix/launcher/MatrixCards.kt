@@ -456,9 +456,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             if (metaText.isNotBlank() || reserveMetaLine) Text(metaText, Modifier.fillMaxWidth().padding(top = 3.dp),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Search grids reserve the title and metadata. A third caption line pushes the
-            // title below the TV viewport, which is what the card UI test measured.
-            if (home != null && (card.summary.isNotBlank() || reserveSummaryLine)) Text(card.summary, Modifier.fillMaxWidth(),
+            if (card.summary.isNotBlank() || reserveSummaryLine) Text(card.summary, Modifier.fillMaxWidth(),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
@@ -466,7 +464,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             if (reserveMetaLine) Text("", Modifier.fillMaxWidth().padding(top = 3.dp),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1)
-            if (home != null && reserveSummaryLine) Text("", Modifier.fillMaxWidth(),
+            if (reserveSummaryLine) Text("", Modifier.fillMaxWidth(),
                 style = captionStyle, color = captionColor,
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1)
         }

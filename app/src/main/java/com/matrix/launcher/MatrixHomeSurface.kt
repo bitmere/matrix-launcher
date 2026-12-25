@@ -85,8 +85,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE d MMMM", locale) }
     val focusArtwork = rememberMatrixArtworkFocus(repository, active)
     val initialFocus = remember { FocusRequester() }
-    // Keep the next viewport prepared so vertical moves do not have to compose an entire row at once.
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .35f, behindFraction = .5f) }
+    // Keep the next channel composed. A taller reserved caption made 0.35 of the
+    // viewport too short to prepare that row before Down.
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
     val list = rememberLazyListState()
     val dockCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
     val dockState = rememberLazyListState()
@@ -216,7 +217,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 if (!homeActive) return false
                 val target = when {
                     favorites.isNotEmpty() -> initialFocus
-                    loading -> dockEntry
+                    loading -> inputsEntry
                     else -> editFavRequester
                 }
                 if (target.requestFocus()) return true
@@ -486,7 +487,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         { inspection.firstFavoriteBounds = it }
                                                     } else null) { appClick(app) }
                                             }
-                                            item(key = editFavoritesKey, contentType = "action") {
+                                            if (!(loading && favorites.isEmpty())) item(key = editFavoritesKey, contentType = "action") {
                                                 MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
                                                     modifier = Modifier.glassTarget().focusRequester(editFavRequester)) {
                                                     focusedRow = favoritesKey
@@ -536,17 +537,19 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             }
         }
     }
-    LaunchedEffect(active, homeRequest, favorites.isNotEmpty()) {
+    LaunchedEffect(active, homeRequest, favorites.isNotEmpty(), loading) {
         // Home may arrive while a settings dialog still covers this retained
         // composition. Consume it only after Home becomes active.
         if (active && (handledHomeRequest != homeRequest ||
-                (!hadFavorites && favorites.isNotEmpty() && focusedRow == favoritesKey))) {
+                (!hadFavorites && favorites.isNotEmpty() && (focusedRow == favoritesKey || focusedRow == "header")))) {
             if (resetHome()) handledHomeRequest = homeRequest
-        } else if (active && loading && favorites.isEmpty() && focusedRow == favoritesKey) {
-            // Cold start has no app list yet. Focusing Edit favorites makes the dock
-            // jump when the real favorites arrive.
+        } else if (active && loading && favorites.isEmpty()) {
+            // Cold start has no app list yet. Edit favorites is hidden until that list arrives.
             focusedFavId = null
             title = "Your favorites"
+            if (focusedRow == favoritesKey) inputsEntry.requestFocus()
+        } else if (active && !loading && favorites.isEmpty() && focusedRow == "header") {
+            editFavRequester.requestFocus()
         }
         hadFavorites = favorites.isNotEmpty()
     }
