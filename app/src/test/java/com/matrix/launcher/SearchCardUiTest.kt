@@ -67,6 +67,7 @@ class SearchCardUiTest {
         assertEquals("title is clipped", full.bottom.value, clipped.bottom.value, 0.5f)
         assertTrue("title bottom ${clipped.bottom} exceeds the TV viewport", clipped.bottom <= 540.dp)
         assertTrue("title height ${clipped.bottom - clipped.top}", (clipped.bottom - clipped.top) >= 16.dp)
+        assertTrue("title width ${clipped.right - clipped.left}", (clipped.right - clipped.left) >= 80.dp)
 
         val movies = compose.onAllNodesWithText("Movie")
         movies.fetchSemanticsNodes().forEachIndexed { index, _ ->
@@ -86,6 +87,49 @@ class SearchCardUiTest {
         val summaryFull = summary.getUnclippedBoundsInRoot()
         assertEquals("summary is clipped", summaryFull.bottom.value, summaryClipped.bottom.value, 0.5f)
         assertTrue("summary bottom ${summaryClipped.bottom} exceeds the TV viewport", summaryClipped.bottom <= 540.dp)
+    }
+
+    @Test fun aiSummaryLeavesRoomForReadableSearchCards() {
+        compose.setContent {
+            MatrixTvTheme {
+                Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 28.dp)) {
+                    Box(Modifier.fillMaxWidth().height(48.dp))
+                    Box(Modifier.fillMaxWidth().height(60.dp))
+                    MatrixSearchResultsHeading(
+                        "10 titles found · deepseek-v4.1-flash (Neuralwatt)",
+                        "I researched Nayanthara's 2025-2026 slate, including her Telugu comeback and high-profile 2026 films.",
+                    )
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        MatrixMediaGrid(
+                            cards = cards,
+                            windowWidth = 960.dp,
+                            columns = 5,
+                            state = rememberLazyGridState(),
+                            restoreId = null,
+                            initial = remember { FocusRequester() },
+                            focused = { _, _ -> },
+                            open = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+        val summaryTitle = compose.onNodeWithText("AI discovery summary", useUnmergedTree = true)
+        val summaryBounds = summaryTitle.getBoundsInRoot()
+        assertTrue("summary panel grew to ${summaryBounds.bottom}", summaryBounds.bottom < 250.dp)
+
+        val title = compose.onNodeWithText("Dhandoraa", useUnmergedTree = true)
+        val clipped = title.getBoundsInRoot()
+        val full = title.getUnclippedBoundsInRoot()
+        assertEquals("title is clipped", full.right.value, clipped.right.value, 0.5f)
+        assertTrue("title width ${clipped.right - clipped.left} is too narrow to read", (clipped.right - clipped.left) >= 80.dp)
+        assertTrue("title bottom ${clipped.bottom} exceeds the TV viewport", clipped.bottom <= 540.dp)
+
+        val year = compose.onNodeWithText("2025 · IMDb 6.4", useUnmergedTree = true)
+        val yearClipped = year.getBoundsInRoot()
+        val yearFull = year.getUnclippedBoundsInRoot()
+        assertEquals("metadata is clipped", yearFull.right.value, yearClipped.right.value, 0.5f)
     }
 
     @Test fun pinnedListButtonShowsOneCheck() {

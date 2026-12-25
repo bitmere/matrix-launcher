@@ -809,7 +809,7 @@ private val summaryMarkerSize = 7.dp
 private val summaryMarkerGap = 8.dp
 
 @Composable
-private fun MatrixSearchResultsHeading(label: String, summary: String) {
+internal fun MatrixSearchResultsHeading(label: String, summary: String) {
     val title = stringResource(R.string.search_ai_summary_title)
     Column(Modifier.fillMaxWidth()) {
         Text(
@@ -835,7 +835,7 @@ internal fun searchCardTone(): HomeGlassPolicy.SolidTone {
 }
 
 @Composable
-private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modifier) {
+internal fun MatrixAiResultSummary(title: String, summary: String, modifier: Modifier) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val body = remember { FocusRequester() }
@@ -896,7 +896,7 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
                 shape,
             )
     ) {
-        MatrixBackdropSurface(panel = true) {
+        MatrixBackdropSurface(Modifier.fillMaxWidth(), panel = true, fillMax = false) {
             Column(
                 Modifier.fillMaxWidth().padding(summaryInnerPadding),
                 verticalArrangement = Arrangement.spacedBy(summaryGap),
