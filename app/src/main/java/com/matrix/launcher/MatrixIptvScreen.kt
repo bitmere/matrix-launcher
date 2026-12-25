@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.matrix.launcher.core.IptvPlaylist
+import com.matrix.launcher.core.IptvSources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,6 +76,19 @@ internal fun MatrixIptvScreen(
     }
 
     when {
+        page == "iptv-sources" -> MatrixMenu(
+            stringResource(R.string.iptv_sources_title),
+            IptvSources.PUBLIC.map { source ->
+                MatrixMenuItem(source.title, source.detail, selected = IptvLibrary.savedUrl(context) == source.url, id = source.id)
+            },
+            back,
+            stringResource(R.string.iptv_sources_help),
+        ) { index ->
+            val source = IptvSources.PUBLIC.getOrNull(index) ?: return@MatrixMenu
+            runCatching { IptvLibrary.saveUrl(context, source.url) }
+                .onSuccess { revision++; back() }
+                .onFailure { notice(it.message ?: urlInvalid) }
+        }
         page == "iptv-url" -> SettingsForm(
             stringResource(R.string.iptv_url_title),
             stringResource(R.string.iptv_url_help),
@@ -93,7 +107,10 @@ internal fun MatrixIptvScreen(
             stringResource(R.string.iptv_title),
             stringResource(R.string.iptv_description),
             buildList {
-                add(SettingAction(stringResource(R.string.iptv_url_title), source.ifBlank { stringResource(R.string.iptv_url_empty) }) {
+                add(SettingAction(stringResource(R.string.iptv_sources_title), source.ifBlank { stringResource(R.string.iptv_sources_detail) }) {
+                    push("iptv-sources")
+                })
+                add(SettingAction(stringResource(R.string.iptv_url_title), stringResource(R.string.iptv_url_detail)) {
                     push("iptv-url")
                 })
                 add(SettingAction(stringResource(R.string.iptv_file_title), stringResource(R.string.iptv_file_detail)) {

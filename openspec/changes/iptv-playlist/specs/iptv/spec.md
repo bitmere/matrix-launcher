@@ -2,12 +2,12 @@
 
 ### Requirement: IPTV uses a playlist the person provides
 
-Matrix SHALL offer IPTV only after the person saves an M3U playlist address or picks a playlist file. The launcher SHALL NOT ship channels or resolve streams.
+Matrix SHALL offer IPTV from a public playlist choice, a saved M3U playlist address, or a playlist file the person picks. The launcher SHALL NOT resolve streams or ship a paid-provider channel list.
 
 #### Scenario: No playlist saved
 - **Given** IPTV has no saved playlist
 - **When** the IPTV page opens
-- **Then** the page offers a playlist address and a playlist file, and it shows no channels
+- **Then** the page offers public playlists, a playlist address, and a playlist file, and it shows no channels
 
 ### Requirement: A channel opens in an installed player
 
