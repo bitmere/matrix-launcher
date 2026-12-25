@@ -648,7 +648,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                         LazyRow(
                             cacheWindow = rowCacheWindow,
                             contentPadding = PaddingValues(MatrixLayout.focusInset),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             items(recents, key = { it }) { item ->
@@ -684,7 +684,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                     Text(
                                         text = "· Discovering live trends…",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -701,7 +701,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 LazyRow(
                                     cacheWindow = rowCacheWindow,
                                     contentPadding = PaddingValues(MatrixLayout.focusInset),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     items(4) { idx ->
@@ -720,7 +720,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 LazyRow(
                                     cacheWindow = rowCacheWindow,
                                     contentPadding = PaddingValues(MatrixLayout.focusInset),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     items(suggestions, key = { it }) { suggestion ->
@@ -943,7 +943,11 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
             modifier.fillMaxWidth()
                 .padding(summaryOuterPadding)
                 .background(Color(tone.fill), shape)
-                .border(1.dp, foreground.copy(alpha = if (focused) 1f else .12f), shape)
+                .border(
+                    MatrixGlass.edgeWidth,
+                    if (focused) androidx.compose.ui.graphics.SolidColor(foreground) else glassMaterial.edgeLight,
+                    shape,
+                )
                 .padding(summaryInnerPadding),
             verticalArrangement = Arrangement.spacedBy(summaryGap),
             content = bodyContent
