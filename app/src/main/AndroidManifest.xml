@@ -26,6 +26,22 @@
             <data android:mimeType="*/*" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="rtsp" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="rtsps" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.CREATE_DOCUMENT" />
             <data android:mimeType="application/json" />
         </intent>
@@ -77,7 +93,7 @@
         <package android:name="com.tcl.settings" />
         <package android:name="com.amazon.tv.launcher" />
     </queries>
-    <application android:name=".MatrixComposeApplication" android:supportsRtl="false" android:label="@string/matrix_launcher_name" android:icon="@mipmap/matrix_launcher" android:banner="@drawable/matrix_banner" android:theme="@style/Theme.Matrix" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules">
+    <application android:name=".MatrixComposeApplication" android:supportsRtl="false" android:label="@string/matrix_launcher_name" android:icon="@mipmap/matrix_launcher" android:banner="@drawable/matrix_banner" android:theme="@style/Theme.Matrix" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="true">
         <receiver android:name=".HomeRecovery" android:exported="false" android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />

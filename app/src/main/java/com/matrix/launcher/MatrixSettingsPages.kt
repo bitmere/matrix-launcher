@@ -122,6 +122,7 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                 scope.reloadStatus.ifBlank { stringResource(R.string.settings_home_reload_detail) }, id = "reload") { if (!scope.loading) scope.refresh(true) })
             add(SettingAction(stringResource(R.string.settings_home_wallpapers_title), stringResource(R.string.settings_home_wallpapers_detail)) { scope.push("wallpapers") })
             add(SettingAction(stringResource(R.string.settings_home_integrations_title), stringResource(R.string.settings_home_integrations_detail)) { scope.push("integrations") })
+            add(SettingAction(stringResource(R.string.iptv_title), stringResource(R.string.iptv_settings_detail)) { scope.push("iptv") })
             add(SettingAction(stringResource(R.string.settings_home_remote_title), stringResource(R.string.settings_home_remote_detail)) { scope.push("home-control") })
             add(SettingAction(stringResource(R.string.settings_home_aot_title), stringResource(R.string.settings_home_aot_detail)) { scope.push("aot-control") })
             if (safeMode) {

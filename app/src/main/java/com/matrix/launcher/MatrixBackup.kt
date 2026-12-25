@@ -40,7 +40,7 @@ internal object MatrixBackup {
     /** A key is a secret when it starts with `ai_api_key`, or contains `token`, `password`, or `secret`. */
     fun isSecretKey(key: String): Boolean {
         val lower = key.lowercase(Locale.US)
-        return lower == MatrixPrefs.TMDB_API_KEY || lower.startsWith(MatrixPrefs.AI_API_KEY_PREFIX) ||
+        return lower == MatrixPrefs.TMDB_API_KEY || lower == MatrixPrefs.IPTV_PLAYLIST_URL || lower.startsWith(MatrixPrefs.AI_API_KEY_PREFIX) ||
             lower.startsWith(MatrixPrefs.AI_API_KEY_LEGACY) ||
             "token" in lower || "password" in lower || "secret" in lower
     }

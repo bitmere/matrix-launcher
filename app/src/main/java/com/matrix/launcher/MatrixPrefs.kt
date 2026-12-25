@@ -51,6 +51,9 @@ internal object MatrixPrefs {
     // Media / title opening
     const val MEDIA_TITLE_APP = "media_title_app"
 
+    // IPTV playlist address. Treated as a secret because it often contains a login.
+    const val IPTV_PLAYLIST_URL = "iptv_playlist_url"
+
     // Home control / remote
     const val MATRIX_HOME_REDIRECT = "matrix_home_redirect"
     const val MATRIX_HOME_KEY_FILTER = "matrix_home_key_filter"

@@ -260,4 +260,27 @@
     <string name="settings_safe_mode_on">Safe mode on. Restarting Home…</string>
     <string name="settings_safe_mode_off">Safe mode off. Restarting Home…</string>
     <string name="settings_backup_partial_failure">Settings could not be restored. The theme may already have been restored.</string>
+
+    <!-- IPTV: user playlist, player handoff -->
+    <string name="iptv_title">IPTV</string>
+    <string name="iptv_settings_detail">Channels from a playlist you provide</string>
+    <string name="iptv_description">Matrix lists channels from your playlist and opens each one in an installed player. It does not include channels or play the stream.</string>
+    <string name="iptv_url_title">Playlist address</string>
+    <string name="iptv_url_help">Enter the http or https address of an M3U playlist. The address stays on this TV and is left out of backups.</string>
+    <string name="iptv_url_field">Playlist address</string>
+    <string name="iptv_url_empty">Not set</string>
+    <string name="iptv_url_invalid">Enter an http or https playlist address.</string>
+    <string name="iptv_file_title">Playlist file</string>
+    <string name="iptv_file_detail">Choose an M3U file on this TV</string>
+    <string name="iptv_channels_title">Channels</string>
+    <string name="iptv_channels_detail">Open the channel list</string>
+    <string name="iptv_all_channels">All channels</string>
+    <string name="iptv_reload_title">Reload playlist</string>
+    <string name="iptv_reload_detail">Download or reread the saved playlist</string>
+    <string name="iptv_remove_title">Remove playlist</string>
+    <string name="iptv_remove_detail">Clear the saved playlist from this TV</string>
+    <string name="iptv_loading">Loading playlist…</string>
+    <string name="iptv_load_failed">The playlist could not be loaded.</string>
+    <string name="iptv_empty">No channels are available.</string>
+    <string name="iptv_no_player">No installed player can open this channel.</string>
 </resources>
