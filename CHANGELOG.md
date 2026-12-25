@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.8 — stable
+
+- **Readable What's new**: the update notes screen shows changelog titles in bold and each item as a normal bullet, instead of printing the markdown markers.
+
 ## 3.2.7 — stable
 
 - **Uniform media cards**: Search, AI Discovery, combined source search, and lists use the Card size setting for column count and poster width. Each card is as wide as its poster, with a two-line title, one-line year and rating, and one-line description. Long text ends in an ellipsis, and missing lines keep their height so rows stay aligned.
