@@ -115,7 +115,7 @@ class SearchCardUiTest {
                 }
             }
         }
-        val summaryTitle = compose.onNodeWithText("AI discovery summary", useUnmergedTree = true)
+        val summaryTitle = compose.onNodeWithText("I researched", substring = true, useUnmergedTree = true)
         val summaryBounds = summaryTitle.getBoundsInRoot()
         assertTrue("summary panel grew to ${summaryBounds.bottom}", summaryBounds.bottom < 250.dp)
 
