@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Mutex
@@ -47,7 +48,20 @@ internal suspend fun <T : Any> collectToolbarWarps(
         publishedRequest = null
         if (next == null || !allowed) return@collectLatest
 
-        val frame = prepare(next) ?: return@collectLatest
+        // A busy AGSL slot, readback timeout, or transient frost miss returns null.
+        // Retry while this request is still current so the lens can appear after frost.
+        var frame: T? = null
+        var misses = 0
+        while (frame == null && misses < 8) {
+            coroutineContext.ensureActive()
+            if (request() != next || !canPrepare(next)) return@collectLatest
+            frame = prepare(next)
+            if (frame == null) {
+                misses++
+                delay(40L * misses)
+            }
+        }
+        if (frame == null) return@collectLatest
         var published = false
         try {
             coroutineContext.ensureActive()

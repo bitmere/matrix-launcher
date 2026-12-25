@@ -3,6 +3,8 @@ package com.matrix.launcher
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Box
@@ -130,12 +132,15 @@ private fun rememberChromeTone(
     map: HomeChromeSamples?, crop: State<HomeCrop?>, scrolling: () -> Boolean,
     preferred: Int, tint: Int, fallback: Int, tintStrength: Double, toolbar: Boolean = false,
 ): Pair<HomeCrop, HomeGlassPolicy.ChromeTone>? {
-    if (map == null) return null
     val solution = remember(map, preferred, tint, fallback, tintStrength, toolbar) {
         mutableStateOf<Pair<HomeCrop, HomeGlassPolicy.ChromeTone>?>(null)
     }
     val scrollingNow by rememberUpdatedState(scrolling)
     LaunchedEffect(map, solution) {
+        if (map == null) {
+            solution.value = null
+            return@LaunchedEffect
+        }
         snapshotFlow { crop.value.takeUnless { scrollingNow() } }.collectLatest { bounds ->
             if (bounds != null && solution.value?.first != bounds) {
                 solution.value = withContext(Dispatchers.Default) {
@@ -144,7 +149,7 @@ private fun rememberChromeTone(
             }
         }
     }
-    return solution.value
+    return if (map == null) null else solution.value
 }
 
 /** Requests a new raster only when the held source, relative crop or lens configuration changes. */
@@ -205,17 +210,38 @@ internal fun HomeDockGlass(
         dockChrome,
         crop, scrolling, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
     )
-    val rim = Color(dockTone?.second?.rim ?: preferred)
     val visible = LocalMatrixSurfaceVisible.current
     val cornerPx = with(LocalDensity.current) { MatrixGlass.toolbarCorner.toPx() }
     // The dock moves with the list. Only prepare a lens after its bounds settle.
     val backend = toolbarWarpBackend(LocalMatrixCapabilities.current.material, android.os.Build.VERSION.SDK_INT)
         .takeIf { visible && dockFrost != null }
     val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, quickActions = false)
+    val warpChrome = remember(lens) { lens?.samples?.withDim(HomeGlassPolicy.chromeDim) }
+    val warpTone = rememberChromeTone(
+        warpChrome,
+        crop, scrolling, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
+    )
+    val solved = if (lens != null && warpTone?.first == lens.request.crop) warpTone else dockTone
+    val rim = Color(solved?.second?.rim ?: preferred)
     val light = remember { GlassLight() }
-    Box(modifier.onGloballyPositioned { if (!scrolling()) crop.value = it.homeCrop(backdrop) }
-        .homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
-            fill, rim, shadow = true, warp = lens),
+    val scrollingNow by rememberUpdatedState(scrolling)
+    var dockCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(backdrop) {
+        snapshotFlow { scrollingNow() }.collect { moving ->
+            val coordinates = dockCoordinates
+            if (!moving && coordinates != null && coordinates.isAttached) {
+                crop.value = coordinates.homeCrop(backdrop)
+            }
+        }
+    }
+    val solidFill = Color(GlassContrast.contrastingBase(preferred))
+    Box(modifier.onGloballyPositioned {
+        dockCoordinates = it
+        if (!scrollingNow()) crop.value = it.homeCrop(backdrop)
+    }.homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
+            fill, rim, shadow = true, warp = lens, fillForFrame = { size ->
+                homeChromeFrameFill(fill, solidFill, solved?.first, solved != null && !scrollingNow(), size)
+            }),
     ) {
         FocusLight(light, path)
         CompositionLocalProvider(LocalLight provides light) { content() }
@@ -259,11 +285,22 @@ internal fun Modifier.glassTarget(): Modifier {
 @Composable
 private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame?) {
     val motion = LocalMatrixCapabilities.current.transitions
+    val travel = if (motion) spring(
+        stiffness = MatrixFocusMotion.stiffness,
+        dampingRatio = MatrixFocusMotion.damping,
+        visibilityThreshold = MatrixFocusMotion.threshold,
+    ) else snap()
     val position = animateFloatAsState(
         tracker.center,
-        if (motion) androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f)
-        else androidx.compose.animation.core.snap(),
+        travel,
+        visibilityThreshold = MatrixFocusMotion.threshold,
         label = "Quick action lens",
+    )
+    val positionY = animateFloatAsState(
+        tracker.centerY,
+        travel,
+        visibilityThreshold = MatrixFocusMotion.threshold,
+        label = "Quick action lens y",
     )
     val source = LocalMatrixGlassSource.current
     val shaderMatrix = remember { android.graphics.Matrix() }
@@ -291,7 +328,7 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
             center = Offset(radius * .92f, radius * .86f), radius = radius)
         onDrawBehind {
             val x = size.width * position.value
-            val y = tracker.centerY.takeIf { it > 0f } ?: (8.dp.toPx() + radius)
+            val y = positionY.value.takeIf { it > 0f } ?: (8.dp.toPx() + radius)
             val travel = if (motion && size.width > 0f) kotlin.math.abs(tracker.center - position.value) else 0f
             val stretchX = (1f + travel * 0.45f).coerceAtMost(1.10f)
             val squeezeY = (1f / kotlin.math.sqrt(stretchX)).coerceAtLeast(0.95f)
@@ -300,7 +337,8 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
                 scale(stretchX, squeezeY, origin)
             }) {
                 val bitmap = lens?.bitmap
-                if (bitmap != null && source?.outgoing == null) {
+                if (bitmap != null) {
+                    paint.alpha = if (source?.outgoing != null) (source.fraction.value * 255).roundToInt().coerceIn(0, 255) else 255
                     val zoom = 1.30f
                     val scaleX = (size.width * zoom) / bitmap.width.coerceAtLeast(1)
                     val scaleY = (size.height * zoom) / bitmap.height.coerceAtLeast(1)
@@ -335,17 +373,23 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
 @Composable
 private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
     val motion = LocalMatrixCapabilities.current.transitions
-    if (path == HeaderTreatment.SOLID || !LocalMatrixSurfaceVisible.current || !motion) return
+    val visible = LocalMatrixSurfaceVisible.current
     val lightX = animateFloatAsState(
         tracker.center,
-        androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "Glass focus"
+        if (motion) spring(
+            stiffness = MatrixFocusMotion.stiffness,
+            dampingRatio = MatrixFocusMotion.damping,
+            visibilityThreshold = MatrixFocusMotion.threshold,
+        ) else snap(),
+        visibilityThreshold = MatrixFocusMotion.threshold,
+        label = "Glass focus",
     )
     val intensity = animateFloatAsState(
         if (tracker.hasFocus) 1f else 0f,
-        if (motion) tween(200) else androidx.compose.animation.core.snap(),
+        if (motion) tween(200) else snap(),
         label = "Glass light",
     )
+    if (path == HeaderTreatment.SOLID || !visible) return
     Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = size.height.coerceAtLeast(1f)
         val focusLight = Brush.radialGradient(

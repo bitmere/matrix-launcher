@@ -130,6 +130,10 @@ internal fun MatrixAiClient.postStream(
                 runCatching { JSONObject(payload) }.getOrNull()?.let(onEvent)
             }
             while (true) {
+                if (Thread.currentThread().isInterrupted) {
+                    conn.disconnect()
+                    throw java.io.InterruptedIOException("AI stream cancelled")
+                }
                 val line = reader.readLine() ?: break
                 totalBytes += line.length + 1
                 if (totalBytes > maxBytes) throw java.io.IOException("Stream response exceeded size limit")

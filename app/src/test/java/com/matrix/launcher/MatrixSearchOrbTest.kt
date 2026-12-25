@@ -114,6 +114,13 @@ class MatrixSearchOrbTest {
             CinemetaClient.validPosterUrl("https://image.tmdb.org/t/p/w342/abc.jpg"))
     }
 
+    @Test fun streamedToolNamesIgnoreRepeatedFullDeltas() {
+        assertEquals("web_search", mergeStreamedToolName("", "web_search"))
+        assertEquals("web_search", mergeStreamedToolName("web_search", "web_search"))
+        assertEquals("web_search", mergeStreamedToolName("web_", "web_search"))
+        assertEquals("web_search", mergeStreamedToolName("web", "_search"))
+    }
+
     @Test fun mergePosterFallbackBorrowsMissingPosterAndRating() {
         val primary = MediaCard("tmdb:1", "Film", "", "matrix-title://meta/movie/tmdb:1",
             "matrix", true, 0, 0, "2024", "Movie", "Why: great")

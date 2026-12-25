@@ -89,7 +89,7 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
                         item.artwork?.let { ImageRequest.Builder(context).data(it).size(256).crossfade(false).allowRgb565(true).build() }
                     }
                     val artLift = androidx.compose.animation.core.animateFloatAsState(
-                        if (focused && capabilities.transitions) MatrixLayout.cardFocusScale else 1f,
+                        if (focused) MatrixLayout.cardFocusScale else 1f,
                         if (capabilities.transitions) androidx.compose.animation.core.spring(
                             stiffness = MatrixFocusMotion.stiffness,
                             dampingRatio = MatrixFocusMotion.damping,

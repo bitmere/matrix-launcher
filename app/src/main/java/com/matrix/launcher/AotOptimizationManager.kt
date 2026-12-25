@@ -111,13 +111,12 @@ class AotPackageUpdateReceiver : BroadcastReceiver() {
                 val handler = CoroutineExceptionHandler { _, error ->
                     Log.w("MatrixAot", "Background AOT compile failed for $pkg", error)
                 }
+                // Finish the broadcast immediately. A speed compile routinely outlives the
+                // goAsync() timeout and would otherwise ANR or kill the launcher process.
                 CoroutineScope(SupervisorJob() + Dispatchers.IO + handler).launch {
-                    try {
-                        AotOptimizationManager.compilePackage(context, pkg)
-                    } finally {
-                        pending.finish()
-                    }
+                    AotOptimizationManager.compilePackage(context.applicationContext, pkg)
                 }
+                pending.finish()
             }
         }
     }

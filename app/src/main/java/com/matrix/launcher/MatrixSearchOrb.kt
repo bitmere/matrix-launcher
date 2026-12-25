@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,7 +38,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -50,7 +53,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -176,24 +178,9 @@ internal fun MatrixSearchOrbStage(
         if (isAi) searchStageIndex(progress) else 0
     }
     val colors = MaterialTheme.colorScheme
-    val tone = searchCardTone()
-    val foreground = Color(tone.foreground)
-    val muted = foreground.copy(alpha = 0.68f)
-    val pillRim = remember {
-        Brush.linearGradient(
-            0f to Color(0x78F4F9FF),
-            0.38f to Color(0x16FFFFFF),
-            0.70f to Color(0x2CBD99FE),
-            1f to Color(0x463186FF),
-        )
-    }
-    val activeDotBrush = remember {
-        Brush.horizontalGradient(
-            0f to Color(0xFF3186FF),
-            1f to Color(0xFF00B95C),
-        )
-    }
-    val pillFill = Color(GlassContrast.over(colors.onSurface.toArgb(), 0.08, tone.fill))
+    val foreground = colors.onSurface
+    val muted = colors.onSurfaceVariant
+    val accent = colors.primary
     val eyebrow = stringResource(
         if (isAi) R.string.search_progress_ai_discovery else R.string.search_progress_searching
     ).uppercase()
@@ -215,27 +202,27 @@ internal fun MatrixSearchOrbStage(
                 stage = stage,
             )
 
-            // Frosted hairline capsule eyebrow pill.
-            Box(
-                modifier = Modifier
-                    .background(pillFill, RoundedCornerShape(50))
-                    .border(0.6.dp, pillRim, RoundedCornerShape(50))
-                    .padding(horizontal = 14.dp, vertical = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            SearchProgressGlass(MatrixControlStyle.shape) {
                 Text(
                     text = eyebrow,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = foreground.copy(alpha = 0.90f),
+                    color = foreground,
                     maxLines = 1,
                 )
             }
 
+            val statusMotion = LocalMatrixCapabilities.current.transitions
             AnimatedContent(
                 targetState = statusText,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { h -> h / 3 })
-                        .togetherWith(fadeOut(tween(110)))
+                    if (statusMotion) {
+                        (fadeIn(tween(220)) + slideInVertically(tween(220)) { h -> h / 3 })
+                            .togetherWith(fadeOut(tween(110)))
+                    } else {
+                        androidx.compose.animation.EnterTransition.None
+                            .togetherWith(androidx.compose.animation.ExitTransition.None)
+                    }
                 },
                 label = "orbStatusHeadline",
             ) { msg ->
@@ -261,14 +248,14 @@ internal fun MatrixSearchOrbStage(
                             .height(6.dp)
                             .width(if (active) 24.dp else 6.dp)
                         Box(
-                            modifier = if (active) {
-                                dotModifier.background(activeDotBrush, CircleShape)
-                            } else {
-                                dotModifier.background(
-                                    if (completed) foreground.copy(alpha = 0.72f) else foreground.copy(alpha = 0.20f),
-                                    CircleShape,
-                                )
-                            }
+                            modifier = dotModifier.background(
+                                when {
+                                    active -> accent
+                                    completed -> foreground.copy(alpha = 0.72f)
+                                    else -> foreground.copy(alpha = 0.20f)
+                                },
+                                CircleShape,
+                            )
                         )
                     }
                 }
@@ -289,55 +276,67 @@ internal fun MatrixSearchOrbStage(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Live Liquid Glass streaming activity ticker (shows real MCP tools, web queries,
-            // reasoning/draft streaming counts, and incremental poster resolution).
+            // Live activity flow: real MCP tools, web queries, stream counts, and poster resolution.
             if (steps.size > 1 || (steps.size == 1 && !isAi)) {
                 val visibleSteps = steps.takeLast(4)
-                val tickerShape = MatrixCardDefaults.artworkShape
-                val tickerFill = Color(GlassContrast.over(colors.onSurface.toArgb(), 0.06, tone.fill))
-                    .copy(alpha = 0.92f)
-                val tickerRim = remember {
-                    Brush.linearGradient(
-                        0f to Color(0x46F4F9FF),
-                        0.38f to Color(0x10FFFFFF),
-                        1f to Color(0x2C3186FF),
-                    )
-                }
-                Column(
-                    modifier = Modifier
+                SearchProgressGlass(
+                    MatrixCardDefaults.artworkShape,
+                    Modifier
                         .widthIn(min = 320.dp, max = 660.dp)
                         .fillMaxWidth(0.72f)
-                        .padding(top = 2.dp)
-                        .background(tickerFill, tickerShape)
-                        .border(0.6.dp, tickerRim, tickerShape)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                        .padding(top = 2.dp),
                 ) {
-                    visibleSteps.forEachIndexed { index, rawStep ->
-                        val isLatest = index == visibleSteps.lastIndex
-                        val display = formatStreamStep(rawStep).removePrefix("✓ ").trim()
-                        val markedDone = !isLatest || rawStep.trim().startsWith("✓ ")
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = if (markedDone) "✓" else "●",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isLatest) Color(0xFF3186FF) else foreground.copy(alpha = 0.56f),
-                            )
-                            Text(
-                                text = display,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isLatest) foreground.copy(alpha = 0.94f) else foreground.copy(alpha = 0.62f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        visibleSteps.forEachIndexed { index, rawStep ->
+                            val isLatest = index == visibleSteps.lastIndex
+                            val display = formatStreamStep(rawStep).removePrefix("✓ ").trim()
+                            val markedDone = !isLatest || rawStep.trim().startsWith("✓ ")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (markedDone) "✓" else "●",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isLatest) accent else muted,
+                                )
+                                Text(
+                                    text = display,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isLatest) foreground else muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** Search progress chrome uses the same panel glass fill and hairline Fresnel rim as MatrixPanel. */
+@Composable
+private fun SearchProgressGlass(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val foreground = MaterialTheme.colorScheme.onSurface
+    val analysis = LocalMatrixGlassSource.current?.analysis ?: WallpaperAnalysis.Empty
+    val material = remember(analysis, foreground) { MatrixGlass.panelMaterial(analysis, foreground) }
+    Box(
+        modifier
+            .clip(shape)
+            .background(material.fillStops[1], shape)
+            .border(MatrixGlass.edgeWidth, material.edgeLight, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }
 
@@ -375,7 +374,7 @@ internal fun MatrixLiquidSiriOrb(
 
     val energyState = animateFloatAsState(
         targetValue = if (isAi) orbEnergyForStage(stage) else 0.85f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        animationSpec = if (animated) tween(durationMillis = 480, easing = FastOutSlowInEasing) else snap(),
         label = "auroraEnergy",
     )
 

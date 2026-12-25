@@ -357,6 +357,7 @@ public class HomeKeyService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         configLoader.cancel();
+        handler.removeCallbacksAndMessages(null);
         if (running == this) running = null;
         RemoteKeys.release(this);
         stopWaitingForUnlock();
@@ -546,8 +547,12 @@ public class HomeKeyService extends AccessibilityService {
         handler.removeCallbacks(openHomeRunnable);
         Intent open = new Intent(this, ComposeHomeActivity.class);
         if (!stockHomeStays()) open.setAction(Intent.ACTION_MAIN);
-        startActivity(open.addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        try {
+            startActivity(open.addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            android.util.Log.w("MatrixHome", "Home control could not open Matrix Home", unavailable);
+        }
     }
 
     /** stock_home_redirect while Android's Home is still the stock launcher (launcherx on Google TV outranks this

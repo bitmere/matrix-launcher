@@ -851,6 +851,26 @@ class MatrixSearchTest {
         assertEquals("Accurate snippet belonging strictly to result two.", parsed[0].snippet)
     }
 
+    @Test fun exactCatalogMatchRejectsSequelPrefixCollisions() {
+        val parent = MediaCard("cinemeta:tt1392170", "The Hunger Games", "", "", metadata = "2012")
+        val sequel = MediaCard("cinemeta:tt1951264", "The Hunger Games: Catching Fire", "", "", metadata = "2013")
+        val cards = listOf(parent, sequel)
+        assertEquals(sequel, pickExactCatalogMatch(cards, cleanTitle("The Hunger Games: Catching Fire"), "2013"))
+        assertEquals(parent, pickExactCatalogMatch(cards, cleanTitle("The Hunger Games"), "2012"))
+        assertNull(pickExactCatalogMatch(listOf(parent), cleanTitle("The Hunger Games: Catching Fire"), "2013"))
+    }
+
+    @Test fun unresolvedAiCardUsesMetahubPosterWhenImdbIdIsPresent() {
+        val repo = MatrixSearchRepository(FakeSharedPreferences())
+        val card = repo.buildAiCard(
+            AiRecommendation("Known Film", "2024", "movie", "Recommended pick", "tt0133093"),
+            resolvedCard = null,
+            currentCalYear = 2026
+        )
+        assertEquals("https://images.metahub.space/poster/medium/tt0133093/img.jpg", card.image)
+        assertTrue(card.link.contains("tt0133093"))
+    }
+
     @Test fun unresolvableAiCardEmitsEmptyLinkInsteadOfBogusTmdbZero() {
         val repo = MatrixSearchRepository(FakeSharedPreferences())
         val card = repo.buildAiCard(
