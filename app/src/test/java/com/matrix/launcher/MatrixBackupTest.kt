@@ -36,6 +36,7 @@ class MatrixBackupTest {
         assertTrue(MatrixBackup.isSecretKey("ai_api_key"))
         assertTrue(MatrixBackup.isSecretKey("refresh_token"))
         assertTrue(MatrixBackup.isSecretKey("tmdb_api_key"))
+        assertTrue(MatrixBackup.isSecretKey("iptv_playlist_url"))
         assertFalse(MatrixBackup.isSecretKey("favorites"))
     }
 

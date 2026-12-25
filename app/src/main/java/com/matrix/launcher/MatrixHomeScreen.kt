@@ -231,6 +231,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         page == "wallpapers" || page.startsWith("wallpaper-") -> MatrixWallpaperScreen(page, repository, windowWidth, ::push, ::back, wallpaperChanged, notice)
                         page.startsWith("home-") -> MatrixHomeControlScreen(page, repository, ::push, ::back, open, notice)
                         page == "search" -> MatrixSearchScreen(repository, windowWidth, ::back, { push("integrations") }, ::activate)
+                        page == "iptv" || page.startsWith("iptv-") -> MatrixIptvScreen(page, ::push, ::back, open, notice)
                         page == "integrations" || page == "media-app" || page == "catalog" || page.startsWith("tmdb") || page.startsWith("ai") -> MatrixIntegrationsScreen(page, repository, ::push, ::back)
                         else -> when (page) {
                         // Home settings pages are data-driven: see matrixHomeSettingsPages
