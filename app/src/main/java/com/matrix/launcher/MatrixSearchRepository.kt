@@ -332,6 +332,36 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
         return@withContext localSearchPage(result.cards, safePage, result.aiSummary)
     }
 
+    /** Title search across every ready catalog provider. AI Discovery stays a separate prompt search. */
+    suspend fun searchAllPage(rawQuery: String, page: Int = 1, onProgress: ((String) -> Unit)? = null, forceRefresh: Boolean = false): SearchPage = withContext(Dispatchers.IO) {
+        val sources = providers().filter { it != MatrixSearchProvider.AI }
+        require(sources.isNotEmpty()) { "Enable and configure a catalog provider in Settings → Integrations." }
+        val query = rawQuery.trim().replace(WHITESPACE_REGEX, " ")
+        require(query.length in 2..120) { "Enter 2–120 characters." }
+        val safePage = page.coerceAtLeast(1)
+        val key = "ALL:" + query.lowercase(java.util.Locale.ROOT)
+        cachedSearchEntry(key, forceRefresh)?.let { return@withContext localSearchPage(it.cards, safePage, "") }
+        onProgress?.invoke("Searching ${sources.joinToString(", ") { it.title }}…")
+        val groups = kotlinx.coroutines.coroutineScope {
+            sources.map { source ->
+                async(Dispatchers.IO) {
+                    runCatching { search(source, query, onProgress = null, forceRefresh = forceRefresh) }
+                        .getOrElse { failure ->
+                            if (failure is CancellationException) throw failure
+                            emptyList()
+                        }
+                }
+            }.map { it.await() }
+        }
+        currentCoroutineContext().ensureActive()
+        val cards = mergeSearchCards(groups)
+        if (cards.isNotEmpty()) {
+            addRecentSearch(query)
+            synchronized(cache) { cache[key] = Cached(System.currentTimeMillis(), cards) }
+        }
+        localSearchPage(cards, safePage, "")
+    }
+
     private suspend fun simklPage(query: String, page: Int, onProgress: ((String) -> Unit)? = null): Pair<List<MediaCard>, Boolean> = simklGate.withLock {
         try {
             onProgress?.invoke("Searching SIMKL (page $page)…")
@@ -510,7 +540,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             }
             return resolvedCard.copy(
                 metadata = finalMetadata,
-                mediaType = "AI Pick",
+                mediaType = if (rec.type == "series") "Series" else "Movie",
                 summary = "Why: " + rec.reason.ifBlank { resolvedCard.summary }
             )
         } else {
@@ -531,7 +561,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
                 position = 0L,
                 duration = 0L,
                 metadata = metaStatus,
-                mediaType = "AI Pick",
+                mediaType = if (rec.type == "series") "Series" else "Movie",
                 summary = "Why: ${rec.reason}"
             )
         }
@@ -702,7 +732,7 @@ internal class MatrixSearchRepository(private val prefs: SharedPreferences, priv
             position = 0L,
             duration = 0L,
             metadata = (year.ifBlank { "Movie" } + ratingSuffix).trim(),
-            mediaType = "AI Pick",
+            mediaType = if (rec.type == "series") "Series" else "Movie",
             summary = "Why: " + rec.reason,
             simklReference = simklRef
         )
@@ -788,7 +818,7 @@ internal fun tmdbCards(response: JSONObject): List<MediaCard> = buildList {
         if (kind !in listOf("movie", "tv") || id <= 0) continue
         val link = MediaLinks.title(if (kind == "movie") "movie" else "series", "tmdb:$id")
         val path = if (item.isNull("poster_path")) "" else item.optString("poster_path")
-        val image = if (path.matches(TMDB_POSTER_PATH_REGEX)) "https://image.tmdb.org/t/p/w342$path" else ""
+            val image = if (path.matches(TMDB_POSTER_PATH_REGEX)) "https://image.tmdb.org/t/p/w342$path" else ""
         val name = item.optString(if (kind == "movie") "title" else "name", "Untitled")
         val date = item.optString(if (kind == "movie") "release_date" else "first_air_date", "")
         val year = date.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }
@@ -853,6 +883,40 @@ internal fun localSearchPage(cards: List<MediaCard>, page: Int, summary: String)
     val from = ((safePage - 1L) * SEARCH_PAGE_SIZE).coerceAtMost(cards.size.toLong()).toInt()
     val end = from + minOf(SEARCH_PAGE_SIZE, cards.size - from)
     return SearchPage(cards.subList(from, end).toList(), safePage, end < cards.size, summary)
+}
+
+/** Same title, year, and kind from different catalogs collapse to one card. */
+internal fun searchCardIdentity(card: MediaCard): String {
+    val year = card.metadata.substringBefore("\n").substringBefore(" · ").filter(Char::isDigit).take(4)
+    val kind = if (card.mediaType.contains("series", ignoreCase = true)) "series" else "movie"
+    return cleanTitle(card.title) + "|" + year + "|" + kind
+}
+
+internal fun richerSearchCard(current: MediaCard, candidate: MediaCard): MediaCard {
+    fun score(card: MediaCard): Int =
+        (if (card.image.isNotBlank()) 4 else 0) +
+            (if (extractRatingBadge(card.metadata) != null) 2 else 0) +
+            (if (card.summary.isNotBlank()) 1 else 0) +
+            (if (card.link.contains("/tt")) 1 else 0)
+    val winner = if (score(candidate) > score(current)) candidate else current
+    val other = if (winner === candidate) current else candidate
+    return winner.copy(
+        image = winner.image.ifBlank { other.image },
+        metadata = if (extractRatingBadge(winner.metadata) != null) winner.metadata else winner.metadata.ifBlank { other.metadata },
+        summary = winner.summary.ifBlank { other.summary },
+        simklReference = winner.simklReference.ifBlank { other.simklReference },
+    )
+}
+
+/** Catalog results stay first; later providers only fill gaps or add titles the catalog missed. */
+internal fun mergeSearchCards(groups: List<List<MediaCard>>): List<MediaCard> {
+    val merged = LinkedHashMap<String, MediaCard>()
+    for (card in groups.flatten()) {
+        val key = searchCardIdentity(card)
+        val existing = merged[key]
+        merged[key] = if (existing == null) card else richerSearchCard(existing, card)
+    }
+    return merged.values.toList()
 }
 
 /** Keeps the primary provider card when it matched, borrowing missing poster/rating/SIMKL data from Cinemeta. */

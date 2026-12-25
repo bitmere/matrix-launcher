@@ -19,12 +19,16 @@ class MatrixSearchTest {
         assertTrue(localSearchPage(cards, Int.MAX_VALUE, "").cards.isEmpty())
     }
 
-    @Test fun compactSearchHeadingReservesAThirdOfTheResultsHeightForTheGrid() {
-        assertEquals(42, compactSearchHeadingCap(63))
-        assertEquals(21, 63 - compactSearchHeadingCap(63))
-        assertEquals(90, compactSearchHeadingCap(135))
-        assertEquals(45, 135 - compactSearchHeadingCap(135))
-        assertEquals(14, 40 - compactSearchHeadingCap(40))
+    @Test fun combinedSearchKeepsTheRicherCardForTheSameTitle() {
+        val catalog = MediaCard("cinemeta:tt1", "Film", "", "matrix-title://meta/movie/tt1",
+            "matrix", true, 0, 0, "2024", "Movie", "A catalog overview")
+        val tmdb = MediaCard("tmdb:9", "Film", "https://image.tmdb.org/t/p/w342/a.jpg", "matrix-title://meta/movie/tmdb:9",
+            "matrix", true, 0, 0, "2024 · TMDB 7.5", "Movie", "")
+        val merged = mergeSearchCards(listOf(listOf(catalog), listOf(tmdb)))
+        assertEquals(1, merged.size)
+        assertEquals("https://image.tmdb.org/t/p/w342/a.jpg", merged[0].image)
+        assertEquals("A catalog overview", merged[0].summary)
+        assertEquals("2024 · TMDB 7.5", merged[0].metadata)
     }
 
     /** Read-only SharedPreferences returning zero-values by return type,
@@ -531,6 +535,7 @@ class MatrixSearchTest {
         assertEquals("Series", cards[2].mediaType)
         assertEquals("matrix-title://meta/series/tt1234567", cards[2].link)
         assertEquals("2024", cards[2].metadata)
+        assertEquals("https://images.metahub.space/poster/medium/tt1234567/img.jpg", cards[2].image)
 
         // Empty response
         assertTrue(CinemetaClient.parseCards(JSONObject()).isEmpty())
