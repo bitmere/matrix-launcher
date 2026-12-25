@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -480,7 +481,9 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         scale = MatrixCardDefaults.scale(),
         image = {
             if (home == null || captions == null) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { artwork(Modifier.width(artworkWidth)) }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    artwork(Modifier.width(artworkWidth).testTag("media-poster"))
+                }
             } else {
                 HomeMediaCardContent(home, artworkWidth, frameAspect, artwork, title, details)
             }

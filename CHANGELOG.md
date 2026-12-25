@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.9 — stable
+
+- **Search posters and captions**: AI Discovery posters stay at the Card size. The year and the one-line reason under each poster stay inside the search panel, instead of falling below the visible area.
+
 ## 3.2.8 — stable
 
 - **Readable What's new**: the update notes screen shows changelog titles in bold and each item as a normal bullet, instead of printing the markdown markers.

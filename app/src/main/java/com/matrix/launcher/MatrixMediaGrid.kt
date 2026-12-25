@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 
@@ -21,6 +22,32 @@ internal fun gridArtworkLimit(height: androidx.compose.ui.unit.Dp, portrait: Boo
     val available = (height - 40.dp - 110.dp * fontScale).coerceAtLeast(72.dp)
     return available * if (portrait) (2f / 3f) else (16f / 9f)
 }
+
+/** Caption block measured from the same text styles the card draws. */
+internal fun gridCaptionHeight(
+    titleLine: androidx.compose.ui.unit.Dp,
+    captionLine: androidx.compose.ui.unit.Dp,
+    titleLines: Int,
+    metadata: Boolean,
+    summary: Boolean,
+    compact: Boolean,
+): androidx.compose.ui.unit.Dp {
+    val padding = MatrixLayout.posterCaptionVerticalPadding * 2
+    if (compact) return titleLine + padding
+    var height = titleLine * titleLines.coerceAtLeast(1) + padding
+    if (metadata) height += captionLine + 3.dp
+    if (summary) height += captionLine
+    return height
+}
+
+/**
+ * Poster width follows the Card size and the column slot.
+ * A short grid keeps that poster and scrolls. It does not shrink the artwork to fit.
+ */
+internal fun gridPortraitPosterWidth(
+    preferredWidth: androidx.compose.ui.unit.Dp,
+    slotWidth: androidx.compose.ui.unit.Dp,
+): androidx.compose.ui.unit.Dp = gridPosterWidth(slotWidth, preferredWidth)
 
 /** Card size chooses the column count. The shared portrait width then fits inside that column. */
 internal fun gridMediaColumns(columns: Int): Int = columns.coerceIn(3, 6)
@@ -55,7 +82,8 @@ internal fun MatrixMediaGrid(
     BoxWithConstraints(modifier) {
         val portraitOnly = remember(cards) { cards.isNotEmpty() && cards.all { it.portrait } }
         val isWallpaperGrid = remember(cards) { cards.isNotEmpty() && cards.all { it.source == "matrix.wallpaper" } }
-        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val density = LocalDensity.current
+        val scale = density.fontScale
         val landscapeLimit = gridArtworkLimit(maxHeight, false, scale)
         val hasMetadata = remember(cards) { cards.any { it.metadata.isNotBlank() } }
         val hasSummary = remember(cards) { cards.any { it.summary.isNotBlank() } }
@@ -63,14 +91,15 @@ internal fun MatrixMediaGrid(
         // grid, including AI Discovery, Catalog, lists, and combined search, uses Card size.
         val count = if (isWallpaperGrid) 3 else gridMediaColumns(columns)
         val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 12.dp)
-        // Keep the title, metadata, and one-line description inside a short grid.
-        // A tall list still uses the Card size poster.
-        val captionReserve = if (isWallpaperGrid) 36.dp else 132.dp
-        val fittedPortrait = ((maxHeight - 16.dp - captionReserve).coerceAtLeast(72.dp) * (2f / 3f))
-        val portraitPoster = gridPosterWidth(
-            slotWidth,
-            minOf(MatrixLayout.preferredPortraitWidth(windowWidth, count), fittedPortrait),
+        val titleLine = with(density) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+        val captionLine = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+        val captionHeight = gridCaptionHeight(
+            titleLine, captionLine, titleLines = 1, hasMetadata, hasSummary, isWallpaperGrid,
         )
+        val gridPad = if (isWallpaperGrid) 16.dp else 8.dp
+        val preferredPortrait = MatrixLayout.preferredPortraitWidth(windowWidth, count)
+        val portraitPoster = gridPortraitPosterWidth(preferredPortrait, slotWidth)
+        val rowFits = portraitPoster * 1.5f + captionHeight + gridPad <= maxHeight
         MatrixScrollViewport {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(count),
@@ -85,9 +114,9 @@ internal fun MatrixMediaGrid(
                         isNav && event.type == KeyEventType.KeyDown &&
                             ComposeRevealPolicy.deferRepeat(event.nativeKeyEvent.repeatCount, state.isScrollInProgress)
                     },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isWallpaperGrid) 16.dp else 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(if (rowFits) 20.dp else 12.dp)
             ) {
                 itemsIndexed(cards, key = { _, card -> card.id }, contentType = { _, _ -> "media" }) { index, card ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
