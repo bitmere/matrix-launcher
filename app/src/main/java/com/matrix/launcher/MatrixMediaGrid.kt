@@ -63,13 +63,22 @@ internal fun MatrixMediaGrid(
         // grid, including AI Discovery, Catalog, lists, and combined search, uses Card size.
         val count = if (isWallpaperGrid) 3 else gridMediaColumns(columns)
         val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 12.dp)
-        // Keep the title, metadata, and one-line description inside a short grid.
-        // A tall list still uses the Card size poster.
-        val captionReserve = if (isWallpaperGrid) 36.dp else 132.dp
-        val fittedPortrait = ((maxHeight - 16.dp - captionReserve).coerceAtLeast(72.dp) * (2f / 3f))
+        // Keep the Card size poster whenever the title block fits under it.
+        // Shrink only when that poster would push the caption out of the grid.
+        val captionReserve = when {
+            isWallpaperGrid -> 36.dp
+            hasSummary -> 68.dp
+            hasMetadata -> 72.dp
+            else -> 52.dp
+        }
+        val preferredPortrait = MatrixLayout.preferredPortraitWidth(windowWidth, count)
+        val preferredHeight = preferredPortrait * 1.5f
+        val gridPad = if (isWallpaperGrid) 16.dp else 8.dp
+        val fittedPortrait = ((maxHeight - gridPad - captionReserve).coerceAtLeast(96.dp) * (2f / 3f))
         val portraitPoster = gridPosterWidth(
             slotWidth,
-            minOf(MatrixLayout.preferredPortraitWidth(windowWidth, count), fittedPortrait),
+            if (preferredHeight + gridPad + captionReserve <= maxHeight) preferredPortrait
+            else minOf(preferredPortrait, fittedPortrait),
         )
         MatrixScrollViewport {
             LazyVerticalGrid(
@@ -85,7 +94,7 @@ internal fun MatrixMediaGrid(
                         isNav && event.type == KeyEventType.KeyDown &&
                             ComposeRevealPolicy.deferRepeat(event.nativeKeyEvent.repeatCount, state.isScrollInProgress)
                     },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isWallpaperGrid) 16.dp else 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {

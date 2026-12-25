@@ -163,7 +163,8 @@ internal val LocalMatrixBackdrop = staticCompositionLocalOf<MatrixBackdropState?
 
 @Composable
 internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean = false, artworkBackdrop: Boolean = true,
-                                  backdropModifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+                                  backdropModifier: Modifier = Modifier, fillMax: Boolean = true,
+                                  content: @Composable BoxScope.() -> Unit) {
     val tier = LocalMatrixCapabilities.current.material
     val cheap = tier == MatrixMaterialQuality.CHEAP
     val panelBlurBehind = panel && dialogBlurEnabled(tier, LocalWindowInfo.current.isCrossWindowBlurEnabled)
@@ -216,7 +217,7 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
         }
     }
     val backdropDraw = Modifier.drawBehind { drawIntoCanvas { state.draw(it.nativeCanvas) } }
-    Box(modifier.fillMaxSize().onSizeChanged {
+    Box((if (fillMax) modifier.fillMaxSize() else modifier).onSizeChanged {
             state.size = it
             if (!panel && source != null) {
                 source.size = it
