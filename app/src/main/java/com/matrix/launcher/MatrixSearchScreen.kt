@@ -881,24 +881,29 @@ private fun MatrixAiResultSummary(title: String, summary: String, modifier: Modi
                     .then(if (expanded) Modifier.verticalScroll(scroll) else Modifier),
                 style = MaterialTheme.typography.bodySmall,
                 color = foreground,
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                maxLines = if (expanded) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
-    Column(
+    Box(
         modifier.fillMaxWidth()
             .padding(summaryOuterPadding)
-            .background(Color(tone.fill), shape)
+            .clip(shape)
             .border(
                 MatrixGlass.edgeWidth,
                 if (focused) androidx.compose.ui.graphics.SolidColor(foreground) else glassMaterial.edgeLight,
                 shape,
             )
-            .padding(summaryInnerPadding),
-        verticalArrangement = Arrangement.spacedBy(summaryGap),
-        content = bodyContent
-    )
+    ) {
+        MatrixBackdropSurface(panel = true) {
+            Column(
+                Modifier.fillMaxWidth().padding(summaryInnerPadding),
+                verticalArrangement = Arrangement.spacedBy(summaryGap),
+                content = bodyContent,
+            )
+        }
+    }
 }
 
 private const val MAX_SAVED_SEARCH_CARDS = 25

@@ -214,7 +214,12 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             repeat(3) {
                 withFrameNanos { }
                 if (!homeActive) return false
-                if ((if (favorites.isEmpty()) editFavRequester else initialFocus).requestFocus()) return true
+                val target = when {
+                    favorites.isNotEmpty() -> initialFocus
+                    loading -> dockEntry
+                    else -> editFavRequester
+                }
+                if (target.requestFocus()) return true
             }
             return false
         } finally {
@@ -537,6 +542,11 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
         if (active && (handledHomeRequest != homeRequest ||
                 (!hadFavorites && favorites.isNotEmpty() && focusedRow == favoritesKey))) {
             if (resetHome()) handledHomeRequest = homeRequest
+        } else if (active && loading && favorites.isEmpty() && focusedRow == favoritesKey) {
+            // Cold start has no app list yet. Focusing Edit favorites makes the dock
+            // jump when the real favorites arrive.
+            focusedFavId = null
+            title = "Your favorites"
         }
         hadFavorites = favorites.isNotEmpty()
     }
@@ -645,6 +655,9 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                              onRowHeight: ((Int) -> Unit)?,
                              onFocus: (Int, MediaCard) -> Unit, click: (MediaCard) -> Unit, hold: (MediaCard) -> Unit, backHandled: () -> Unit) {
     val portraitOnly = remember(row.cards) { row.cards.isNotEmpty() && row.cards.all { it.portrait } }
+    val captionReserve = remember(row.cards) { homeRowCaptionReserve(row.cards) }
+    val reserveMeta = captionReserve.first
+    val reserveSummary = captionReserve.second
     val preferred = MatrixLayout.mediaWidth(width, portraitOnly, availableWidth, columns)
     val rowCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
     val state = rememberLazyListState()
@@ -695,6 +708,8 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                     .then(if (isRetained) Modifier.focusRequester(retained) else Modifier),
                     artworkWidth = if (portraitOnly) slotWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, availableWidth, columns),
                     onLongClick = if (isSeeAll) null else ({ hold(card) }),
+                    reserveMetaLine = reserveMeta,
+                    reserveSummaryLine = reserveSummary,
                     home = remember(rowViewportHeight, rowScrolling, bounds) {
                         HomeMediaCardLayout(rowViewportHeight, { null }, rowScrolling, bounds)
                     }) { click(card) }

@@ -3,6 +3,9 @@
 ## 3.2.8 — stable
 
 - **Readable What's new**: the update notes screen shows changelog titles in bold and each item as a normal bullet, instead of printing the markdown markers.
+- **Search cards and Home start**: a TV-sized Compose UI test showed search titles clipped below the viewport and Movie badges cut to "Mo…". Result cards now keep the title and rating fully visible. The AI summary uses panel glass and one line until expanded. Home no longer focuses Edit favorites while the app list is still loading.
+- **List pin button**: a pinned SIMKL list showed two checks, one from the selected button and one inside the "On Home ✓" label. The label is now "On Home", and the selected button keeps its single check.
+- **Home Down from See all**: a TV-sized UI test showed See all shorter than the poster beside it, so Down focused that previous card. Home row cards now keep the same caption height, and Down moves to the next row.
 
 ## 3.2.7 — stable
 

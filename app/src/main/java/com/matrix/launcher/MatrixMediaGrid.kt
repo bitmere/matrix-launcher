@@ -103,6 +103,7 @@ internal fun MatrixMediaGrid(
                             reserveMetaLine = hasMetadata && !isWallpaperGrid,
                             reserveSummaryLine = hasSummary && !isWallpaperGrid,
                             compactCaption = isWallpaperGrid,
+                            titleLines = 1,
                         ) { open(card) }
                     }
                 }
