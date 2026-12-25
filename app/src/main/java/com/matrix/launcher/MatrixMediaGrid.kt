@@ -22,22 +22,13 @@ internal fun gridArtworkLimit(height: androidx.compose.ui.unit.Dp, portrait: Boo
     return available * if (portrait) (2f / 3f) else (16f / 9f)
 }
 
-/**
- * Portrait posters keep the shared card-size width even when a short grid would
- * shrink them. Extra height may grow the poster up to the size ceiling and the
- * column slot. The card uses this same width, so the caption stays as wide as the image.
- */
+/** Card size chooses the column count. The shared portrait width then fits inside that column. */
+internal fun gridMediaColumns(columns: Int): Int = columns.coerceIn(3, 6)
+
 internal fun gridPosterWidth(
     slotWidth: androidx.compose.ui.unit.Dp,
     preferredWidth: androidx.compose.ui.unit.Dp,
-    heightLimit: androidx.compose.ui.unit.Dp,
-    ceiling: androidx.compose.ui.unit.Dp,
-): androidx.compose.ui.unit.Dp {
-    val slot = slotWidth.coerceAtLeast(1.dp)
-    val floor = preferredWidth.coerceAtMost(slot).coerceAtLeast(1.dp)
-    val grown = minOf(heightLimit, ceiling, slot)
-    return maxOf(floor, grown)
-}
+): androidx.compose.ui.unit.Dp = preferredWidth.coerceAtMost(slotWidth.coerceAtLeast(1.dp)).coerceAtLeast(1.dp)
 
 /** Shared results/list geometry and focus observation; neither surface owns a duplicate grid. */
 @Composable
@@ -65,22 +56,14 @@ internal fun MatrixMediaGrid(
         val portraitOnly = remember(cards) { cards.isNotEmpty() && cards.all { it.portrait } }
         val isWallpaperGrid = remember(cards) { cards.isNotEmpty() && cards.all { it.source == "matrix.wallpaper" } }
         val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-        val portraitLimit = gridArtworkLimit(maxHeight, true, scale)
         val landscapeLimit = gridArtworkLimit(maxHeight, false, scale)
-        val explanations = remember(cards) { cards.any { it.summary.startsWith("Why:") } }
         val hasMetadata = remember(cards) { cards.any { it.metadata.isNotBlank() } }
-        val userPosterWidth = MatrixLayout.preferredPortraitWidth(windowWidth, columns)
-        val count = if (explanations) columns.coerceIn(3, 4) else if (portraitOnly) MatrixLayout.fittingColumns(maxWidth, userPosterWidth, 12.dp) else columns.coerceIn(3, 6)
+        val hasSummary = remember(cards) { cards.any { it.summary.isNotBlank() } }
+        // Wallpaper galleries keep their own three-column landscape layout. Every media
+        // grid, including AI Discovery, Catalog, lists, and combined search, uses Card size.
+        val count = if (isWallpaperGrid) 3 else gridMediaColumns(columns)
         val slotWidth = MatrixLayout.cardWidth(maxWidth, count, 12.dp)
-        // AI explanations use 3–4 columns, so size those posters from the columns actually shown.
-        val sizeColumns = if (explanations) count else columns.coerceIn(3, 6)
-        val preferredPoster = if (explanations) MatrixLayout.preferredPortraitWidth(windowWidth, sizeColumns) else userPosterWidth
-        val portraitPoster = gridPosterWidth(
-            slotWidth,
-            preferredPoster,
-            portraitLimit,
-            MatrixLayout.portraitCeiling(sizeColumns, windowWidth),
-        )
+        val portraitPoster = gridPosterWidth(slotWidth, MatrixLayout.preferredPortraitWidth(windowWidth, count))
         MatrixScrollViewport {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(count),
@@ -118,6 +101,7 @@ internal fun MatrixMediaGrid(
                             artworkWidth = artworkWidth,
                             palette = gridPalette,
                             reserveMetaLine = hasMetadata && !isWallpaperGrid,
+                            reserveSummaryLine = hasSummary && !isWallpaperGrid,
                             compactCaption = isWallpaperGrid,
                         ) { open(card) }
                     }

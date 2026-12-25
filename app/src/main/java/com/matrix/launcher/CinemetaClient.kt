@@ -149,7 +149,8 @@ internal object CinemetaClient {
             val rawType = item.optString("type", fallbackType)
             val type = if (rawType == "series" || rawType == "tv") "series" else "movie"
             val name = item.optString("name", "Untitled").trim()
-            val poster = if (item.isNull("poster")) "" else validPosterUrl(item.optString("poster", ""))
+            val parsedPoster = if (item.isNull("poster")) "" else validPosterUrl(item.optString("poster", ""))
+            val poster = parsedPoster.ifBlank { "https://images.metahub.space/poster/medium/$id/img.jpg" }
             val releaseInfo = if (item.isNull("releaseInfo")) "" else item.optString("releaseInfo", "").trim()
             val imdbRating = if (item.isNull("imdbRating")) "" else item.optString("imdbRating", "").trim()
             val ratingSuffix = if (imdbRating.isNotBlank()) " · IMDb $imdbRating" else ""
