@@ -100,7 +100,8 @@ internal object CinemetaClient {
                                 }
                             }
                         }
-                        (bestMeta ?: metas.getJSONObject(0)) to 200
+                        val hit = bestMeta ?: if (year.isBlank()) metas.getJSONObject(0) else null
+                        hit to 200
                     } else null to 200
                 } else null to conn.responseCode
             } catch (_: Exception) {

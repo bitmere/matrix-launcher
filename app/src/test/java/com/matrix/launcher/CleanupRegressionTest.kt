@@ -107,6 +107,43 @@ class CleanupRegressionTest {
         }
     }
 
+    @Test fun updateCheckDoesNotWriteStateAfterDispose() = runBlocking {
+        val release = LatestRelease(
+            "3.1.0", 210, "$TEST_RELEASE_DOWNLOAD/$UPDATE_APK", 3,
+            "$TEST_RELEASE_DOWNLOAD/$UPDATE_CHECKSUM", "", ""
+        )
+        val started = CompletableDeferred<Unit>()
+        val releaseCheck = CompletableDeferred<Unit>()
+        val backend = object : UpdateBackend {
+            override val installedName = "3.0.5"
+            override fun canInstall() = true
+            override fun openSettings() = true
+            override suspend fun check(): UpdateCheckResult {
+                started.complete(Unit)
+                releaseCheck.await()
+                return UpdateCheckResult.Available(release)
+            }
+            override suspend fun download(release: LatestRelease, progress: (Long, Long?) -> Unit): File =
+                error("unused")
+            override fun install(file: File, release: LatestRelease, operation: String) =
+                InstallOutcome.Error("unused")
+        }
+        val scope = CoroutineScope(coroutineContext + Job())
+        val controller = UpdateCheckController(null, scope, backend)
+        try {
+            controller.check()
+            started.await()
+            controller.dispose()
+            releaseCheck.complete(Unit)
+            repeat(3) { scope.coroutineContext[Job]!!.children.toList().joinAll() }
+            assertTrue(controller.uiState is UpdateUiState.Checking)
+        } finally {
+            releaseCheck.complete(Unit)
+            controller.dispose()
+            scope.cancel()
+        }
+    }
+
     @Test fun settingsStateUnregisterStopsNotifications() {
         var registered: SharedPreferences.OnSharedPreferenceChangeListener? = null
         val prefs = Proxy.newProxyInstance(
