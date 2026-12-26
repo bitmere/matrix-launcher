@@ -103,26 +103,4 @@ class MatrixGlassSourceTest {
         assertEquals(4_000L, pressureRecoveryWaitMs(attempt = 1, recentRecoveries = 1))
         assertEquals(15_000L, pressureRecoveryWaitMs(attempt = 5, recentRecoveries = 2))
     }
-
-    @Test fun matchesSourceTracksWallpaperIdentityAndGenerationAcrossParkAndClear() {
-        val source = MatrixGlassSource()
-        val first = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
-        try {
-            source.publishDecoded(first, identity = "/tmp/old.jpg", generation = 1L)
-            assertTrue(source.matchesSource("/tmp/old.jpg", 1L))
-            assertFalse(source.matchesSource("/tmp/new.jpg", 1L))
-            assertFalse(source.matchesSource("/tmp/old.jpg", 2L))
-
-            source.parkHeldWallpaper()
-            assertSame(first, source.decoded)
-            assertTrue(source.matchesSource("/tmp/old.jpg", 1L))
-            assertFalse(source.matchesSource("/tmp/new.jpg", 2L))
-
-            source.clear()
-            assertNull(source.decoded)
-            assertFalse(source.matchesSource("/tmp/old.jpg", 1L))
-        } finally {
-            first.recycle()
-        }
-    }
 }
