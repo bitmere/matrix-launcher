@@ -70,7 +70,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     var inputs by remember { mutableStateOf<List<InputTarget>>(emptyList()) }
     var inputError by remember { mutableStateOf("") }
     var managedApp by remember { mutableStateOf<LaunchApp?>(null) }
-    var iptvPlayback by remember { mutableStateOf<Triple<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Int, String>?>(null) }
+    var iptvPlayback by remember { mutableStateOf<Triple<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Int, Map<String, String>>?>(null) }
     // Recomposition on settings changes is owned by the repository now: settingsState
     // exposes a StateFlow snapshot, so no SharedPreferences listener is needed here.
     val settingsSnapshot by repository.settingsState.snapshot.collectAsState()
@@ -297,8 +297,8 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         }
                         "data-credits" -> MatrixDataCredits(::back)
                         "licenses" -> MatrixLicenseScreen(::back)
-                        "iptv" -> IptvScreen(repository.iptv, ::back, { push("iptv-sources") }, notice) { queue, index, sourceName ->
-                            iptvPlayback = Triple(queue, index, sourceName)
+                        "iptv" -> IptvScreen(repository.iptv, ::back, { push("iptv-sources") }, notice) { queue, index, sourceNames ->
+                            iptvPlayback = Triple(queue, index, sourceNames)
                         }
                         "iptv-sources" -> IptvSourcesScreen(repository.iptv, ::back, { push("iptv-add") }, notice)
                         "iptv-add" -> IptvAddSourceScreen(repository.iptv, ::back, notice)
@@ -336,18 +336,19 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
             }
         }
     }
-    iptvPlayback?.let { (queue, startIndex, sourceName) ->
+    iptvPlayback?.let { (queue, startIndex, sourceNames) ->
         Dialog(
             onDismissRequest = { iptvPlayback = null },
             properties = androidx.compose.ui.window.DialogProperties(
                 usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
                 dismissOnBackPress = false,
             ),
         ) {
             IptvPlayerScreen(
                 queue = queue,
                 startIndex = startIndex,
-                sourceName = sourceName,
+                sourceNames = sourceNames,
                 repository = repository.iptv,
                 openExternal = open,
                 close = { iptvPlayback = null },

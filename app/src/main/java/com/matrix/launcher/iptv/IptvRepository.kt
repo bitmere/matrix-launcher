@@ -7,6 +7,9 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.matrix.launcher.core.IptvPlaylist
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,7 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal data class IptvLoadResult(
-    val source: IptvPlaylist.Source,
+    val source: IptvPlaylist.Source?,
     val channels: List<IptvPlaylist.Channel>,
     val fromCache: Boolean,
     val status: String,
@@ -40,6 +43,7 @@ internal class IptvRepository(
             val saved = prefs.getString(MatrixPrefs.IPTV_ACTIVE_SOURCE, null)
             val enabled = enabledSourceIds()
             return when {
+                saved == IptvPlaylist.ALL_ENABLED_SOURCE_ID && enabled.size > 1 -> IptvPlaylist.ALL_ENABLED_SOURCE_ID
                 !saved.isNullOrBlank() && saved in enabled && allSources().any { it.id == saved } -> saved
                 IptvPlaylist.DEFAULT_SOURCE_ID in enabled -> IptvPlaylist.DEFAULT_SOURCE_ID
                 else -> enabledSources().firstOrNull()?.id ?: IptvPlaylist.DEFAULT_SOURCE_ID
@@ -88,6 +92,16 @@ internal class IptvRepository(
     var preferredSubtitleLang: String
         get() = prefs.getString(MatrixPrefs.IPTV_SUBTITLE_LANG, "").orEmpty()
         set(value) { prefs.edit { putString(MatrixPrefs.IPTV_SUBTITLE_LANG, value) } }
+
+    /** Channel sort order; defaults to highest clarity (4K/1080p/720p/HD) first. */
+    var sortMode: IptvPlaylist.SortMode
+        get() = IptvPlaylist.SortMode.fromPref(prefs.getString(MatrixPrefs.IPTV_SORT_MODE, null))
+        set(value) { prefs.edit { putString(MatrixPrefs.IPTV_SORT_MODE, value.prefValue) } }
+
+    /** When true, hides cleartext http:// and [Geo-blocked] streams from the channel list. */
+    var hideUnplayable: Boolean
+        get() = prefs.getBoolean(MatrixPrefs.IPTV_HIDE_UNPLAYABLE, false)
+        set(value) { prefs.edit { putBoolean(MatrixPrefs.IPTV_HIDE_UNPLAYABLE, value) } }
 
     fun customSources(): List<IptvPlaylist.Source> {
         val raw = prefs.getString(MatrixPrefs.IPTV_CUSTOM_SOURCES, "[]").orEmpty()
@@ -174,6 +188,40 @@ internal class IptvRepository(
         return File(cacheDir, "$safe.m3u")
     }
 
+    suspend fun loadAllEnabledChannels(sources: List<IptvPlaylist.Source>, forceRefresh: Boolean = false): IptvLoadResult =
+        withContext(Dispatchers.IO) {
+            if (sources.isEmpty()) {
+                return@withContext IptvLoadResult(null, emptyList(), false, "No IPTV sources enabled.")
+            }
+            val results = coroutineScope {
+                sources.map { src -> async { loadChannels(src, forceRefresh) } }.awaitAll()
+            }
+            val seen = HashMap<String, IptvPlaylist.Channel>()
+            var anyFresh = false
+            var loadedSources = 0
+            for (result in results) {
+                if (result.channels.isNotEmpty()) {
+                    loadedSources++
+                    if (!result.fromCache) anyFresh = true
+                }
+                for (ch in result.channels) {
+                    val existing = seen[ch.streamUrl]
+                    if (existing == null || ch.resolutionRank > existing.resolutionRank) {
+                        seen[ch.streamUrl] = ch
+                    }
+                }
+            }
+            val combined = seen.values.toList()
+            val status = if (combined.isEmpty()) {
+                "No playable streams loaded from ${sources.size} enabled sources."
+            } else {
+                val hdCount = combined.count { it.isHd }
+                val hdPart = if (hdCount > 0) " · $hdCount HD/1080p+" else ""
+                "${combined.size} channels · $loadedSources/${sources.size} sources$hdPart"
+            }
+            IptvLoadResult(null, combined, !anyFresh, status)
+        }
+
     suspend fun loadChannels(source: IptvPlaylist.Source = activeSource(), forceRefresh: Boolean = false): IptvLoadResult =
         withContext(Dispatchers.IO) {
             val cached = cacheFile(source.id)
@@ -183,7 +231,7 @@ internal class IptvRepository(
                 if (!text.isNullOrBlank()) {
                     val parsed = IptvPlaylist.parse(text, source.id)
                     if (parsed.isNotEmpty()) {
-                        return@withContext IptvLoadResult(source, parsed, true, "${parsed.size} channels · cached")
+                        return@withContext IptvLoadResult(source, parsed, true, statusFor(parsed, "cached"))
                     }
                 }
             }
@@ -199,7 +247,7 @@ internal class IptvRepository(
                     )
                 }
                 writeCache(cached, downloaded)
-                IptvLoadResult(source, parsed, false, "${parsed.size} channels · updated")
+                IptvLoadResult(source, parsed, false, statusFor(parsed, "updated"))
             } catch (error: Exception) {
                 val stale = if (cached.isFile) runCatching { cached.readText(Charsets.UTF_8) }.getOrNull() else null
                 if (!stale.isNullOrBlank()) {
@@ -209,7 +257,7 @@ internal class IptvRepository(
                             source,
                             parsed,
                             true,
-                            "${parsed.size} channels · offline cache",
+                            statusFor(parsed, "offline cache"),
                         )
                     }
                 }
@@ -217,6 +265,12 @@ internal class IptvRepository(
                 IptvLoadResult(source, emptyList(), false, "Unable to load ${source.name}: $reason")
             }
         }
+
+    private fun statusFor(channels: List<IptvPlaylist.Channel>, freshness: String): String {
+        val hdCount = channels.count { it.isHd }
+        val hdPart = if (hdCount > 0) " · $hdCount HD/1080p+" else ""
+        return "${channels.size} channels$hdPart · $freshness"
+    }
 
     private fun writeCache(target: File, text: String) {
         runCatching {
@@ -261,7 +315,14 @@ internal class IptvRepository(
     fun externalPlayerIntent(channel: IptvPlaylist.Channel): Intent =
         Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(channel.streamUrl.toUri(), "video/*")
-            putExtra("title", channel.name)
+            putExtra("title", channel.displayName)
+            if (channel.userAgent.isNotBlank()) putExtra("http-user-agent", channel.userAgent)
+            if (channel.referrer.isNotBlank()) putExtra("http-referrer", channel.referrer)
+            val headers = buildList {
+                if (channel.userAgent.isNotBlank()) { add("User-Agent"); add(channel.userAgent) }
+                if (channel.referrer.isNotBlank()) { add("Referer"); add(channel.referrer) }
+            }
+            if (headers.isNotEmpty()) putExtra("headers", headers.toTypedArray())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 }

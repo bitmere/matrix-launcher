@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.18 — stable
+
+- **Visible playback info & reliable remote controls**: switch `IptvPlayerScreen` to `SURFACE_TYPE_TEXTURE_VIEW` inside an edge-to-edge full-screen `Dialog` so the HUD, info panel, subtitles, buffering pill, and error cards render reliably above video on every Android TV compositor; fix HUD auto-hide focus loss so `OK`, `Left`/`Right`, `Info`, `Menu`, `Captions`, and media keys always wake controls; add live ExoPlayer stream metadata (resolution, FPS, video/audio codec, channel layout, subtitle count, wall clock, and a toggleable **Info** panel).
+- **Instant return to search & filters**: pressing `Back`, `Menu`, or `Search` while scrolled down in **Live TV** or **IPTV sources** jumps straight back to the top and focuses the search/filter bar instead of exiting the screen, accompanied by a compact **↑ Filters** shortcut button whenever scrolled.
+- **Clarity-first sorting, richer 2-column grid & stream headers**: parse M3U resolution/quality tags (`4K`, `1080p`, `720p`, `HD`, `576p`, `480p`, `396p`, `360p`, `SD`), `[Geo-blocked]` / `[Not 24/7]` flags, `tvg-chno`, and `#EXTVLCOPT` (`http-user-agent` / `http-referrer`, applied per stream in ExoPlayer and external player intents); default to **1080p+ first** clarity sorting with one-tap cycling (`1080p+ first` → `A–Z` → `Favorites`); add an **All enabled** combined source view, **HD / 1080p+** and **Hide HTTP/Geo** filter chips, and a denser 2-column channel grid showing clean names, quality/status badges, and source labels.
+
 ## 3.2.17 — stable
 
 - **Telugu, Movies & FAST IPTV sources**: expand the curated free-to-air catalog to 23 verified HTTP-200 playlists including **Telugu** (`iptv-org` `tel.m3u`, 69 channels), **Samsung TV Plus · India** (204 channels), **Movies** (`iptv-org` + Free-TV curated), **Pluto TV** (466 channels), **Plex Live TV** (703 channels), **Samsung TV Plus · US** (593 channels), **Hindi**, **Tamil**, **Series**, **Classic**, and **Comedy**. Default enabled: Telugu, Samsung TV Plus · India, Movies (both), and News.

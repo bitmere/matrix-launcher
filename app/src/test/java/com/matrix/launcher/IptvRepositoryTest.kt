@@ -50,5 +50,16 @@ class IptvRepositoryTest {
         assertEquals("", repo.preferredSubtitleLang)
         repo.preferredSubtitleLang = "te"
         assertEquals("te", repo.preferredSubtitleLang)
+
+        assertEquals(IptvPlaylist.SortMode.CLARITY, repo.sortMode)
+        repo.sortMode = IptvPlaylist.SortMode.NAME
+        assertEquals(IptvPlaylist.SortMode.NAME, repo.sortMode)
+
+        assertFalse(repo.hideUnplayable)
+        repo.hideUnplayable = true
+        assertTrue(repo.hideUnplayable)
+
+        repo.activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
+        assertEquals(IptvPlaylist.ALL_ENABLED_SOURCE_ID, repo.activeSourceId)
     }
 }
