@@ -5,8 +5,10 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.provider.Settings
 import android.database.ContentObserver
 import android.os.Handler
@@ -17,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -48,6 +51,9 @@ internal class MatrixGlassSource {
     var key by mutableStateOf<GlassSourceKey?>(null)
     var analysis by mutableStateOf(WallpaperAnalysis.Empty)
     var decoded by mutableStateOf<Bitmap?>(null)
+    private var bakedDecoded: Bitmap? = null
+    private var bakedSource: Bitmap? = null
+    private var bakedDim: GlassDim? = null
     var decodedIdentity: String? = null
         private set
     var decodedGeneration: Long = -1L
@@ -78,9 +84,13 @@ internal class MatrixGlassSource {
     }
     fun clear() {
         outgoing = null; decoded = null; decodedIdentity = null; decodedGeneration = -1L
+        bakedDecoded = null; bakedSource = null; bakedDim = null
         blurred = null; key = null; analysis = WallpaperAnalysis.Empty
         homeFrost = null
     }
+
+    fun bakedFor(bitmap: Bitmap, dim: GlassDim): Bitmap? =
+        if (bakedSource === bitmap && bakedDim == dim && bakedDecoded?.isRecycled == false) bakedDecoded else null
 
     /** Drop frost and in-flight glass, but keep the decoded wallpaper for the next Home frame. */
     fun parkHeldWallpaper() {
@@ -165,8 +175,19 @@ internal class MatrixGlassSource {
         analysis: WallpaperAnalysis = this.analysis,
         identity: String? = this.decodedIdentity,
         generation: Long = this.decodedGeneration,
+        baked: Bitmap? = null,
+        dim: GlassDim? = null,
     ) {
         this.decoded = bitmap
+        if (baked != null && dim != null) {
+            this.bakedDecoded = baked
+            this.bakedSource = bitmap
+            this.bakedDim = dim
+        } else if (bakedSource !== bitmap) {
+            this.bakedDecoded = null
+            this.bakedSource = null
+            this.bakedDim = null
+        }
         this.decodedIdentity = identity
         this.decodedGeneration = generation
         this.analysis = analysis
@@ -176,12 +197,21 @@ internal class MatrixGlassSource {
         decodedIdentity == identity && decodedGeneration == generation
 
     fun publish(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap, analysis: WallpaperAnalysis,
-                wallpaper: HomeWallpaperMap, fade: Boolean) {
+                wallpaper: HomeWallpaperMap, fade: Boolean, baked: Bitmap? = null) {
         val previous = if (fade) blurred?.current else null
         check(blur.allocationByteCount + (previous?.allocationByteCount ?: 0) <= GlassBudget.outputBytes)
         outgoing = this.decoded?.takeIf { fade && it !== decoded &&
             it.allocationByteCount <= GlassBudget.decodedBytes && decoded.allocationByteCount <= GlassBudget.decodedBytes }
         this.key = key; this.decoded = decoded; this.decodedIdentity = key.identity; this.decodedGeneration = key.generation
+        if (baked != null) {
+            this.bakedDecoded = baked
+            this.bakedSource = decoded
+            this.bakedDim = key.dim
+        } else if (bakedSource !== decoded || bakedDim != key.dim) {
+            this.bakedDecoded = null
+            this.bakedSource = null
+            this.bakedDim = null
+        }
         this.analysis = analysis
         blurred = BackdropFrame(previous, blur)
         homeFrost = HomeFrost(HomeFrostPublication(key), decoded, blur, wallpaper)
@@ -225,7 +255,14 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
     val capabilities = LocalMatrixCapabilities.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val wallpaperTiming = LocalMatrixUiInspection.current?.wallpaperTiming
-    val source = remember(lifecycle) { MatrixGlassSource() }
+    val source = remember(lifecycle) {
+        MatrixGlassSource().apply {
+            val metrics = context.resources.displayMetrics
+            if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                size = IntSize(metrics.widthPixels, metrics.heightPixels)
+            }
+        }
+    }
     val fading by rememberUpdatedState(fadeFrost && capabilities.transitions)
     LaunchedEffect(source, fadeFrost, capabilities.transitions) {
         if (!fading) source.dropPreviousFrost()
@@ -302,35 +339,70 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             source.clear()
         }
         val fileStamp = if (picture == null) withContext(Dispatchers.IO) { WallpaperHoldCache.stamp(uri) } else null
-        if (source.decoded == null && picture == null && fileStamp != null) {
-            val held = withContext(Dispatchers.IO) { WallpaperHoldCache.load(context, uri, fileStamp) }
-            if (held != null && source.work.accepts(work) && source.decoded == null) {
-                source.publishDecoded(held, identity = uri, generation = generation)
+        val sharpCacheHit = picture == null && fileStamp != null &&
+            withContext(Dispatchers.IO) { WallpaperHoldCache.hasMatchingSharp(context, uri, fileStamp) }
+        if (source.decoded == null && picture == null && sharpCacheHit) {
+            wallpaperTiming?.decodeStarted()
+            val heldTriple = withContext(Dispatchers.IO) {
+                val heldSharp = WallpaperHoldCache.load(context, uri, fileStamp) ?: return@withContext null
+                val heldFrost = WallpaperHoldCache.loadFrost(context, key, fileStamp)
+                Triple(heldSharp, heldFrost, bakeWallpaperDim(heldSharp, key.dim))
+            }
+            if (heldTriple != null && source.work.accepts(work) && source.decoded == null) {
+                val (heldSharp, heldFrost, heldBaked) = heldTriple
+                if (heldFrost != null) {
+                    val map = HomeWallpaperMap(key.displayWidth, key.displayHeight, key.dim, heldFrost.bounds)
+                    source.publish(key, heldSharp, heldFrost.blur, heldFrost.analysis, map, fade = false, baked = heldBaked)
+                    source.fraction.snapTo(1f)
+                    wallpaperTiming?.decodeFinished()
+                    wallpaperTiming?.frostReady()
+                    return@LaunchedEffect
+                }
+                source.publishDecoded(heldSharp, identity = uri, generation = generation, baked = heldBaked, dim = key.dim)
+                wallpaperTiming?.decodeFinished()
+            } else {
                 wallpaperTiming?.decodeFinished()
             }
         }
         source.loadWallpaper(work, load = {
-            wallpaperTiming?.decodeStarted()
-            val bitmap = picture ?: withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
+            val publishedSharpAlready = source.decoded != null && source.matchesSource(uri, generation)
+            if (!publishedSharpAlready) wallpaperTiming?.decodeStarted()
+            val bitmap = if (picture != null) {
+                picture
+            } else if (publishedSharpAlready) {
+                source.decoded!!
+            } else {
+                withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
+            }
+            val baked = if (source.bakedFor(bitmap, key.dim) != null) {
+                source.bakedFor(bitmap, key.dim)
+            } else {
+                withContext(Dispatchers.Default) { bakeWallpaperDim(bitmap, key.dim) }
+            }
             withContext(Dispatchers.Main) {
-                if (picture != null) {
+                if (picture != null && !publishedSharpAlready) {
                     wallpaperTiming?.decodeFinished()
-                } else if (source.work.accepts(work) &&
-                    (source.decoded == null || !source.matchesSource(uri, generation))) {
-                    source.publishDecoded(bitmap, identity = uri, generation = generation)
+                } else if (!publishedSharpAlready && source.work.accepts(work)) {
+                    source.publishDecoded(bitmap, identity = uri, generation = generation, baked = baked, dim = key.dim)
                     wallpaperTiming?.decodeFinished()
                 }
             }
-            if (picture == null && fileStamp != null) {
+            if (picture == null && fileStamp != null && !sharpCacheHit) {
                 withContext(Dispatchers.IO) { WallpaperHoldCache.save(context, uri, bitmap, fileStamp) }
             }
-            withContext(Dispatchers.Default) {
+            val prepared = withContext(Dispatchers.Default) {
                 val colors = ArtworkColor.ambientColors(bitmap.toDrawable(context.resources))
                 val analysis = WallpaperAnalysis.from(ArtworkPalette(colors[0], colors[1]))
                 val blur = wallpaperBlur(bitmap, key.width, key.height, key.sourceRadiusPx)
                 val samples = homeWallpaperMap(bitmap, blur, key)
-                DecodedWallpaper(bitmap, blur, analysis, samples)
+                DecodedWallpaper(bitmap, blur, analysis, samples, baked)
             }
+            if (picture == null && fileStamp != null) {
+                withContext(Dispatchers.IO) {
+                    WallpaperHoldCache.saveFrost(context, key, fileStamp, prepared.blur, prepared.analysis, prepared.samples.frostBounds)
+                }
+            }
+            prepared
         }) { result ->
             source.fraction.snapTo(0f)
             coroutineContext.ensureActive()
@@ -338,7 +410,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
                 source.fraction.snapTo(1f)
                 return@loadWallpaper
             }
-            source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading)
+            source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading, baked = result.baked)
             wallpaperTiming?.frostReady()
             if (source.blurred?.previous != null) {
                 try {
@@ -375,4 +447,23 @@ internal fun pressureRecoveryWaitMs(attempt: Int, recentRecoveries: Int): Long =
 
 private data class DecodedWallpaper(
     val bitmap: Bitmap, val blur: Bitmap, val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap,
+    val baked: Bitmap? = null,
 )
+
+/** Pre-composites the wallpaper scrim once off the UI draw thread. */
+internal fun bakeWallpaperDim(bitmap: Bitmap, dim: GlassDim): Bitmap? {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+    if (bitmap.allocationByteCount > GlassBudget.decodedBytes) return null
+    return runCatching {
+        val copy = createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val buffer = Canvas(copy)
+        buffer.drawBitmap(bitmap, 0f, 0f, null)
+        val shade = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, bitmap.height.toFloat(),
+                dim.stops, null, Shader.TileMode.CLAMP)
+        }
+        buffer.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), shade)
+        copy.setHasAlpha(false)
+        copy
+    }.getOrNull()
+}

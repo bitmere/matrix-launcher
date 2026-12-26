@@ -8,10 +8,15 @@ import android.media.tv.TvInputManager
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /** Existing provider/cache/auth policies stay outside composition. Never reads the installed app's private data. */
 internal class ComposeHomeRepository(private val context: Context) {
@@ -48,6 +53,69 @@ internal class ComposeHomeRepository(private val context: Context) {
         if (result is coil.request.SuccessResult) ArtworkColor.ambientColors(result.drawable).let { ArtworkPalette(it[0], it[1]) }.also { colors.put(uri, it) } else null
     }
 
+    private val startupCacheFile = File(context.cacheDir, "home-startup-favorites.json")
+
+    /** Fast cold-start restore of saved favorites + labels without touching PackageManager or TV providers. */
+    suspend fun loadCachedFavorites(): HomeSnapshot? = withContext(Dispatchers.IO) {
+        if (!startupCacheFile.isFile) return@withContext null
+        runCatching {
+            val root = JSONObject(startupCacheFile.readText())
+            val items = root.optJSONArray("favorites") ?: return@runCatching null
+            if (items.length() == 0) return@runCatching null
+            val apps = ArrayList<LaunchApp>(items.length())
+            val ids = ArrayList<String>(items.length())
+            for (index in 0 until items.length()) {
+                val entry = items.optJSONObject(index) ?: continue
+                val id = entry.optString("id")
+                val title = entry.optString("title")
+                if (id.isNotBlank() && title.isNotBlank()) {
+                    apps.add(LaunchApp(id, title))
+                    ids.add(id)
+                }
+            }
+            if (apps.isEmpty()) null else HomeSnapshot(apps = apps, favorites = ids, status = "Loading Home…")
+        }.getOrNull()
+    }
+
+    private fun saveStartupFavorites(apps: List<LaunchApp>, favorites: List<String>) {
+        if (favorites.isEmpty()) {
+            runCatching { startupCacheFile.delete() }
+            return
+        }
+        val byId = apps.associateBy { it.id }
+        val array = JSONArray()
+        for (id in favorites) {
+            val app = byId[id] ?: continue
+            array.put(JSONObject().put("id", app.id).put("title", app.title))
+        }
+        runCatching {
+            val tmp = File(startupCacheFile.parentFile, "${startupCacheFile.name}.tmp")
+            tmp.writeText(JSONObject().put("favorites", array).toString())
+            if (!tmp.renameTo(startupCacheFile)) {
+                tmp.copyTo(startupCacheFile, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    /** Pre-warms cached favorite banners from disk in parallel (zero PackageManager/ApkAssets I/O). */
+    suspend fun preloadCachedFavoriteArtwork(ids: List<String>): List<String> = coroutineScope {
+        val missing = java.util.concurrent.CopyOnWriteArrayList<String>()
+        ids.distinct().map { id ->
+            async(Dispatchers.IO) {
+                if (artwork.loadDiskOnly(id) == null) missing.add(id)
+            }
+        }.awaitAll()
+        missing.toList()
+    }
+
+    /** Decodes any missing favorite banners in parallel off the main thread. */
+    suspend fun warmFavoriteArtwork(ids: List<String>) = coroutineScope {
+        ids.distinct().map { id ->
+            async(Dispatchers.IO) { artwork.get(id) }
+        }.awaitAll()
+    }
+
     suspend fun load(force: Boolean, publishLocal: suspend (HomeSnapshot) -> Unit): HomeSnapshot = withContext(Dispatchers.IO) {
         val (apps, favorites, result) = homeGate.withLock {
             val apps = installedApps()
@@ -57,6 +125,7 @@ internal class ComposeHomeRepository(private val context: Context) {
                 val array = JSONArray(prefs.getString(MatrixPrefs.FAVORITES, "[]"))
                 List(array.length()) { array.getString(it) }
             }.getOrDefault(emptyList()).filter { it in installedIds }
+            saveStartupFavorites(apps, favorites)
             val result = TvFeed.read(context, prefs.getStringSet(MatrixPrefs.SOURCES, emptySet()).orEmpty())
             Triple(apps, favorites, result)
         }
@@ -112,7 +181,10 @@ internal class ComposeHomeRepository(private val context: Context) {
         artwork.get(pkg)?.let { it.bitmap to it.accent }
     }
     fun cachedBanner(pkg: String?): Pair<Bitmap, Int>? = pkg?.let { artwork.peek(it)?.let { art -> art.bitmap to art.accent } }
-    fun saveFavorites(ids: List<String>) { prefs.edit { putString(MatrixPrefs.FAVORITES, JSONArray(ids).toString()) } }
+    fun saveFavorites(ids: List<String>) {
+        prefs.edit { putString(MatrixPrefs.FAVORITES, JSONArray(ids).toString()) }
+        appCatalogue?.second?.let { saveStartupFavorites(it, ids) }
+    }
     fun saveSimklRows(key: String, ids: Set<String>, prefix: String) {
         val hidden = prefs.getStringSet(MatrixPrefs.HIDDEN_ROWS, emptySet()).orEmpty() - ids.map { prefix + it }.toSet()
         prefs.edit { putStringSet(key, ids); putStringSet(MatrixPrefs.HIDDEN_ROWS, hidden); putBoolean(MatrixPrefs.SIMKL_HOME_ENABLED, true) }
