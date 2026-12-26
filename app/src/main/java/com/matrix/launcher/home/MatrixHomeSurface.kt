@@ -470,7 +470,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                     }
                                     Spacer(Modifier.height(favoriteGap))
                                     HomeDockGlass(rowGlass,
-                                        Modifier.padding(horizontal = MatrixLayout.dockTrayInset).onSizeChanged { dockHeight = it.height },
+                                        Modifier.padding(horizontal = MatrixLayout.dockTrayInset)
+                                            .heightIn(min = dockWidth * (9f / 16f) + MatrixLayout.dockInset * 2)
+                                            .onSizeChanged { dockHeight = it.height },
                                         scrolling = { list.isScrollInProgress }) {
                                         MatrixFocusRow(dockState, MatrixLayout.dockInset, dockWidth, "favorites",
                                             availableWidth = availableWidth - MatrixLayout.dockTrayInset * 2,
