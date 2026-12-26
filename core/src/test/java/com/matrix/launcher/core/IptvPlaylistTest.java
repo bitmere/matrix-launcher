@@ -83,4 +83,68 @@ public class IptvPlaylistTest {
             assertFalse(source.name.isEmpty());
         }
     }
+
+    @Test
+    public void parsesClarityFlagsVlcOptsAndSortsByClarityFirst() {
+        String m3u = "#EXTM3U\n"
+                + "#EXTINF:-1 tvg-id=\"Low.in@SD\" tvg-chno=\"101\" group-title=\"News\",Low Channel (360p)\n"
+                + "http://stream.example/low.m3u8\n"
+                + "#EXTINF:-1 tvg-id=\"Mid.in@SD\" group-title=\"News\",Mid Channel (720p)\n"
+                + "#EXTVLCOPT:http-user-agent=#EXTVLCOPT:http-user-agent=CustomUA/1.0\n"
+                + "#EXTVLCOPT:http-referrer=https://ref.example/\n"
+                + "https://stream.example/mid.m3u8\n"
+                + "#EXTINF:-1 tvg-id=\"Full.in@HD\" group-title=\"Movies\",Full Channel (1080p) [Geo-blocked]\n"
+                + "https://stream.example/full.m3u8\n"
+                + "#EXTINF:-1 tvg-id=\"HdTag.in@HD\" group-title=\"Movies\",Generic HD Channel\n"
+                + "https://stream.example/hd.m3u8\n"
+                + "#EXTINF:-1 tvg-id=\"FakeHd.in@SD\" group-title=\"Entertainment\",Zee HD (576p)\n"
+                + "https://stream.example/fakehd.m3u8\n"
+                + "#EXTINF:-1 tvg-id=\"Uhd.in@HD\" group-title=\"Movies\",Ultra Channel (4K)\n"
+                + "https://stream.example/uhd.m3u8\n";
+
+        List<IptvPlaylist.Channel> parsed = IptvPlaylist.parse(m3u, "test");
+        assertEquals(6, parsed.size());
+
+        // Check EXTVLCOPT parsing (including duplicated prefix cleanup) and tvg-chno
+        assertEquals("101", parsed.get(0).channelNumber);
+        assertTrue(parsed.get(0).isCleartextHttp());
+        assertEquals("CustomUA/1.0", parsed.get(1).userAgent);
+        assertEquals("https://ref.example/", parsed.get(1).referrer);
+
+        // Explicit pixel height overrides "HD" in name
+        assertEquals(576, parsed.get(4).resolutionRank);
+        assertEquals("576p", parsed.get(4).qualityLabel);
+        assertFalse(parsed.get(4).isHd());
+
+        // Geo-blocked flag and clean displayName
+        assertTrue(parsed.get(2).geoBlocked);
+        assertEquals("Full Channel", parsed.get(2).displayName);
+        assertEquals("1080p", parsed.get(2).qualityLabel);
+
+        // Clarity-first sorting: 4K -> 1080p -> 720p -> HD -> 576p -> 360p
+        List<IptvPlaylist.Channel> byClarity = IptvPlaylist.filter(
+                parsed, "", "", Collections.emptySet(), IptvPlaylist.SortMode.CLARITY, false, false);
+        assertEquals("4K", byClarity.get(0).qualityLabel);
+        assertEquals("1080p", byClarity.get(1).qualityLabel);
+        assertEquals("720p", byClarity.get(2).qualityLabel);
+        assertEquals("HD", byClarity.get(3).qualityLabel);
+        assertEquals("576p", byClarity.get(4).qualityLabel);
+        assertEquals("360p", byClarity.get(5).qualityLabel);
+
+        // HD-only filter returns 4K, 1080p, 720p, and HD (excludes 576p and 360p)
+        List<IptvPlaylist.Channel> hdOnly = IptvPlaylist.filter(
+                parsed, "", IptvPlaylist.HD_GROUP_FILTER, Collections.emptySet());
+        assertEquals(4, hdOnly.size());
+
+        // Hide Geo-blocked & HTTP filter removes Full Channel (geo) and Low Channel (http://)
+        List<IptvPlaylist.Channel> playableOnly = IptvPlaylist.filter(
+                parsed, "", "", Collections.emptySet(), IptvPlaylist.SortMode.CLARITY, true, true);
+        assertEquals(4, playableOnly.size());
+
+        // Favorites-first sort puts favorited 360p channel at top
+        List<IptvPlaylist.Channel> favFirst = IptvPlaylist.filter(
+                parsed, "", "", Collections.singleton("http://stream.example/low.m3u8"),
+                IptvPlaylist.SortMode.FAVORITES, false, false);
+        assertEquals("Low Channel", favFirst.get(0).displayName);
+    }
 }

@@ -33,6 +33,8 @@ internal object MatrixPrefs {
     const val IPTV_FAVORITES = "iptv_favorites"
     const val IPTV_LAST_CHANNEL = "iptv_last_channel"
     const val IPTV_SUBTITLE_LANG = "iptv_subtitle_lang"
+    const val IPTV_SORT_MODE = "iptv_sort_mode"
+    const val IPTV_HIDE_UNPLAYABLE = "iptv_hide_unplayable"
 
     // SIMKL
     const val SIMKL_HOME_ENABLED = "simkl_home_enabled"

@@ -4,17 +4,59 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Android-free M3U/M3U8 parser, curated legal free-to-air source catalog, and channel filters. */
 public final class IptvPlaylist {
     public static final int MAX_CHANNELS = 2500;
     public static final int MAX_PLAYLIST_BYTES = 12 * 1024 * 1024;
+    public static final String ALL_ENABLED_SOURCE_ID = "__all_enabled__";
+    public static final String HD_GROUP_FILTER = "__hd__";
+    public static final String FAVORITES_GROUP_FILTER = "__favorites__";
+
+    private static final Pattern PAREN_RES_PATTERN = Pattern.compile("\\s*\\((\\d{3,4}[pi]|4K|UHD|FHD|QHD|HD|SD)\\)\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAG_GEO_PATTERN = Pattern.compile("\\s*\\[geo[- ]?blocked]\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAG_NOT_247_PATTERN = Pattern.compile("\\s*\\[not\\s+24/7]\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WORD_RES_PATTERN = Pattern.compile("(?i)(?:^|[\\s\\-_@/\\[(])(2160p|4k|uhd|1440p|qhd|1080[pi]|fhd|720p|576[pi]|540p|480[pi]|396p|360p|240p)(?:$|[\\s\\-_@/)\\]])");
+    private static final Pattern WORD_HD_PATTERN = Pattern.compile("(?i)(?:^|[\\s\\-_@/\\[(])(hd)(?:$|[\\s\\-_@/)\\]])");
+    private static final Pattern WORD_SD_PATTERN = Pattern.compile("(?i)(?:^|[\\s\\-_@/\\[(])(sd)(?:$|[\\s\\-_@/)\\]])");
+    private static final Pattern MULTI_SPACE = Pattern.compile("\\s{2,}");
+
+    public enum SortMode {
+        CLARITY("clarity", "1080p+ first"),
+        NAME("name", "A–Z"),
+        FAVORITES("favorites", "Favorites");
+
+        public final String prefValue;
+        public final String label;
+
+        SortMode(String prefValue, String label) {
+            this.prefValue = prefValue;
+            this.label = label;
+        }
+
+        public static SortMode fromPref(String raw) {
+            if (raw != null) {
+                for (SortMode mode : values()) {
+                    if (mode.prefValue.equalsIgnoreCase(raw.trim())) return mode;
+                }
+            }
+            return CLARITY;
+        }
+
+        public SortMode next() {
+            SortMode[] all = values();
+            return all[(ordinal() + 1) % all.length];
+        }
+    }
 
     public static final class Source {
         public final String id;
@@ -44,21 +86,55 @@ public final class IptvPlaylist {
     public static final class Channel {
         public final String id;
         public final String name;
+        public final String displayName;
         public final String streamUrl;
         public final String logoUrl;
         public final String group;
         public final String tvgId;
         public final String sourceId;
+        public final int resolutionRank;
+        public final String qualityLabel;
+        public final boolean geoBlocked;
+        public final boolean notAlwaysLive;
+        public final String channelNumber;
+        public final String userAgent;
+        public final String referrer;
 
         public Channel(String id, String name, String streamUrl, String logoUrl,
                        String group, String tvgId, String sourceId) {
+            this(id, name, streamUrl, logoUrl, group, tvgId, sourceId, "", "", "");
+        }
+
+        public Channel(String id, String name, String streamUrl, String logoUrl,
+                       String group, String tvgId, String sourceId,
+                       String channelNumber, String userAgent, String referrer) {
             this.id = id;
-            this.name = name;
-            this.streamUrl = streamUrl;
-            this.logoUrl = logoUrl;
-            this.group = group;
-            this.tvgId = tvgId;
-            this.sourceId = sourceId;
+            this.name = name == null ? "" : name;
+            this.streamUrl = streamUrl == null ? "" : streamUrl;
+            this.logoUrl = logoUrl == null ? "" : logoUrl;
+            this.group = group == null ? "General" : group;
+            this.tvgId = tvgId == null ? "" : tvgId;
+            this.sourceId = sourceId == null ? "" : sourceId;
+            this.channelNumber = channelNumber == null ? "" : channelNumber.trim();
+            this.userAgent = userAgent == null ? "" : userAgent.trim();
+            this.referrer = referrer == null ? "" : referrer.trim();
+
+            this.geoBlocked = TAG_GEO_PATTERN.matcher(this.name).find();
+            this.notAlwaysLive = TAG_NOT_247_PATTERN.matcher(this.name).find();
+            int rank = detectResolutionRank(this.name);
+            if (rank == 0) rank = detectResolutionRank(this.tvgId);
+            this.resolutionRank = rank;
+            this.qualityLabel = qualityLabelForRank(rank);
+            String cleaned = cleanDisplayName(this.name);
+            this.displayName = cleaned.isEmpty() ? this.name : cleaned;
+        }
+
+        public boolean isCleartextHttp() {
+            return streamUrl.regionMatches(true, 0, "http://", 0, 7);
+        }
+
+        public boolean isHd() {
+            return resolutionRank >= 700;
         }
     }
 
@@ -198,6 +274,9 @@ public final class IptvPlaylist {
         String pendingLogo = "";
         String pendingGroup = "";
         String pendingTvgId = "";
+        String pendingChno = "";
+        String pendingUserAgent = "";
+        String pendingReferrer = "";
         boolean hasExtInf = false;
 
         for (String rawLine : lines) {
@@ -209,6 +288,9 @@ public final class IptvPlaylist {
                 pendingTvgId = attr(info, "tvg-id");
                 pendingLogo = attr(info, "tvg-logo");
                 pendingGroup = attr(info, "group-title");
+                pendingChno = attr(info, "tvg-chno");
+                pendingUserAgent = "";
+                pendingReferrer = "";
                 String tvgName = attr(info, "tvg-name");
                 int comma = lastUnquotedComma(info);
                 String displayName = comma >= 0 ? info.substring(comma + 1).trim() : "";
@@ -222,19 +304,37 @@ public final class IptvPlaylist {
                 }
                 continue;
             }
+            if (line.startsWith("#EXTVLCOPT:")) {
+                String opt = stripDuplicateVlcOptPrefix(line);
+                if (opt.regionMatches(true, 0, "http-user-agent=", 0, 16)) {
+                    String ua = stripDuplicateKeyPrefix(opt.substring(16).trim(), "http-user-agent=");
+                    if (!ua.isEmpty()) pendingUserAgent = ua;
+                } else if (opt.regionMatches(true, 0, "http-referrer=", 0, 14)) {
+                    String ref = stripDuplicateKeyPrefix(opt.substring(14).trim(), "http-referrer=");
+                    if (!ref.isEmpty()) pendingReferrer = ref;
+                } else if (opt.regionMatches(true, 0, "http-referer=", 0, 13)) {
+                    String ref = stripDuplicateKeyPrefix(opt.substring(13).trim(), "http-referer=");
+                    if (!ref.isEmpty()) pendingReferrer = ref;
+                }
+                continue;
+            }
             if (line.startsWith("#")) continue;
 
             if (isDirectStreamUrl(line) && seenUrls.add(line)) {
                 String name = hasExtInf && !pendingName.isEmpty() ? pendingName : fallbackName(line, channels.size() + 1);
                 String id = safeSource + ":" + channels.size() + ":" + Integer.toHexString(line.hashCode());
                 String group = pendingGroup.isEmpty() ? "General" : normalizeGroup(pendingGroup);
-                channels.add(new Channel(id, name, line, pendingLogo, group, pendingTvgId, safeSource));
+                channels.add(new Channel(id, name, line, pendingLogo, group, pendingTvgId, safeSource,
+                        pendingChno, pendingUserAgent, pendingReferrer));
                 if (channels.size() >= maxChannels) break;
             }
             pendingName = "";
             pendingLogo = "";
             pendingGroup = "";
             pendingTvgId = "";
+            pendingChno = "";
+            pendingUserAgent = "";
+            pendingReferrer = "";
             hasExtInf = false;
         }
         return channels;
@@ -283,25 +383,74 @@ public final class IptvPlaylist {
         return new ArrayList<>(sorted);
     }
 
+    public static List<Channel> sort(List<Channel> channels, SortMode mode, Set<String> favoriteUrls) {
+        if (channels == null || channels.isEmpty()) return Collections.emptyList();
+        SortMode effective = mode == null ? SortMode.CLARITY : mode;
+        Set<String> favs = favoriteUrls == null ? Collections.emptySet() : favoriteUrls;
+        List<Channel> out = new ArrayList<>(channels);
+        Comparator<Channel> byClarity = (a, b) -> {
+            int cmp = Integer.compare(b.resolutionRank, a.resolutionRank);
+            if (cmp != 0) return cmp;
+            cmp = a.displayName.compareToIgnoreCase(b.displayName);
+            if (cmp != 0) return cmp;
+            return a.name.compareToIgnoreCase(b.name);
+        };
+        switch (effective) {
+            case NAME:
+                out.sort((a, b) -> {
+                    int cmp = a.displayName.compareToIgnoreCase(b.displayName);
+                    if (cmp != 0) return cmp;
+                    return Integer.compare(b.resolutionRank, a.resolutionRank);
+                });
+                break;
+            case FAVORITES:
+                out.sort((a, b) -> {
+                    boolean af = favs.contains(a.streamUrl);
+                    boolean bf = favs.contains(b.streamUrl);
+                    if (af != bf) return af ? -1 : 1;
+                    return byClarity.compare(a, b);
+                });
+                break;
+            case CLARITY:
+            default:
+                out.sort(byClarity);
+                break;
+        }
+        return out;
+    }
+
     public static List<Channel> filter(List<Channel> channels, String query, String group, Set<String> favoriteUrls) {
+        return filter(channels, query, group, favoriteUrls, SortMode.CLARITY, false, false);
+    }
+
+    public static List<Channel> filter(List<Channel> channels, String query, String group, Set<String> favoriteUrls,
+                                       SortMode sortMode, boolean hideGeoBlocked, boolean hideCleartextHttp) {
         if (channels == null || channels.isEmpty()) return Collections.emptyList();
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String targetGroup = group == null ? "" : group.trim();
-        boolean favoritesOnly = "__favorites__".equals(targetGroup);
+        boolean favoritesOnly = FAVORITES_GROUP_FILTER.equals(targetGroup);
+        boolean hdOnly = HD_GROUP_FILTER.equals(targetGroup);
         Set<String> favs = favoriteUrls == null ? Collections.emptySet() : favoriteUrls;
 
         List<Channel> out = new ArrayList<>();
         for (Channel channel : channels) {
             if (favoritesOnly && !favs.contains(channel.streamUrl)) continue;
-            if (!favoritesOnly && !targetGroup.isEmpty() && !channel.group.equalsIgnoreCase(targetGroup)) continue;
+            if (hdOnly && !channel.isHd()) continue;
+            if (!favoritesOnly && !hdOnly && !targetGroup.isEmpty() && !channel.group.equalsIgnoreCase(targetGroup)) continue;
+            if (hideGeoBlocked && channel.geoBlocked) continue;
+            if (hideCleartextHttp && channel.isCleartextHttp()) continue;
             if (!needle.isEmpty()) {
                 String name = channel.name.toLowerCase(Locale.ROOT);
+                String display = channel.displayName.toLowerCase(Locale.ROOT);
                 String grp = channel.group.toLowerCase(Locale.ROOT);
-                if (!name.contains(needle) && !grp.contains(needle)) continue;
+                String qual = channel.qualityLabel.toLowerCase(Locale.ROOT);
+                String chno = channel.channelNumber.toLowerCase(Locale.ROOT);
+                if (!name.contains(needle) && !display.contains(needle) && !grp.contains(needle)
+                        && !qual.contains(needle) && !chno.contains(needle)) continue;
             }
             out.add(channel);
         }
-        return out;
+        return sort(out, sortMode, favs);
     }
 
     public static String sourceIdFromName(String name) {
@@ -315,6 +464,76 @@ public final class IptvPlaylist {
         Set<String> urls = new LinkedHashSet<>();
         for (Channel c : channels) urls.add(c.streamUrl);
         return urls;
+    }
+
+    static int detectResolutionRank(String raw) {
+        if (raw == null || raw.isEmpty()) return 0;
+        Matcher m = WORD_RES_PATTERN.matcher(raw);
+        int best = 0;
+        while (m.find()) {
+            String token = m.group(1).toLowerCase(Locale.ROOT);
+            int rank;
+            if (token.equals("4k") || token.equals("uhd") || token.startsWith("2160")) rank = 2160;
+            else if (token.equals("qhd") || token.startsWith("1440")) rank = 1440;
+            else if (token.equals("fhd") || token.startsWith("1080")) rank = 1080;
+            else if (token.startsWith("720")) rank = 720;
+            else if (token.startsWith("576")) rank = 576;
+            else if (token.startsWith("540")) rank = 540;
+            else if (token.startsWith("480")) rank = 480;
+            else if (token.startsWith("396")) rank = 396;
+            else if (token.startsWith("360")) rank = 360;
+            else if (token.startsWith("240")) rank = 240;
+            else rank = 0;
+            if (rank > best) best = rank;
+        }
+        if (best > 0) return best;
+        if (WORD_HD_PATTERN.matcher(raw).find()) return 700;
+        if (WORD_SD_PATTERN.matcher(raw).find()) return 300;
+        return 0;
+    }
+
+    static String qualityLabelForRank(int rank) {
+        if (rank >= 2160) return "4K";
+        if (rank >= 1440) return "1440p";
+        if (rank >= 1080) return "1080p";
+        if (rank >= 720) return "720p";
+        if (rank >= 700) return "HD";
+        if (rank >= 576) return "576p";
+        if (rank >= 540) return "540p";
+        if (rank >= 480) return "480p";
+        if (rank >= 396) return "396p";
+        if (rank >= 360) return "360p";
+        if (rank >= 300) return "SD";
+        if (rank >= 240) return "240p";
+        return "";
+    }
+
+    private static String cleanDisplayName(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String out = TAG_GEO_PATTERN.matcher(raw).replaceAll(" ");
+        out = TAG_NOT_247_PATTERN.matcher(out).replaceAll(" ");
+        out = PAREN_RES_PATTERN.matcher(out).replaceAll(" ");
+        out = MULTI_SPACE.matcher(out).replaceAll(" ").trim();
+        return out;
+    }
+
+    private static String stripDuplicateVlcOptPrefix(String line) {
+        String opt = line;
+        while (opt.regionMatches(true, 0, "#EXTVLCOPT:", 0, 11)) {
+            opt = opt.substring(11).trim();
+        }
+        return opt;
+    }
+
+    private static String stripDuplicateKeyPrefix(String value, String keyWithEquals) {
+        String out = value;
+        while (out.regionMatches(true, 0, "#EXTVLCOPT:", 0, 11)) {
+            out = out.substring(11).trim();
+            if (out.regionMatches(true, 0, keyWithEquals, 0, keyWithEquals.length())) {
+                out = out.substring(keyWithEquals.length()).trim();
+            }
+        }
+        return out;
     }
 
     private static String normalizeGroup(String raw) {
