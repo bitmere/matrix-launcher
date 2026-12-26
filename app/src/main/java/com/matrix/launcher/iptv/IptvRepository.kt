@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import com.matrix.launcher.core.IptvEpg
 import com.matrix.launcher.core.IptvPlaylist
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -31,6 +32,7 @@ internal class IptvRepository(
     private val prefs: SharedPreferences,
 ) {
     private val cacheDir = File(context.applicationContext.cacheDir, "iptv")
+    private val epgRepository = IptvEpgRepository(File(cacheDir, "epg"))
 
     companion object {
         private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
@@ -93,6 +95,43 @@ internal class IptvRepository(
         get() = prefs.getString(MatrixPrefs.IPTV_SUBTITLE_LANG, "").orEmpty()
         set(value) { prefs.edit { putString(MatrixPrefs.IPTV_SUBTITLE_LANG, value) } }
 
+    /** Preferred audio language tag (e.g. "te", "hi", "en"); empty string means Auto/default. */
+    var preferredAudioLang: String
+        get() = prefs.getString(MatrixPrefs.IPTV_AUDIO_LANG, "").orEmpty()
+        set(value) { prefs.edit { putString(MatrixPrefs.IPTV_AUDIO_LANG, value) } }
+
+    /** Whether to fetch lightweight XMLTV EPG "Now / Next" guide data in the background. */
+    var epgEnabled: Boolean
+        get() = prefs.getBoolean(MatrixPrefs.IPTV_EPG_ENABLED, true)
+        set(value) { prefs.edit { putBoolean(MatrixPrefs.IPTV_EPG_ENABLED, value) } }
+
+    fun currentEpg(): Map<String, List<IptvEpg.Program>> = epgRepository.snapshot()
+
+    suspend fun loadEpgForChannels(
+        channels: List<IptvPlaylist.Channel>,
+        sourceIds: Collection<String>,
+        forceRefresh: Boolean = false,
+    ): Map<String, List<IptvEpg.Program>> {
+        if (!epgEnabled || channels.isEmpty()) return emptyMap()
+        val feedUrls = buildList {
+            for (id in sourceIds) {
+                addAll(IptvEpg.defaultEpgUrlsForSource(id))
+                val fromHeader = playlistEpgUrl(id)
+                if (fromHeader.isNotBlank()) add(fromHeader)
+            }
+        }
+        return epgRepository.loadForChannels(channels, feedUrls, allowHttpStreams, forceRefresh)
+    }
+
+    private fun playlistEpgUrl(sourceId: String): String = runCatching {
+        val file = cacheFile(sourceId)
+        if (!file.isFile) return@runCatching ""
+        file.bufferedReader(Charsets.UTF_8).use { reader ->
+            val first = reader.readLine()?.removePrefix("\uFEFF").orEmpty()
+            IptvEpg.extractEpgUrl(first)
+        }
+    }.getOrDefault("")
+
     /** Channel sort order; defaults to highest clarity (4K/1080p/720p/HD) first. */
     var sortMode: IptvPlaylist.SortMode
         get() = IptvPlaylist.SortMode.fromPref(prefs.getString(MatrixPrefs.IPTV_SORT_MODE, null))
@@ -102,6 +141,11 @@ internal class IptvRepository(
     var hideUnplayable: Boolean
         get() = prefs.getBoolean(MatrixPrefs.IPTV_HIDE_UNPLAYABLE, false)
         set(value) { prefs.edit { putBoolean(MatrixPrefs.IPTV_HIDE_UNPLAYABLE, value) } }
+
+    /** Opt-in flag allowing unencrypted http:// IPTV streams and playlists to load in Matrix. */
+    var allowHttpStreams: Boolean
+        get() = prefs.getBoolean(MatrixPrefs.IPTV_ALLOW_HTTP, false)
+        set(value) { prefs.edit { putBoolean(MatrixPrefs.IPTV_ALLOW_HTTP, value) } }
 
     fun customSources(): List<IptvPlaylist.Source> {
         val raw = prefs.getString(MatrixPrefs.IPTV_CUSTOM_SOURCES, "[]").orEmpty()
@@ -224,6 +268,14 @@ internal class IptvRepository(
 
     suspend fun loadChannels(source: IptvPlaylist.Source = activeSource(), forceRefresh: Boolean = false): IptvLoadResult =
         withContext(Dispatchers.IO) {
+            if (source.url.startsWith("http://", ignoreCase = true) && !allowHttpStreams) {
+                return@withContext IptvLoadResult(
+                    source,
+                    emptyList(),
+                    false,
+                    "HTTP is off. Enable HTTP streams in IPTV sources to load ${source.name}.",
+                )
+            }
             val cached = cacheFile(source.id)
             val cacheFresh = cached.isFile && (System.currentTimeMillis() - cached.lastModified()) in 0 until CACHE_TTL_MS
             if (!forceRefresh && cacheFresh) {
