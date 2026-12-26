@@ -66,7 +66,7 @@ public class IptvPlaylistTest {
         assertFalse(IptvPlaylist.isValidSourceUrl("not a url"));
         assertFalse(IptvPlaylist.isValidSourceUrl(""));
 
-        assertTrue(IptvPlaylist.BUILT_IN_SOURCES.size() >= 20);
+        assertEquals(37, IptvPlaylist.BUILT_IN_SOURCES.size());
         assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-tel"));
         assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-movies"));
         assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("samsung-in"));
@@ -74,9 +74,16 @@ public class IptvPlaylistTest {
         assertTrue(IptvPlaylist.likelyHls("https://example.com/live/index.m3u8"));
         assertFalse(IptvPlaylist.likelyHls("https://example.com/live/stream.mp4"));
         assertTrue(IptvPlaylist.sourceLanguages(IptvPlaylist.BUILT_IN_SOURCES).contains("Telugu"));
+        assertTrue(IptvPlaylist.sourceLanguages(IptvPlaylist.BUILT_IN_SOURCES).contains("Malayalam"));
+        assertTrue(IptvPlaylist.sourceLanguages(IptvPlaylist.BUILT_IN_SOURCES).contains("Kannada"));
+        assertTrue(IptvPlaylist.sourceLanguages(IptvPlaylist.BUILT_IN_SOURCES).contains("Bengali"));
+        assertTrue(IptvPlaylist.sourceLanguages(IptvPlaylist.BUILT_IN_SOURCES).contains("Marathi"));
         assertTrue(IptvPlaylist.sourceCategories(IptvPlaylist.BUILT_IN_SOURCES).contains("Movies"));
+        assertTrue(IptvPlaylist.sourceCategories(IptvPlaylist.BUILT_IN_SOURCES).contains("Animation"));
+        assertTrue(IptvPlaylist.sourceCategories(IptvPlaylist.BUILT_IN_SOURCES).contains("Lifestyle"));
         assertEquals(1, IptvPlaylist.filterSources(IptvPlaylist.BUILT_IN_SOURCES, "Telugu", "Regional").size());
         assertEquals(3, IptvPlaylist.filterSources(IptvPlaylist.BUILT_IN_SOURCES, "", "Movies").size());
+
         for (IptvPlaylist.Source source : IptvPlaylist.BUILT_IN_SOURCES) {
             assertTrue("Invalid built-in URL: " + source.url, IptvPlaylist.isValidSourceUrl(source.url));
             assertFalse(source.id.isEmpty());

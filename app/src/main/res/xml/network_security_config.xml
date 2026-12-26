@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Cleartext HTTP is allowed at the OS layer only so opt-in IPTV streams can play.
+         In-app playback and HTTP playlist fetches remain strictly gated behind
+         MatrixPrefs.IPTV_ALLOW_HTTP (default false). -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

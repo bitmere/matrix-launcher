@@ -51,6 +51,14 @@ class IptvRepositoryTest {
         repo.preferredSubtitleLang = "te"
         assertEquals("te", repo.preferredSubtitleLang)
 
+        assertEquals("", repo.preferredAudioLang)
+        repo.preferredAudioLang = "te"
+        assertEquals("te", repo.preferredAudioLang)
+
+        assertTrue(repo.epgEnabled)
+        repo.epgEnabled = false
+        assertFalse(repo.epgEnabled)
+
         assertEquals(IptvPlaylist.SortMode.CLARITY, repo.sortMode)
         repo.sortMode = IptvPlaylist.SortMode.NAME
         assertEquals(IptvPlaylist.SortMode.NAME, repo.sortMode)
@@ -59,7 +67,22 @@ class IptvRepositoryTest {
         repo.hideUnplayable = true
         assertTrue(repo.hideUnplayable)
 
+        assertFalse(repo.allowHttpStreams)
+        repo.allowHttpStreams = true
+        assertTrue(repo.allowHttpStreams)
+
         repo.activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
         assertEquals(IptvPlaylist.ALL_ENABLED_SOURCE_ID, repo.activeSourceId)
+    }
+
+    @Test fun blocksHttpPlaylistLoadUntilOptedIn() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("iptv_http_test_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val repo = IptvRepository(context, prefs)
+        val httpSource = IptvPlaylist.Source("custom-http", "HTTP Demo", "http://127.0.0.1:1/list.m3u", "Test", false)
+        val result = repo.loadChannels(httpSource)
+        assertTrue(result.channels.isEmpty())
+        assertTrue(result.status.contains("HTTP is off", ignoreCase = true))
     }
 }
