@@ -28,9 +28,11 @@ internal object MatrixPrefs {
 
     // Live TV / IPTV
     const val IPTV_ACTIVE_SOURCE = "iptv_active_source"
+    const val IPTV_ENABLED_SOURCES = "iptv_enabled_sources"
     const val IPTV_CUSTOM_SOURCES = "iptv_custom_sources"
     const val IPTV_FAVORITES = "iptv_favorites"
     const val IPTV_LAST_CHANNEL = "iptv_last_channel"
+    const val IPTV_SUBTITLE_LANG = "iptv_subtitle_lang"
 
     // SIMKL
     const val SIMKL_HOME_ENABLED = "simkl_home_enabled"

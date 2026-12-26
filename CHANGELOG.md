@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.17 — stable
+
+- **Telugu, Movies & FAST IPTV sources**: expand the curated free-to-air catalog to 23 verified HTTP-200 playlists including **Telugu** (`iptv-org` `tel.m3u`, 69 channels), **Samsung TV Plus · India** (204 channels), **Movies** (`iptv-org` + Free-TV curated), **Pluto TV** (466 channels), **Plex Live TV** (703 channels), **Samsung TV Plus · US** (593 channels), **Hindi**, **Tamil**, **Series**, **Classic**, and **Comedy**. Default enabled: Telugu, Samsung TV Plus · India, Movies (both), and News.
+- **Per-source enable/disable toggles, language/category filters & quick switcher**: filter playlists in **IPTV sources** by **Language** (`Telugu`, `Hindi`, `Tamil`, `English`, `Multi`) and **Category** (`Movies`, `TV & FAST`, `News`, `Sports`, `Entertainment`, `Music`, `Kids`, `Documentary`, `Regional`, `General`), press OK on any playlist to toggle it `ON` / `OFF`, and switch between enabled sources right inside **Live TV** via the source chip bar (`Sources (enabled/total)`).
+- **Improved HLS playback compatibility & subtitles**: pass `MimeTypes.APPLICATION_M3U8` for `.m3u8` and extension-less FAST redirectors (`jmp2.uk/stvp-*`, `jmp2.uk/plu-*`), automatically retry as HLS on `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`, fix `.focusable()` remote wake-up when the HUD is hidden, and add a pure-Compose **Subtitles (`CC`)** renderer + language picker (`Off`, live stream tracks, plus persisted preferred language defaults for English, Telugu, Hindi, and Tamil).
+
 ## 3.2.16 — stable
 
 - **IPTV Live TV & free-to-air sources**: add an Android-free M3U/M3U8 parser in `core` (filtering out non-stream web pages, deduplicating URLs, capped at `2500` channels) bundled with 12 verified public free-to-air playlists (`Free-TV`, `iptv-org` News/Movies/Sports/Entertainment/Music/Kids/Documentary, India/US/UK, and Global Index) plus custom HTTP/HTTPS M3U URL support.

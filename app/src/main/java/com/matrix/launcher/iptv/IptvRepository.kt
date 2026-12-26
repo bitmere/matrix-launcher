@@ -38,14 +38,56 @@ internal class IptvRepository(
     var activeSourceId: String
         get() {
             val saved = prefs.getString(MatrixPrefs.IPTV_ACTIVE_SOURCE, null)
-            return if (!saved.isNullOrBlank() && allSources().any { it.id == saved }) saved
-            else IptvPlaylist.DEFAULT_SOURCE_ID
+            val enabled = enabledSourceIds()
+            return when {
+                !saved.isNullOrBlank() && saved in enabled && allSources().any { it.id == saved } -> saved
+                IptvPlaylist.DEFAULT_SOURCE_ID in enabled -> IptvPlaylist.DEFAULT_SOURCE_ID
+                else -> enabledSources().firstOrNull()?.id ?: IptvPlaylist.DEFAULT_SOURCE_ID
+            }
         }
         set(value) { prefs.edit { putString(MatrixPrefs.IPTV_ACTIVE_SOURCE, value) } }
+
+    fun enabledSourceIds(): Set<String> {
+        val valid = allSources().mapTo(HashSet()) { it.id }
+        val saved = if (prefs.contains(MatrixPrefs.IPTV_ENABLED_SOURCES)) {
+            prefs.getStringSet(MatrixPrefs.IPTV_ENABLED_SOURCES, emptySet()).orEmpty()
+        } else {
+            IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS
+        }
+        return saved.filterTo(LinkedHashSet()) { it in valid }
+    }
+
+    fun isSourceEnabled(id: String): Boolean = id in enabledSourceIds()
+
+    fun setSourceEnabled(id: String, enabled: Boolean) {
+        val next = enabledSourceIds().toMutableSet()
+        if (enabled) next.add(id) else next.remove(id)
+        prefs.edit { putStringSet(MatrixPrefs.IPTV_ENABLED_SOURCES, next) }
+        if (!enabled && prefs.getString(MatrixPrefs.IPTV_ACTIVE_SOURCE, null) == id) {
+            val fallback = allSources().firstOrNull { it.id in next }?.id ?: IptvPlaylist.DEFAULT_SOURCE_ID
+            prefs.edit { putString(MatrixPrefs.IPTV_ACTIVE_SOURCE, fallback) }
+        }
+    }
+
+    fun toggleSourceEnabled(id: String): Boolean {
+        val next = !isSourceEnabled(id)
+        setSourceEnabled(id, next)
+        return next
+    }
+
+    fun enabledSources(): List<IptvPlaylist.Source> {
+        val enabled = enabledSourceIds()
+        return allSources().filter { it.id in enabled }
+    }
 
     var lastChannelUrl: String
         get() = prefs.getString(MatrixPrefs.IPTV_LAST_CHANNEL, "").orEmpty()
         set(value) { prefs.edit { putString(MatrixPrefs.IPTV_LAST_CHANNEL, value) } }
+
+    /** Preferred subtitle language tag (e.g. "en", "te", "hi"); empty string means Off. */
+    var preferredSubtitleLang: String
+        get() = prefs.getString(MatrixPrefs.IPTV_SUBTITLE_LANG, "").orEmpty()
+        set(value) { prefs.edit { putString(MatrixPrefs.IPTV_SUBTITLE_LANG, value) } }
 
     fun customSources(): List<IptvPlaylist.Source> {
         val raw = prefs.getString(MatrixPrefs.IPTV_CUSTOM_SOURCES, "[]").orEmpty()
@@ -83,6 +125,7 @@ internal class IptvRepository(
         )
         val updated = customSources().filterNot { it.url.equals(cleanUrl, ignoreCase = true) } + source
         saveCustomSources(updated)
+        setSourceEnabled(source.id, true)
         activeSourceId = source.id
         return source
     }
@@ -90,6 +133,8 @@ internal class IptvRepository(
     fun removeCustomSource(id: String) {
         val updated = customSources().filterNot { it.id == id }
         saveCustomSources(updated)
+        val nextEnabled = enabledSourceIds().toMutableSet().apply { remove(id) }
+        prefs.edit { putStringSet(MatrixPrefs.IPTV_ENABLED_SOURCES, nextEnabled) }
         runCatching { cacheFile(id).delete() }
         if (activeSourceId == id) activeSourceId = IptvPlaylist.DEFAULT_SOURCE_ID
     }

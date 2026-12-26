@@ -37,9 +37,12 @@ internal fun IptvScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val chipState = rememberLazyListState()
+    val sourceChipState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
 
-    val activeSource = remember(repository.activeSourceId) { repository.activeSource() }
+    val enabledSources = remember { mutableStateListOf<IptvPlaylist.Source>().apply { addAll(repository.enabledSources()) } }
+    var activeSourceId by remember { mutableStateOf(repository.activeSourceId) }
+    val activeSource = enabledSources.firstOrNull { it.id == activeSourceId } ?: enabledSources.firstOrNull()
     var loadResult by remember { mutableStateOf<IptvLoadResult?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -47,8 +50,14 @@ internal fun IptvScreen(
     var selectedGroup by remember { mutableStateOf("") }
     var favoriteUrls by remember { mutableStateOf(repository.favorites()) }
 
-    LaunchedEffect(activeSource.id, refreshToken) {
+    LaunchedEffect(activeSource?.id, refreshToken) {
+        if (activeSource == null) {
+            loadResult = null
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
+        selectedGroup = ""
         loadResult = repository.loadChannels(activeSource, forceRefresh = refreshToken > 0)
         loading = false
     }
@@ -76,20 +85,48 @@ internal fun IptvScreen(
                 modifier = Modifier.weight(1f),
                 compact = true,
                 showLabel = false,
-                placeholder = "Search ${activeSource.name}…",
+                placeholder = if (activeSource != null) "Search ${activeSource.name}…" else "Search channels…",
                 next = { scope.launch { listState.animateScrollToItem(0) } },
             )
             MatrixButton(
-                onClick = { if (!loading) refreshToken++ },
+                onClick = { if (!loading && activeSource != null) refreshToken++ },
             ) { Text(if (loading) "Loading…" else "Refresh") }
             MatrixButton(
                 onClick = openSources,
                 role = MatrixControlRole.Action,
-            ) { Text("Sources (${repository.allSources().size})") }
+            ) { Text("Sources (${enabledSources.size}/${repository.allSources().size})") }
+        }
+
+        if (enabledSources.size > 1) {
+            LazyRow(
+                state = sourceChipState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 2.dp)
+                    .matrixHorizontalScrollEdges({ sourceChipState.canScrollBackward }, { sourceChipState.canScrollForward }),
+                contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(enabledSources, key = { it.id }) { source ->
+                    MatrixButton(
+                        onClick = {
+                            repository.activeSourceId = source.id
+                            activeSourceId = source.id
+                            scope.launch { listState.scrollToItem(0) }
+                        },
+                        compact = true,
+                        role = if (activeSource?.id == source.id) MatrixControlRole.Commit else MatrixControlRole.Secondary,
+                    ) { Text(source.name) }
+                }
+            }
         }
 
         Text(
-            loadResult?.status ?: "Loading ${activeSource.name}…",
+            when {
+                activeSource == null -> "No IPTV sources enabled. Open Sources to turn on Telugu, Movies, or other playlists."
+                loadResult != null -> "${activeSource.name} · ${loadResult!!.status}"
+                else -> "Loading ${activeSource.name}…"
+            },
             Modifier.padding(horizontal = MatrixLayout.focusInset, vertical = 4.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
@@ -129,7 +166,7 @@ internal fun IptvScreen(
 
         MatrixScrollViewport(Modifier.weight(1f)) {
             when {
-                loading && allChannels.isEmpty() -> {
+                loading && allChannels.isEmpty() && activeSource != null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             "Loading free channels from ${activeSource.name}…",
@@ -176,7 +213,7 @@ internal fun IptvScreen(
                         itemsIndexed(filtered, key = { _, ch -> ch.id }) { index, channel ->
                             val isFav = channel.streamUrl in favoriteUrls
                             MatrixButton(
-                                onClick = { onPlay(filtered, index, activeSource.name) },
+                                onClick = { onPlay(filtered, index, activeSource?.name.orEmpty()) },
                                 onLongClick = {
                                     val added = repository.toggleFavorite(channel)
                                     favoriteUrls = repository.favorites()
@@ -266,8 +303,19 @@ internal fun IptvSourcesScreen(
     notice: (String) -> Unit,
 ) {
     var sources by remember { mutableStateOf(repository.allSources()) }
-    var activeId by remember { mutableStateOf(repository.activeSourceId) }
+    var enabledIds by remember { mutableStateOf(repository.enabledSourceIds()) }
+    var selectedLanguage by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val langRowState = rememberLazyListState()
+    val catRowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    val languages = remember(sources) { listOf("" to "All languages") + IptvPlaylist.sourceLanguages(sources).map { it to it } }
+    val categories = remember(sources) { listOf("" to "All categories") + IptvPlaylist.sourceCategories(sources).map { it to it } }
+    val filteredSources = remember(sources, selectedLanguage, selectedCategory) {
+        IptvPlaylist.filterSources(sources, selectedLanguage, selectedCategory)
+    }
 
     Column(Modifier.fillMaxSize()) {
         MatrixPageHeader("IPTV sources", back)
@@ -279,15 +327,69 @@ internal fun IptvSourcesScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Free, public M3U playlists plus your own custom URLs. Hold OK on a custom source to remove it.",
+                "Press OK to enable or disable any playlist. Hold OK on a custom source to remove it.",
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             MatrixButton(onClick = addCustom, role = MatrixControlRole.Action) { Text("Add M3U URL") }
         }
+        LazyRow(
+            state = langRowState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .matrixHorizontalScrollEdges({ langRowState.canScrollBackward }, { langRowState.canScrollForward }),
+            contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(languages, key = { "lang:" + it.first }) { (key, label) ->
+                MatrixButton(
+                    onClick = {
+                        selectedLanguage = key
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    compact = true,
+                    role = if (selectedLanguage == key) MatrixControlRole.Commit else MatrixControlRole.Secondary,
+                ) { Text(label) }
+            }
+        }
+        LazyRow(
+            state = catRowState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 6.dp)
+                .matrixHorizontalScrollEdges({ catRowState.canScrollBackward }, { catRowState.canScrollForward }),
+            contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(categories, key = { "cat:" + it.first }) { (key, label) ->
+                MatrixButton(
+                    onClick = {
+                        selectedCategory = key
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    compact = true,
+                    role = if (selectedCategory == key) MatrixControlRole.Commit else MatrixControlRole.Secondary,
+                ) { Text(label) }
+            }
+        }
         MatrixScrollViewport(Modifier.weight(1f)) {
-            LazyColumn(
+            if (filteredSources.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            "No playlists match this language and category filter.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        MatrixButton(onClick = { selectedLanguage = ""; selectedCategory = "" }) { Text("Clear filters") }
+                    }
+                }
+            } else LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -295,22 +397,22 @@ internal fun IptvSourcesScreen(
                 contentPadding = PaddingValues(MatrixLayout.focusInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(sources, key = { it.id }) { source ->
-                    val selected = source.id == activeId
+                items(filteredSources, key = { it.id }) { source ->
+                    val enabled = source.id in enabledIds
                     MatrixButton(
-                        role = if (selected) MatrixControlRole.Commit else MatrixControlRole.Option,
+                        role = if (enabled) MatrixControlRole.Commit else MatrixControlRole.Option,
                         menuRow = true,
                         onClick = {
-                            repository.activeSourceId = source.id
-                            activeId = source.id
-                            notice("Selected ${source.name}")
-                            back()
+                            val next = repository.toggleSourceEnabled(source.id)
+                            enabledIds = repository.enabledSourceIds()
+                            if (next) repository.activeSourceId = source.id
+                            notice("${if (next) "Enabled" else "Disabled"} ${source.name}")
                         },
                         onLongClick = if (source.builtIn) null else {
                             {
                                 repository.removeCustomSource(source.id)
                                 sources = repository.allSources()
-                                activeId = repository.activeSourceId
+                                enabledIds = repository.enabledSourceIds()
                                 notice("Removed ${source.name}")
                             }
                         },
@@ -324,9 +426,9 @@ internal fun IptvSourcesScreen(
                             ) {
                                 Text(source.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    if (source.builtIn) "FREE" else "CUSTOM",
+                                    "${if (enabled) "ON" else "OFF"} · ${source.language} · ${source.category}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Text(
