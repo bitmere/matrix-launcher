@@ -101,6 +101,7 @@ internal class MatrixBackdropState(val base: Int) {
         val source = glassSource
         val bitmap = source?.decoded
         val dim = source?.key?.dim ?: defaultDim
+        if (bitmap == null || size.width <= 0 || size.height <= 0) clearBakedDimmed()
         if (bitmap != null && !bitmap.hasAlpha() && size.width > 0 && size.height > 0) {
             drawWallpaper(canvas, bitmap, dim)
             return
@@ -190,6 +191,11 @@ internal class MatrixBackdropState(val base: Int) {
             bakedBitmap = copy
             copy
         }.getOrNull()
+    }
+    private fun clearBakedDimmed() {
+        bakedSource = null
+        bakedDim = null
+        bakedBitmap = null
     }
     private val dimPaint = Paint()
     private var dimHeight = -1

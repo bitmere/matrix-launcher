@@ -20,6 +20,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Completed authentication must not leave editable setup/QR screens in Back history. */
+internal fun connectedAccountHistory(history: List<String>): List<String> =
+    history.dropLastWhile { it == "simkl" || it.startsWith("simkl-") } + "simkl"
+
 @Composable
 internal fun MatrixAccountScreen(page: String, repository: ComposeHomeRepository, push: (String) -> Unit,
     back: () -> Unit, refresh: (Boolean) -> Unit, connected: () -> Unit, list: (String) -> Unit) {

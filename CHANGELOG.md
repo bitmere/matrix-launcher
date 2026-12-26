@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.13 — stable
+
+- **Codebase organization & cleanup**: organize all 130 `com.matrix.launcher` source files into feature directories (`glass/`, `home/`, `search/`, `settings/`, `updater/`, `ui/`) while preserving package compatibility, manifest components, legacy bridges, and preferences; unify vertical and horizontal scroll-edge fades into one shared `scrollEdgeFade` helper; reuse `BoundedCache` in `CinematicHome`; fold tiny single-purpose helper files (`MatrixAccountNavigation.kt`, `SearchOperation.kt`) into their owners; and archive 52 older completed `openspec/changes/` folders into `openspec/archive/`.
+- **Backdrop memory hygiene**: clear `bakedBitmap` / `bakedSource` / `bakedDim` in `MatrixBackdropState` when the decoded wallpaper is cleared or the viewport resets so stale dimmed bitmaps never linger in memory.
+
 ## 3.2.12 — stable
 
 - **Search & AI Discovery glass polish**: remove the double-darkened `panelMaterial.fillStops` background from `MatrixAiResultSummary` and `SearchProgressGlass` so AI summaries and live streaming progress cards blend cleanly over the blurred wallpaper with soft frosted glass (`onSurface` 8% tint), rounded `12 dp` corners, comfortable padding, smooth `animateContentSize()`, a visible `More` / `Less` cue, and scroll-edge masking only while expanded.
