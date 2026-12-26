@@ -155,8 +155,8 @@ internal class MatrixBackdropState(val base: Int) {
             canvas.drawRect(rect, dimPaint)
             return
         }
-        // Pre-composite the full-screen dim once per settled bitmap to avoid a second 1080p fill every frame.
-        val baked = bakedDimmed(bitmap, dim)
+        // Prefer the off-main pre-composited dimmed bitmap so frame 0 never allocates or copies on draw.
+        val baked = source?.bakedFor(bitmap, dim) ?: bakedDimmed(bitmap, dim)
         paint.alpha = 255
         if (baked != null) {
             canvas.drawBitmap(baked, null, rect, paint)
@@ -176,21 +176,11 @@ internal class MatrixBackdropState(val base: Int) {
             return bakedBitmap
         }
         if (bitmap.allocationByteCount > GlassBudget.decodedBytes) return null
-        return runCatching {
-            val copy = createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-            val buffer = Canvas(copy)
-            buffer.drawBitmap(bitmap, 0f, 0f, null)
-            val shade = Paint().apply {
-                shader = LinearGradient(0f, 0f, 0f, bitmap.height.toFloat(),
-                    dim.stops, null, Shader.TileMode.CLAMP)
-            }
-            buffer.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), shade)
-            copy.setHasAlpha(false)
+        return bakeWallpaperDim(bitmap, dim)?.also { copy ->
             bakedSource = bitmap
             bakedDim = dim
             bakedBitmap = copy
-            copy
-        }.getOrNull()
+        }
     }
     private fun clearBakedDimmed() {
         bakedSource = null

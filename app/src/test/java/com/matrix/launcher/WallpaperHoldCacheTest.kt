@@ -58,4 +58,47 @@ class WallpaperHoldCacheTest {
             first.recycle()
         }
     }
+
+    @Test fun savesAndRestoresFrostAndBoundsAndInvalidatesOnKeyChange() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = File(context.cacheDir, "wallpaper-frost-test.jpg")
+        file.writeBytes(byteArrayOf(9, 8, 7, 6))
+        val stamp = requireNotNull(WallpaperHoldCache.stamp(file.absolutePath))
+        val key = GlassSourceKey(
+            identity = file.absolutePath,
+            generation = 1L,
+            width = 16,
+            height = 9,
+            displayWidth = 1920,
+            displayHeight = 1080,
+            density = 2f,
+            crop = GlassCrop(),
+            radiusDp = 12f,
+            theme = 0xff000000.toInt(),
+            dim = GlassDim(),
+        )
+        val blur = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
+        val bounds = HomeWallpaperBounds.fromRaw(
+            columns = 2,
+            rows = 1,
+            darkest = intArrayOf(0xff101010.toInt(), 0xff202020.toInt()),
+            brightest = intArrayOf(0xff808080.toInt(), 0xff909090.toInt()),
+        )
+        val analysis = WallpaperAnalysis(tint = 0xff336699.toInt(), luminance = 0.42)
+        try {
+            WallpaperHoldCache.saveFrost(context, key, stamp, blur, analysis, bounds)
+            val restored = WallpaperHoldCache.loadFrost(context, key, stamp)
+            assertNotNull(restored)
+            assertTrue(restored?.analysis == analysis)
+            assertTrue(restored?.bounds?.darkest.contentEquals(bounds.darkest))
+            assertTrue(restored?.bounds?.brightest.contentEquals(bounds.brightest))
+            restored?.blur?.recycle()
+
+            val differentKey = key.copy(radiusDp = 20f)
+            assertNull(WallpaperHoldCache.loadFrost(context, differentKey, stamp))
+        } finally {
+            blur.recycle()
+            file.delete()
+        }
+    }
 }
