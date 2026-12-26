@@ -99,6 +99,7 @@ private data class StreamStats(
         }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private fun friendlyCodec(mime: String?): String = when (mime?.lowercase(Locale.ROOT)) {
     MimeTypes.VIDEO_H264 -> "H.264"
     MimeTypes.VIDEO_H265 -> "HEVC"
