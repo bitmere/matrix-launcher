@@ -41,5 +41,14 @@ class IptvRepositoryTest {
         repo.removeCustomSource(added.id)
         assertTrue(repo.customSources().isEmpty())
         assertEquals(IptvPlaylist.DEFAULT_SOURCE_ID, repo.activeSourceId)
+
+        assertTrue(repo.isSourceEnabled("iptv-org-tel"))
+        assertFalse(repo.toggleSourceEnabled("iptv-org-tel"))
+        assertFalse(repo.isSourceEnabled("iptv-org-tel"))
+        assertTrue(repo.toggleSourceEnabled("iptv-org-tel"))
+
+        assertEquals("", repo.preferredSubtitleLang)
+        repo.preferredSubtitleLang = "te"
+        assertEquals("te", repo.preferredSubtitleLang)
     }
 }
