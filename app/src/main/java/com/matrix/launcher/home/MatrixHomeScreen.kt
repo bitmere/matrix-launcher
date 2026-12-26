@@ -26,7 +26,7 @@ internal data class OrderEntry(val id: String, val title: String, val app: Launc
 @Immutable
 internal data class OrderPage(val title: String, val preference: String, val entries: List<OrderEntry>, val selected: String = "", val visibility: Boolean = false)
 
-private val WIDE_DIALOG_PAGES = setOf("apps", "favorites", "sources", "list", "search", "wallpaper-gallery")
+private val WIDE_DIALOG_PAGES = setOf("apps", "favorites", "sources", "list", "search", "wallpaper-gallery", "iptv", "iptv-sources", "iptv-add")
 
 @Composable
 internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: LocalDateTime, repository: ComposeHomeRepository,
@@ -70,6 +70,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     var inputs by remember { mutableStateOf<List<InputTarget>>(emptyList()) }
     var inputError by remember { mutableStateOf("") }
     var managedApp by remember { mutableStateOf<LaunchApp?>(null) }
+    var iptvPlayback by remember { mutableStateOf<Triple<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Int, String>?>(null) }
     // Recomposition on settings changes is owned by the repository now: settingsState
     // exposes a StateFlow snapshot, so no SharedPreferences listener is needed here.
     val settingsSnapshot by repository.settingsState.snapshot.collectAsState()
@@ -200,6 +201,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         cinema = displayedCinema, movieFocus = { focus.value = it },
         settings = { push("settings") }, apps = { push("apps") }, refresh = { refresh(true) },
         inputs = { push("inputs") }, wifi = { open(SystemSettings.intent(context, Settings.ACTION_WIFI_SETTINGS)) }, search = { push("search") },
+        liveTv = { push("iptv") },
         appClick = ::openApp, favoritesEdit = { push("favorites") },
         mediaClick = ::activate, mediaHold = ::mediaOrder,
         appHold = { managedApp = it; push("app-options") })
@@ -295,7 +297,18 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         }
                         "data-credits" -> MatrixDataCredits(::back)
                         "licenses" -> MatrixLicenseScreen(::back)
-                        "inputs" -> MatrixMenu("Inputs", inputs.map { MatrixMenuItem(it.title, id = it.id) }, ::back, inputError) { inputs.getOrNull(it)?.intent?.let(open) }
+                        "iptv" -> IptvScreen(repository.iptv, ::back, { push("iptv-sources") }, notice) { queue, index, sourceName ->
+                            iptvPlayback = Triple(queue, index, sourceName)
+                        }
+                        "iptv-sources" -> IptvSourcesScreen(repository.iptv, ::back, { push("iptv-add") }, notice)
+                        "iptv-add" -> IptvAddSourceScreen(repository.iptv, ::back, notice)
+                        "inputs" -> {
+                            val entries = listOf(MatrixMenuItem("Live TV (Free IPTV)", "Built-in player · free-to-air & custom M3U", id = "matrix-iptv")) +
+                                inputs.map { MatrixMenuItem(it.title, id = it.id) }
+                            MatrixMenu("Inputs", entries, ::back, inputError) { index ->
+                                if (index == 0) push("iptv") else inputs.getOrNull(index - 1)?.intent?.let(open)
+                            }
+                        }
                         "order" -> orderPage?.let { MatrixOrder(it, repository, refresh, ::back) }
                         "list" -> MatrixList(
                             data = listData,
@@ -321,6 +334,24 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                     }
                 }
             }
+        }
+    }
+    iptvPlayback?.let { (queue, startIndex, sourceName) ->
+        Dialog(
+            onDismissRequest = { iptvPlayback = null },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnBackPress = false,
+            ),
+        ) {
+            IptvPlayerScreen(
+                queue = queue,
+                startIndex = startIndex,
+                sourceName = sourceName,
+                repository = repository.iptv,
+                openExternal = open,
+                close = { iptvPlayback = null },
+            )
         }
     }
     }

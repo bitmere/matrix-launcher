@@ -37,6 +37,9 @@ private fun matrixRouteLabel(route: String): String = when (route) {
     "list" -> "List"
     "order" -> "Reorder"
     "inputs" -> "Inputs"
+    "iptv" -> "Live TV"
+    "iptv-sources" -> "IPTV sources"
+    "iptv-add" -> "Add playlist"
     "app-options" -> "App options"
     else -> when {
         route.startsWith("wallpaper-credit:") -> "Wallpaper credit"
