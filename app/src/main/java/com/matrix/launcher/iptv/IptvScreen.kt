@@ -471,7 +471,7 @@ internal fun IptvScreen(
                 }
             }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = gridScrolled && filtered.isNotEmpty(),
                 enter = fadeIn(),
                 exit = fadeOut(),
@@ -697,7 +697,7 @@ internal fun IptvSourcesScreen(
                     }
                 }
             }
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = listScrolled && filteredSources.isNotEmpty(),
                 enter = fadeIn(),
                 exit = fadeOut(),
