@@ -28,7 +28,7 @@ Matrix ships **one universal APK**, with no separate CPU-specific downloads.
 | Android TV | Same universal release APK |
 | Compatible Android-based Fire TV | Same universal release APK |
 
-This source targets **3.2.16** on the stable channel (versionCode **227**).
+This source targets **3.2.17** on the stable channel (versionCode **228**).
 
 1. Open the [latest release](https://github.com/bitmere/matrix-launcher/releases/latest) and download its optimized signed APK. The SHA-256 is in the release notes.
 2. Transfer the APK to your TV, open it with an installer/file manager, and allow installation from that source when Android asks.

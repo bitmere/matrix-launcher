@@ -11,7 +11,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,14 +28,20 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -42,7 +51,34 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.matrix.launcher.core.IptvPlaylist
+import java.util.Locale
 import kotlinx.coroutines.delay
+
+private data class SubtitleOption(
+    val id: String,
+    val label: String,
+    val languageCode: String,
+    val group: Tracks.Group,
+    val trackIndex: Int,
+    val selected: Boolean,
+)
+
+private fun subtitleLabel(language: String?, formatLabel: String?, fallbackIndex: Int): String {
+    val code = language?.trim().orEmpty()
+    val display = if (code.isNotEmpty() && code != "und") {
+        runCatching {
+            Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault())
+                .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+        }.getOrDefault(code)
+    } else ""
+    return when {
+        !formatLabel.isNullOrBlank() && display.isNotBlank() && !formatLabel.contains(display, ignoreCase = true) ->
+            "$display · $formatLabel"
+        !formatLabel.isNullOrBlank() -> formatLabel
+        display.isNotBlank() -> display
+        else -> "Subtitle $fallbackIndex"
+    }
+}
 
 /** Pure-Compose live IPTV player backed by Media3 ExoPlayer + PlayerSurface (zero AndroidView). */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -69,9 +105,15 @@ internal fun IptvPlayerScreen(
     var muted by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
+    var forceHls by remember(channel.streamUrl) { mutableStateOf(IptvPlaylist.likelyHls(channel.streamUrl)) }
+    var subtitleOptions by remember { mutableStateOf<List<SubtitleOption>>(emptyList()) }
+    var activeSubtitleLang by remember { mutableStateOf(repository.preferredSubtitleLang) }
+    var subtitlePickerOpen by remember { mutableStateOf(false) }
+    var subtitleText by remember { mutableStateOf("") }
 
     val primaryFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
+    val subtitleFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
 
     val player = remember(context) {
@@ -94,6 +136,26 @@ internal fun IptvPlayerScreen(
         }
     }
 
+    fun applySubtitleLanguage(langCode: String, option: SubtitleOption? = null) {
+        activeSubtitleLang = langCode
+        repository.preferredSubtitleLang = langCode
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (langCode.isBlank()) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            subtitleText = ""
+        } else {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            builder.setPreferredTextLanguage(langCode)
+            if (option != null) {
+                builder.setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
+            } else {
+                builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            }
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -107,7 +169,46 @@ internal fun IptvPlayerScreen(
                 paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING && errorMessage == null
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                val found = buildList {
+                    var idx = 1
+                    for (group in tracks.groups) {
+                        if (group.type != C.TRACK_TYPE_TEXT) continue
+                        for (trackIndex in 0 until group.length) {
+                            if (!group.isTrackSupported(trackIndex)) continue
+                            val format = group.getTrackFormat(trackIndex)
+                            val lang = format.language?.trim().orEmpty()
+                            val label = subtitleLabel(lang, format.label, idx++)
+                            add(
+                                SubtitleOption(
+                                    id = "${group.hashCode()}:$trackIndex",
+                                    label = label,
+                                    languageCode = lang.ifBlank { "und" },
+                                    group = group,
+                                    trackIndex = trackIndex,
+                                    selected = group.isTrackSelected(trackIndex),
+                                )
+                            )
+                        }
+                    }
+                }
+                subtitleOptions = found
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                subtitleText = if (activeSubtitleLang.isBlank()) {
+                    ""
+                } else {
+                    cueGroup.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+                        .joinToString("\n")
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                if (!forceHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
+                    forceHls = true
+                    return
+                }
                 buffering = false
                 val causeText = error.cause?.message.orEmpty()
                 errorMessage = if (causeText.contains("CLEARTEXT", ignoreCase = true) ||
@@ -136,44 +237,66 @@ internal fun IptvPlayerScreen(
         }
     }
 
-    LaunchedEffect(channel.streamUrl, retryToken) {
+    LaunchedEffect(channel.streamUrl, retryToken, forceHls) {
         errorMessage = null
         buffering = true
         paused = false
         repository.lastChannelUrl = channel.streamUrl
-        player.setMediaItem(MediaItem.fromUri(channel.streamUrl))
+        subtitleOptions = emptyList()
+        subtitleText = ""
+        val builder = player.trackSelectionParameters.buildUpon()
+        builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        if (activeSubtitleLang.isBlank()) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            builder.setPreferredTextLanguage(activeSubtitleLang)
+        }
+        player.trackSelectionParameters = builder.build()
+        val item = MediaItem.Builder()
+            .setUri(channel.streamUrl)
+            .apply { if (forceHls) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            .build()
+        player.setMediaItem(item)
         player.prepare()
         player.playWhenReady = true
         hudVisible = true
         hudEpoch++
     }
 
-    LaunchedEffect(hudVisible, hudEpoch, errorMessage, paused) {
-        if (hudVisible && errorMessage == null && !paused) {
+    LaunchedEffect(hudVisible, hudEpoch, errorMessage, paused, subtitlePickerOpen) {
+        if (hudVisible && errorMessage == null && !paused && !subtitlePickerOpen) {
             delay(4_500L)
             hudVisible = false
         }
     }
 
-    LaunchedEffect(hudVisible, errorMessage) {
-        if (errorMessage != null) {
-            runCatching { retryFocus.requestFocus() }
-        } else if (hudVisible) {
-            runCatching { primaryFocus.requestFocus() }
-        } else {
-            runCatching { rootFocus.requestFocus() }
+    LaunchedEffect(hudVisible, errorMessage, subtitlePickerOpen) {
+        when {
+            subtitlePickerOpen -> runCatching { subtitleFocus.requestFocus() }
+            errorMessage != null -> runCatching { retryFocus.requestFocus() }
+            hudVisible -> runCatching { primaryFocus.requestFocus() }
+            else -> runCatching { rootFocus.requestFocus() }
         }
     }
 
     fun zap(delta: Int) {
         if (queue.size <= 1) return
+        subtitlePickerOpen = false
         currentIndex = (currentIndex + delta + queue.size) % queue.size
         hudVisible = true
         hudEpoch++
     }
 
     BackHandler {
-        if (hudVisible && errorMessage == null) hudVisible = false else close()
+        when {
+            subtitlePickerOpen -> {
+                subtitlePickerOpen = false
+                hudEpoch++
+            }
+            hudVisible && errorMessage == null -> hudVisible = false
+            else -> close()
+        }
     }
 
     Box(
@@ -181,6 +304,7 @@ internal fun IptvPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocus)
+            .focusable()
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
                 if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
@@ -220,6 +344,24 @@ internal fun IptvPlayerScreen(
             modifier = Modifier.fillMaxSize(),
             surfaceType = SURFACE_TYPE_SURFACE_VIEW,
         )
+
+        if (subtitleText.isNotBlank() && errorMessage == null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 64.dp, vertical = if (hudVisible) 116.dp else 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    subtitleText,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
 
         if (buffering && errorMessage == null) {
             Box(
@@ -381,6 +523,16 @@ internal fun IptvPlayerScreen(
                     ) { Text(if (muted) "Unmute" else "Mute") }
                     MatrixButton(
                         onClick = {
+                            subtitlePickerOpen = !subtitlePickerOpen
+                            hudEpoch++
+                        },
+                        role = if (activeSubtitleLang.isNotBlank()) MatrixControlRole.Commit else MatrixControlRole.Action,
+                    ) {
+                        val badge = if (activeSubtitleLang.isBlank()) "CC" else "CC: ${activeSubtitleLang.uppercase()}"
+                        Text(badge)
+                    }
+                    MatrixButton(
+                        onClick = {
                             favorite = repository.toggleFavorite(channel)
                             hudEpoch++
                         },
@@ -391,6 +543,87 @@ internal fun IptvPlayerScreen(
                     Spacer(Modifier.weight(1f))
                     MatrixButton(onClick = close) { Text("Channels") }
                 }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = subtitlePickerOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Column(
+                Modifier
+                    .widthIn(min = 380.dp, max = 520.dp)
+                    .heightIn(max = 460.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xEB141418))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Subtitles", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                ) {
+                    item(key = "sub-off") {
+                        MatrixButton(
+                            onClick = {
+                                applySubtitleLanguage("")
+                                subtitlePickerOpen = false
+                                hudEpoch++
+                            },
+                            modifier = Modifier.fillMaxWidth().focusRequester(subtitleFocus),
+                            role = if (activeSubtitleLang.isBlank()) MatrixControlRole.Commit else MatrixControlRole.Option,
+                            menuRow = true,
+                        ) { Text("Off") }
+                    }
+                    if (subtitleOptions.isEmpty()) {
+                        item(key = "sub-empty") {
+                            Text(
+                                "No subtitle tracks reported for this stream. Preferred language defaults still apply when a channel includes captions.",
+                                color = Color.White.copy(alpha = 0.68f),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+                    } else {
+                        items(subtitleOptions, key = { it.id }) { option ->
+                            val isSelected = option.selected || (activeSubtitleLang.isNotBlank() && activeSubtitleLang.equals(option.languageCode, ignoreCase = true))
+                            MatrixButton(
+                                onClick = {
+                                    applySubtitleLanguage(option.languageCode, option)
+                                    subtitlePickerOpen = false
+                                    hudEpoch++
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                role = if (isSelected) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                menuRow = true,
+                            ) { Text(option.label) }
+                        }
+                    }
+                    val presets = listOf("en" to "English (prefer)", "te" to "Telugu (prefer)", "hi" to "Hindi (prefer)", "ta" to "Tamil (prefer)")
+                    items(presets.filter { (code, _) -> subtitleOptions.none { it.languageCode.equals(code, ignoreCase = true) } }, key = { "pref-${it.first}" }) { (code, label) ->
+                        MatrixButton(
+                            onClick = {
+                                applySubtitleLanguage(code)
+                                subtitlePickerOpen = false
+                                hudEpoch++
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            role = if (activeSubtitleLang.equals(code, ignoreCase = true)) MatrixControlRole.Commit else MatrixControlRole.Secondary,
+                            menuRow = true,
+                        ) { Text(label) }
+                    }
+                }
+                MatrixButton(
+                    onClick = {
+                        subtitlePickerOpen = false
+                        hudEpoch++
+                    },
+                    modifier = Modifier.align(Alignment.End),
+                ) { Text("Close") }
             }
         }
     }

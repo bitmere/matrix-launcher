@@ -66,7 +66,17 @@ public class IptvPlaylistTest {
         assertFalse(IptvPlaylist.isValidSourceUrl("not a url"));
         assertFalse(IptvPlaylist.isValidSourceUrl(""));
 
-        assertTrue(IptvPlaylist.BUILT_IN_SOURCES.size() >= 10);
+        assertTrue(IptvPlaylist.BUILT_IN_SOURCES.size() >= 20);
+        assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-tel"));
+        assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-movies"));
+        assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("samsung-in"));
+        assertTrue(IptvPlaylist.likelyHls("https://jmp2.uk/stvp-INBC2800013L6"));
+        assertTrue(IptvPlaylist.likelyHls("https://example.com/live/index.m3u8"));
+        assertFalse(IptvPlaylist.likelyHls("https://example.com/live/stream.mp4"));
+        assertTrue(IptvPlaylist.sourceLanguages(IptvPlaylist.BUILT_IN_SOURCES).contains("Telugu"));
+        assertTrue(IptvPlaylist.sourceCategories(IptvPlaylist.BUILT_IN_SOURCES).contains("Movies"));
+        assertEquals(1, IptvPlaylist.filterSources(IptvPlaylist.BUILT_IN_SOURCES, "Telugu", "Regional").size());
+        assertEquals(3, IptvPlaylist.filterSources(IptvPlaylist.BUILT_IN_SOURCES, "", "Movies").size());
         for (IptvPlaylist.Source source : IptvPlaylist.BUILT_IN_SOURCES) {
             assertTrue("Invalid built-in URL: " + source.url, IptvPlaylist.isValidSourceUrl(source.url));
             assertFalse(source.id.isEmpty());
