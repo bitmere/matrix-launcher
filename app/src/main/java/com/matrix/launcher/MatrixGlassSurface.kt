@@ -181,7 +181,20 @@ private fun rememberToolbarWarp(
             prepared.value = it
         }
     }
-    return prepared.value?.takeIf { it.request == request.value }
+    val currentRequest = request.value
+    return prepared.value?.takeIf { frame ->
+        frame.request == currentRequest || (
+            activeNow &&
+                currentRequest != null &&
+                source?.homeFrost != null &&
+                frame.request.crop == currentRequest.crop &&
+                frame.request.backend == currentRequest.backend &&
+                frame.request.cornerPx == currentRequest.cornerPx &&
+                frame.request.quickActions == currentRequest.quickActions &&
+                frame.request.publication.key.identity.startsWith("cinema:") &&
+                currentRequest.publication.key.identity.startsWith("cinema:")
+            )
+    }
 }
 
 @Composable
@@ -432,8 +445,10 @@ private fun Modifier.homeGlass(
     fillForFrame: ((Size) -> Color)? = null,
 ): Modifier {
     val source = LocalMatrixGlassSource.current
+    val tier = LocalMatrixCapabilities.current.material
     val shape = remember(corner) { RoundedCornerShape(corner) }
-    val shadowModifier = if (shadow) Modifier.dropShadow(shape, Shadow(radius = 6.dp,
+    // Drop-shadow blur allocates extra scratch render targets on unqualified (STATIC) TV GPUs.
+    val shadowModifier = if (shadow && tier == MatrixMaterialQuality.FULL) Modifier.dropShadow(shape, Shadow(radius = 6.dp,
         color = Color.Black.copy(alpha = .16f), offset = DpOffset(0.dp, 2.dp))) else Modifier
     val currentFill by rememberUpdatedState(fill)
     val currentWarp by rememberUpdatedState(warp)

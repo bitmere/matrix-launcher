@@ -735,6 +735,7 @@ private fun BoxScope.ArtworkFocusLayer(
     glow: Boolean,
 ) {
     val lastActivePalette = remember { arrayOfNulls<ArtworkPalette>(1) }
+    val useAgslGlow = LocalMatrixCapabilities.current.material == MatrixMaterialQuality.FULL
     Spacer(Modifier.matchParentSize().drawBehind {
         val isFocused = focused.value
         val alpha = outline.value.coerceIn(0f, 1f)
@@ -751,7 +752,7 @@ private fun BoxScope.ArtworkFocusLayer(
             MatrixLayout.focusOutlineWidth.toPx(), MatrixLayout.focusHaloSpread.toPx(), glowPalette,
         )?.let { reflection ->
             drawIntoCanvas {
-                if (glow) reflection.drawGlow(it.nativeCanvas, rotation.value, alpha)
+                if (glow) reflection.drawGlow(it.nativeCanvas, rotation.value, alpha, useAgslGlow = useAgslGlow)
                 else reflection.draw(it.nativeCanvas, rotation.value, alpha)
             }
         }

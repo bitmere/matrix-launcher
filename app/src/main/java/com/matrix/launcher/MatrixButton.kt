@@ -127,28 +127,9 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
                 return mix(primary, secondary, 0.5 + 0.5 * sin(a)) * strength;
             }
         """
-        @Volatile
-        private var sharedGlowTried = false
-        @Volatile
-        private var sharedGlowShader: Any? = null
 
-        @androidx.annotation.RequiresApi(33)
-        private fun acquireGlowShader(): android.graphics.RuntimeShader? {
-            if (!sharedGlowTried) {
-                synchronized(this) {
-                    if (!sharedGlowTried) {
-                        sharedGlowTried = true
-                        sharedGlowShader = runCatching {
-                            android.graphics.RuntimeShader(GLOW)
-                        }.getOrElse {
-                            android.util.Log.w("MatrixGlow", "Using compatible stroke glow", it)
-                            null
-                        }
-                    }
-                }
-            }
-            return sharedGlowShader as? android.graphics.RuntimeShader
-        }
+        @Volatile
+        private var agslGlowUnsupported = false
     }
     private val matrix = android.graphics.Matrix()
     private fun luminous(color: Int): Int {
@@ -168,24 +149,44 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
             secondary and 0x00ffffff, primary, primary and 0x00ffffff),
         floatArrayOf(0f, .12f, .32f, .50f, .70f, .87f, 1f))
     private val glowBounds = android.graphics.RectF(bounds).apply { inset(-spread, -spread) }
-    private val glowShader = if (android.os.Build.VERSION.SDK_INT >= 33) acquireGlowShader() else null
+    // Keep one shader instance per border so concurrent focus crossfades never overwrite each other's uniforms.
+    private var glowShaderTried = false
+    private var glowShader: Any? = null
+    @androidx.annotation.RequiresApi(33)
+    private fun borderGlowShader(): android.graphics.RuntimeShader? {
+        if (agslGlowUnsupported) return null
+        if (!glowShaderTried) {
+            glowShaderTried = true
+            glowShader = runCatching {
+                android.graphics.RuntimeShader(GLOW)
+            }.getOrElse {
+                agslGlowUnsupported = true
+                android.util.Log.w("MatrixGlow", "Using compatible stroke glow", it)
+                null
+            }
+        }
+        return glowShader as? android.graphics.RuntimeShader
+    }
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.STROKE
     }
-    fun drawGlow(canvas: android.graphics.Canvas, degrees: Float, alpha: Float = 1f) {
-        if (android.os.Build.VERSION.SDK_INT >= 33 && glowShader != null) {
-            glowShader.setFloatUniform("center", bounds.centerX(), bounds.centerY())
-            glowShader.setFloatUniform("halfSize", bounds.width() / 2, bounds.height() / 2)
-            glowShader.setFloatUniform("radius", radius)
-            glowShader.setFloatUniform("spread", spread)
-            glowShader.setColorUniform("primary", primary)
-            glowShader.setColorUniform("secondary", secondary)
-            glowShader.setFloatUniform("angle", (degrees * Math.PI / 180).toFloat())
-            paint.shader = glowShader
-            paint.style = android.graphics.Paint.Style.FILL
-            paint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
-            canvas.drawRect(glowBounds, paint)
-            return
+    fun drawGlow(canvas: android.graphics.Canvas, degrees: Float, alpha: Float = 1f, useAgslGlow: Boolean = true) {
+        if (useAgslGlow && android.os.Build.VERSION.SDK_INT >= 33) {
+            val activeShader = borderGlowShader()
+            if (activeShader != null) {
+                activeShader.setFloatUniform("center", bounds.centerX(), bounds.centerY())
+                activeShader.setFloatUniform("halfSize", bounds.width() / 2, bounds.height() / 2)
+                activeShader.setFloatUniform("radius", radius)
+                activeShader.setFloatUniform("spread", spread)
+                activeShader.setColorUniform("primary", primary)
+                activeShader.setColorUniform("secondary", secondary)
+                activeShader.setFloatUniform("angle", (degrees * Math.PI / 180).toFloat())
+                paint.shader = activeShader
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
+                canvas.drawRect(glowBounds, paint)
+                return
+            }
         }
         matrix.setRotate(degrees, bounds.centerX(), bounds.centerY())
         plume.setLocalMatrix(matrix)

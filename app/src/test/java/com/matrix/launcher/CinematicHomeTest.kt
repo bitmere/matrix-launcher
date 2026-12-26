@@ -1,5 +1,6 @@
 package com.matrix.launcher
 
+import com.matrix.launcher.core.MediaLinks
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -10,6 +11,21 @@ class CinematicHomeTest {
         assertTrue(movie.copy(backdrop = "file:///private").artCandidates().isEmpty())
         assertEquals(listOf("content://provider/wide"), movie.copy(backdrop = "content://provider/wide").artCandidates())
         assertEquals(listOf(movie.image), movie.copy(portrait = false, backdrop = movie.image).artCandidates())
+    }
+
+    @Test fun resolvesCinemetaIdentityFromLinkOrId() {
+        val fromLink = movie.copy(link = MediaLinks.title("series", "tt0944947"))
+        assertEquals("series" to "tt0944947", fromLink.cinemetaIdentity())
+        assertEquals("https://images.metahub.space/background/medium/tt0944947/img", cinemetaBackdropUrl("tt0944947"))
+
+        val fromId = movie.copy(id = "cinemeta:tt0133093", mediaType = "Movie")
+        assertEquals("movie" to "tt0133093", fromId.cinemetaIdentity())
+
+        val tmdbOnly = movie.copy(link = MediaLinks.title("movie", "tmdb:603"), mediaType = "Movie", metadata = "1999\nIMDb 8.7")
+        assertNull(tmdbOnly.cinemetaIdentity())
+        assertEquals("movie", tmdbOnly.cinemetaType())
+        assertEquals("1999", tmdbOnly.cinemetaYear())
+        assertEquals("", cinemetaBackdropUrl("tmdb:603"))
     }
 
     @Test fun noInventedRatingsOrInvalidProgress() {

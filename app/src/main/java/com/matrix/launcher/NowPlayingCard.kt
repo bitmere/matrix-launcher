@@ -49,6 +49,7 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
     var focusedCommand by remember { mutableStateOf<NowPlayingCommand?>(null) }
     val capabilities = LocalMatrixCapabilities.current
     val showGlow = capabilities.material != MatrixMaterialQuality.CHEAP
+    val useAgslGlow = capabilities.material == MatrixMaterialQuality.FULL
     val rotation = rememberMatrixFocusRotation(focused, capabilities.animations)
     val borderHolder = remember { MatrixGlassBorderHolder() }
     val radius = MatrixLayout.panelCorner
@@ -70,7 +71,7 @@ internal fun NowPlayingCard(item: NowPlayingItem, ownsFocus: Boolean, cardFocus:
             Spacer(Modifier.matchParentSize().drawBehind {
                 if (!focused) return@drawBehind
                 borderHolder.resolve(size.width, size.height, 0f, radius.toPx(), .75.dp.toPx(), spread.toPx(), palette)
-                    ?.let { border -> drawIntoCanvas { border.drawGlow(it.nativeCanvas, rotation.value) } }
+                    ?.let { border -> drawIntoCanvas { border.drawGlow(it.nativeCanvas, rotation.value, useAgslGlow = useAgslGlow) } }
             })
         }
         HomeChrome(path, role = MatrixGlass.Role.NowPlaying, scrolling = scrolling) { chrome ->

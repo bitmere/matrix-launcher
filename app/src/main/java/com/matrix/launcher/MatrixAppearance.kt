@@ -1,6 +1,7 @@
 package com.matrix.launcher
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.LayoutDirection
@@ -35,7 +36,8 @@ internal fun MatrixPanel(wide: Boolean = false, page: String = "", depth: Int = 
             .fillMaxHeight()
             .then(if (wide) Modifier.fillMaxWidth() else Modifier.width(MatrixLayout.panelWidth))
             .clip(shape)
-            .border(width = MatrixGlass.edgeWidth, brush = glassBorder, shape = shape),
+            // Only floating side-drawer panels get an outer glass rim; full-screen pages should bleed seamlessly edge-to-edge.
+            .then(if (!wide) Modifier.border(width = MatrixGlass.edgeWidth, brush = glassBorder, shape = shape) else Modifier),
         panel = true
     ) {
         // Move only the incoming content. Never retain a second focus tree or fade the whole screen.
@@ -53,14 +55,15 @@ internal fun MatrixPanel(wide: Boolean = false, page: String = "", depth: Int = 
             previousPage = page
         }
         LaunchedEffect(progress) {
-            if (progress.value < 1f) progress.animateTo(1f, tween(220))
+            if (progress.value < 1f) progress.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
         }
         val rtlSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
         val transitionModifier = if (motion) Modifier.graphicsLayer {
             val t = progress.value
             val remaining = 1f - t
-            translationX = rtlSign * slideDirection * 18.dp.toPx() * remaining
-            alpha = 0.72f + 0.28f * t
+            val distance = if (wide) 12.dp.toPx() else 18.dp.toPx()
+            translationX = rtlSign * slideDirection * distance * remaining
+            alpha = if (wide) 0.84f + 0.16f * t else 0.72f + 0.28f * t
         } else Modifier
         val verticalInset = if (page == "search") 10.dp else MatrixLayout.panelVerticalInset
         Box(Modifier.fillMaxSize().then(transitionModifier)
