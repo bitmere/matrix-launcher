@@ -180,12 +180,24 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     val inheritedCapabilities = LocalMatrixCapabilities.current
     val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)
+    // Keep hero title/logo paired with the published Cinema frame so text never leads a stale backdrop.
+    var displayedCinema by remember { mutableStateOf<MediaCard?>(null) }
+    val targetCinema = cinema?.card
+    val readyCinemaIdentity = background
+    val glassReadyForCinema = picture == null ||
+        !glassCapabilities.wallpaper ||
+        glassSource.key?.identity == readyCinemaIdentity
+    LaunchedEffect(targetCinema, glassReadyForCinema) {
+        if (targetCinema == null || glassReadyForCinema) {
+            displayedCinema = targetCinema
+        }
+    }
     val latestClock by rememberUpdatedState(clock)
     val clockProvider = remember { { latestClock } }
     CompositionLocalProvider(LocalMatrixGlassSource provides glassSource, LocalMatrixCapabilities provides glassCapabilities) {
     CompositionLocalProvider(LocalMatrixSurfaceVisible provides (page == "home")) {
     MatrixHome(snapshot, loading, clockProvider, repository, page == "home", if (glassCapabilities.wallpaper) background else null, network, request.focusReset,
-        cinema = cinema?.card, movieFocus = { focus.value = it },
+        cinema = displayedCinema, movieFocus = { focus.value = it },
         settings = { push("settings") }, apps = { push("apps") }, refresh = { refresh(true) },
         inputs = { push("inputs") }, wifi = { open(SystemSettings.intent(context, Settings.ACTION_WIFI_SETTINGS)) }, search = { push("search") },
         appClick = ::openApp, favoritesEdit = { push("favorites") },

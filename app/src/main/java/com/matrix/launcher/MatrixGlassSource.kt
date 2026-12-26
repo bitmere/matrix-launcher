@@ -313,7 +313,9 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             wallpaperTiming?.decodeStarted()
             val bitmap = picture ?: withContext(Dispatchers.IO) { decodeMatrixWallpaper(key) }
             withContext(Dispatchers.Main) {
-                if (source.work.accepts(work) && picture == null &&
+                if (picture != null) {
+                    wallpaperTiming?.decodeFinished()
+                } else if (source.work.accepts(work) &&
                     (source.decoded == null || !source.matchesSource(uri, generation))) {
                     source.publishDecoded(bitmap, identity = uri, generation = generation)
                     wallpaperTiming?.decodeFinished()

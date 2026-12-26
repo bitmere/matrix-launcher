@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -678,11 +679,15 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                             }
                         }
 
+                        val recentsState = rememberLazyListState()
                         LazyRow(
+                            state = recentsState,
                             cacheWindow = rowCacheWindow,
                             contentPadding = PaddingValues(MatrixLayout.focusInset),
                             horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .matrixHorizontalScrollEdges({ recentsState.canScrollBackward }, { recentsState.canScrollForward })
                         ) {
                             items(recents, key = { it }) { item ->
                                 MatrixButton(
@@ -749,11 +754,15 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                     }
                                 }
                             } else {
+                                val suggestionsState = rememberLazyListState()
                                 LazyRow(
+                                    state = suggestionsState,
                                     cacheWindow = rowCacheWindow,
                                     contentPadding = PaddingValues(MatrixLayout.focusInset),
                                     horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .matrixHorizontalScrollEdges({ suggestionsState.canScrollBackward }, { suggestionsState.canScrollForward })
                                 ) {
                                     items(suggestions, key = { it }) { suggestion ->
                                         MatrixButton(

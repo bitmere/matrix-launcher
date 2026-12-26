@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.11 — stable
+
+- **Seamless full-screen pages & smooth transitions**: omit the outer `MatrixGlass` border on full-screen `wide` panels (`All apps`, `Edit favorites`, `App channels on Home`, `Search`, lists, wallpaper gallery) while keeping the rounded edge rim on floating side-drawer panels; add `matrixHorizontalScrollEdges` fading to Search's `Recent searches` and `Suggested for AI Discovery` chip rows; and refine `MatrixPanel` transitions with `FastOutSlowInEasing` (`260 ms`).
+- **Scroll edge fade fix**: restore clipped-strip `DST_IN` + `backdrop.draw()` fading in `matrixScrollEdges` so `All apps`, `Home settings`, and other scrolling views fade cleanly into the exact blurred wallpaper or translucent glass panel instead of painting a solid black gradient bar.
+- **Cinema title/backdrop sync & toolbar stability**: keep `HomeHeader`'s Cinema title/logo paired with the published `glassSource.key?.identity` so text never leads a stale backdrop; record `wallpaperTiming.decodeFinished()` for Cinema frames so `lastDecodeEndMs` does not stay at `-1`; and retain the previous `cinema:` `ToolbarWarpFrame` while its replacement renders for the same crop/backend/corner/quickActions to avoid `CPU_WARP` flicker.
+- **Cinemeta hero backdrop fallback**: for SIMKL, TMDB, Stremio, and catalog cards without a wide backdrop, resolve widescreen backdrops from Cinemeta/Metahub (using direct IMDb IDs from `MediaLinks.parseTitle` or exact title+year catalog lookup) with a bounded LRU cache including negative hits.
+- **Android 14 predictive back opt-in**: enable `android:enableOnBackInvokedCallback="true"` in `AndroidManifest.xml` to silence repeated `WindowOnBackDispatcher` warnings.
+- **Focus glow race & STATIC TV GPU smoothing**: replace the shared mutable `RuntimeShader` in `MatrixGlassBorder` with a lazy per-border instance so concurrent focus crossfades never clobber uniforms; gate AGSL `drawGlow` and `Modifier.dropShadow` to `MatrixMaterialQuality.FULL` so `STATIC` GPUs (e.g. Mali-G52 TVs) use the lightweight cached 4-ring stroke glow and avoid extra blur scratch render targets.
+
 ## 3.2.10 — stable
 
 - **Live wallpaper accuracy in Liquid Glass**: key `WallpaperHoldCache` by file stamp (`length:lastModified`) alongside path so overwritten or rotated wallpapers never restore a stale cached frame; pair each `HomeFrost` with the exact decoded wallpaper bitmap it was blurred from so toolbar/dock warps can never composite a new background over an old frost; track decoded wallpaper identity and generation across `ON_STOP` holds so changed wallpapers always refresh; snap cross-fade progress back to `1f` when dropping previous frost or exiting a fade; refresh `HomeDockGlass` crop whenever the frost publication updates; and dial stacked dock warp saturation from `1.48×` down to `1.18×` so warm skies stay vibrant without harsh orange banding.
