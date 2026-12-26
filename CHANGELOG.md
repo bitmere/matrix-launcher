@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.14 — stable
+
+- **Instant cold-start wallpaper & frost cache**: extend `WallpaperHoldCache` to persist the `854×480` frosted bitmap, ambient `WallpaperAnalysis`, and compact binary `HomeWallpaperBounds` alongside the sharp frame (skipping redundant JPEG re-saves when the file stamp matches); seed `MatrixGlassSource.size` from `displayMetrics` so cache restore starts immediately; move `bakeWallpaperDim` off the UI draw thread onto `Dispatchers.Default`; read frost pixels once in `measureWallpaperBounds`; and pair `decodeStarted()` / `decodeFinished()` on both cache hits and fresh decodes.
+- **Seamless Liquid Glass reveal**: add a zero-allocation `320 ms` `FastOutSlowInEasing` crossfade from the opaque fallback backing to frosted/warped glass, Fresnel rim, and reflection (no `saveLayer` or extra render targets), and remove the artificial `140 ms` delay on initial dock lens preparation.
+- **Instant Favorites & disk-cached app icons**: persist `{ id, title }` favorites in `home-startup-favorites.json`, initialize `ComposeHomeActivity.loading = true` so `Edit favorites` never flashes before load completes, restore cached favorites immediately during `onCreate()` without blocking subsequent local TV-channel rows, and add a version/timestamp-validated disk cache with per-package locks and disk-only cold-start preload to `HomeArtwork` to eliminate staggered icon pop-in and `ApkAssets` GC churn.
+
 ## 3.2.13 — stable
 
 - **Codebase organization & cleanup**: organize all 130 `com.matrix.launcher` source files into feature directories (`glass/`, `home/`, `search/`, `settings/`, `updater/`, `ui/`) while preserving package compatibility, manifest components, legacy bridges, and preferences; unify vertical and horizontal scroll-edge fades into one shared `scrollEdgeFade` helper; reuse `BoundedCache` in `CinematicHome`; fold tiny single-purpose helper files (`MatrixAccountNavigation.kt`, `SearchOperation.kt`) into their owners; and archive 52 older completed `openspec/changes/` folders into `openspec/archive/`.

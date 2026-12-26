@@ -42,7 +42,7 @@ class ComposeHomeActivity : ComponentActivity() {
     private lateinit var repository: ComposeHomeRepository
     private var nowPlayingJob: Job? = null
     private var snapshot by mutableStateOf(HomeSnapshot())
-    private var loading by mutableStateOf(false)
+    private var loading by mutableStateOf(true)
     private var reloadStatus by mutableStateOf("")
     private var noticeToast: Toast? = null
     private var listingsAllowed by mutableStateOf(false)
@@ -193,6 +193,14 @@ class ComposeHomeActivity : ComponentActivity() {
         // device gets the cheap variant (no glow sweep, no wallpaper).
         capabilities = MatrixCapabilities.decide(safeMode, getSystemService(ActivityManager::class.java)?.isLowRamDevice == true, android.os.Build.VERSION.SDK_INT)
         if (capabilities.wallpaper) lifecycleScope.launch { updateWallpaperSource(verifyHash = false) }
+        lifecycleScope.launch {
+            val cached = repository.loadCachedFavorites() ?: return@launch
+            if (cached.favorites.isNotEmpty()) {
+                val missing = repository.preloadCachedFavoriteArtwork(cached.favorites)
+                if (snapshot.apps.isEmpty()) snapshot = repository.withNowPlaying(cached)
+                if (missing.isNotEmpty()) repository.warmFavoriteArtwork(missing)
+            }
+        }
         MatrixGpuQualification(this, this, capabilities.material != MatrixMaterialQuality.CHEAP,
             homeVisible = { homeActive }, onResult = { measured ->
                 inspection.gpuQualified = measured
@@ -336,8 +344,11 @@ class ComposeHomeActivity : ComponentActivity() {
         try {
             val updated = repository.load(force) { local ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    // Keep visible SIMKL rows during refresh; publish immediately on cold Home.
-                    if (snapshot.apps.isEmpty()) snapshot = repository.withNowPlaying(local)
+                    // Keep visible SIMKL rows during refresh; publish immediately on cold Home
+                    // even if cached favorites were already shown.
+                    if (snapshot.apps.isEmpty() || snapshot.allRows.isEmpty()) {
+                        snapshot = repository.withNowPlaying(local)
+                    }
                 }
             }
             snapshot = repository.withNowPlaying(updated)

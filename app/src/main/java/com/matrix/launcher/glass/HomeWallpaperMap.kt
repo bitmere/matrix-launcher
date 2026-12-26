@@ -11,12 +11,18 @@ internal data class HomeCrop(val left: Float, val top: Float, val right: Float, 
 
 /** Per-channel limits include every source texel that can contribute to a filtered cell. */
 internal class HomeWallpaperBounds private constructor(
-    private val columns: Int,
-    private val rows: Int,
+    val columns: Int,
+    val rows: Int,
     val darkest: IntArray,
     val brightest: IntArray,
 ) {
     companion object {
+        fun fromRaw(columns: Int, rows: Int, darkest: IntArray, brightest: IntArray): HomeWallpaperBounds {
+            require(columns > 0 && rows > 0)
+            require(darkest.size == columns * rows && brightest.size == columns * rows)
+            return HomeWallpaperBounds(columns, rows, darkest, brightest)
+        }
+
         fun collect(width: Int, height: Int, columns: Int, rows: Int, readRow: (Int, IntArray) -> Unit): HomeWallpaperBounds {
             fun start(cell: Int, pixels: Int, cells: Int) = (cell * pixels / cells - 1).coerceAtLeast(0)
             fun end(cell: Int, pixels: Int, cells: Int) =
@@ -114,7 +120,7 @@ internal class HomeWallpaperMap(
     val width: Int,
     val height: Int,
     dim: GlassDim,
-    frostBounds: HomeWallpaperBounds,
+    val frostBounds: HomeWallpaperBounds,
 ) {
     private val area = HomeCrop(0f, 0f, width.toFloat(), height.toFloat())
     val chrome = HomeChromeSamples(area, height, dim, frostBounds)

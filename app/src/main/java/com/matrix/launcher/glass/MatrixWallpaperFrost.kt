@@ -25,12 +25,16 @@ internal suspend fun homeWallpaperMap(
         measureWallpaperBounds(frost, columns, rows))
 }
 
-/** Measures every texel of an opaque held image, including samples around filter cell edges. */
+/** Measures every texel of an opaque held image in one pixel read instead of repeated row JNI calls. */
 internal suspend fun measureWallpaperBounds(bitmap: Bitmap, columns: Int, rows: Int): HomeWallpaperBounds {
     val worker = coroutineContext
-    return HomeWallpaperBounds.collect(bitmap.width, bitmap.height, columns, rows) { y, line ->
+    val width = bitmap.width
+    val height = bitmap.height
+    val allPixels = IntArray(width * height)
+    bitmap.getPixels(allPixels, 0, width, 0, 0, width, height)
+    return HomeWallpaperBounds.collect(width, height, columns, rows) { y, line ->
         worker.ensureActive()
-        bitmap.getPixels(line, 0, bitmap.width, 0, y, bitmap.width, 1)
+        System.arraycopy(allPixels, y * width, line, 0, width)
     }
 }
 
