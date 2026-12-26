@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.15 — stable
+
+- **No glass flash or color shift across Settings & dialogs**: keep `HomeDockGlass`'s prepared `ToolbarWarpFrame` alive (no longer tearing down and recycling it when `LocalMatrixSurfaceVisible` turns `false`) and keep `HomeChrome`'s rendered warp treatment intact while an in-app dialog covers Home (`ON_STOP` still parks frost when leaving the app).
+- **Instant cold-start glass without black-slab flash or double overdraw**: remove the `0f → 1f` opaque `solidFallback` fade overdraw in `homeGlass` (restoring `7 ms`-class GPU draw times), keep frost visible during the brief initial `frostTone` solve (`0.36` tint instead of `0.68` opaque black), and reserve `HomeDockGlass`'s single-row minimum height so Favorites never collapses or jumps vertically on cold start.
+
 ## 3.2.14 — stable
 
 - **Instant cold-start wallpaper & frost cache**: extend `WallpaperHoldCache` to persist the `854×480` frosted bitmap, ambient `WallpaperAnalysis`, and compact binary `HomeWallpaperBounds` alongside the sharp frame (skipping redundant JPEG re-saves when the file stamp matches); seed `MatrixGlassSource.size` from `displayMetrics` so cache restore starts immediately; move `bakeWallpaperDim` off the UI draw thread onto `Dispatchers.Default`; read frost pixels once in `measureWallpaperBounds`; and pair `decodeStarted()` / `decodeFinished()` on both cache hits and fresh decodes.
