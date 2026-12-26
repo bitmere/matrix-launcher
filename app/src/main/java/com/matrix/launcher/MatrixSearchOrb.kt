@@ -332,7 +332,8 @@ private fun SearchProgressGlass(
     Box(
         modifier
             .clip(shape)
-            .background(material.fillStops[1], shape)
+            // Soft frosted tint avoids double-darkening MatrixPanel's own background scrim.
+            .background(foreground.copy(alpha = 0.08f), shape)
             .border(MatrixGlass.edgeWidth, material.edgeLight, shape),
         contentAlignment = Alignment.Center,
     ) {

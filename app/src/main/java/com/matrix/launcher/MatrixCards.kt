@@ -375,7 +375,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                         posterOutcome = PosterOutcome.Loaded
                     },
                     onError = { posterOutcome = PosterOutcome.Failed }
-                ) else Image(painterResource(R.drawable.ic_apps), null, Modifier.align(Alignment.Center).size(32.dp))
+                ) else PosterStateMark(PosterState.Error, Modifier.fillMaxSize())
                 if (posterState == PosterState.Loading || posterState == PosterState.Error) {
                     PosterStateMark(posterState, Modifier.fillMaxSize())
                 }

@@ -140,24 +140,63 @@ internal class MatrixBackdropState(val base: Int) {
         rect.set(0f, 0f, size.width.toFloat(), size.height.toFloat())
         val source = glassSource
         val outgoing = source?.outgoing
-        paint.alpha = 255
         if (outgoing != null) {
+            paint.alpha = 255
             canvas.drawBitmap(outgoing, null, rect, paint)
             paint.alpha = (255f * source.fraction.value).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(bitmap, null, rect, paint)
+            paint.alpha = 255
+            if (dimHeight != size.height || dimValue != dim) {
+                dimHeight = size.height; dimValue = dim
+                dimPaint.shader = LinearGradient(0f, 0f, 0f, size.height.toFloat(),
+                    dim.stops, null, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(rect, dimPaint)
+            return
         }
-        canvas.drawBitmap(bitmap, null, rect, paint)
+        // Pre-composite the full-screen dim once per settled bitmap to avoid a second 1080p fill every frame.
+        val baked = bakedDimmed(bitmap, dim)
         paint.alpha = 255
-        // Cached by source/configuration, not generated per frame.
-        if (dimHeight != size.height || dimValue != dim) {
-            dimHeight = size.height; dimValue = dim
-            dimPaint.shader = LinearGradient(0f, 0f, 0f, size.height.toFloat(),
-                dim.stops, null, Shader.TileMode.CLAMP)
+        if (baked != null) {
+            canvas.drawBitmap(baked, null, rect, paint)
+        } else {
+            canvas.drawBitmap(bitmap, null, rect, paint)
+            if (dimHeight != size.height || dimValue != dim) {
+                dimHeight = size.height; dimValue = dim
+                dimPaint.shader = LinearGradient(0f, 0f, 0f, size.height.toFloat(),
+                    dim.stops, null, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(rect, dimPaint)
         }
-        canvas.drawRect(rect, dimPaint)
+    }
+    private fun bakedDimmed(bitmap: Bitmap, dim: GlassDim): Bitmap? {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        if (bakedSource === bitmap && bakedDim == dim && bakedBitmap?.isRecycled == false) {
+            return bakedBitmap
+        }
+        if (bitmap.allocationByteCount > GlassBudget.decodedBytes) return null
+        return runCatching {
+            val copy = createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            val buffer = Canvas(copy)
+            buffer.drawBitmap(bitmap, 0f, 0f, null)
+            val shade = Paint().apply {
+                shader = LinearGradient(0f, 0f, 0f, bitmap.height.toFloat(),
+                    dim.stops, null, Shader.TileMode.CLAMP)
+            }
+            buffer.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), shade)
+            copy.setHasAlpha(false)
+            bakedSource = bitmap
+            bakedDim = dim
+            bakedBitmap = copy
+            copy
+        }.getOrNull()
     }
     private val dimPaint = Paint()
     private var dimHeight = -1
     private var dimValue: GlassDim? = null
+    private var bakedSource: Bitmap? = null
+    private var bakedDim: GlassDim? = null
+    private var bakedBitmap: Bitmap? = null
 }
 internal val LocalMatrixBackdrop = staticCompositionLocalOf<MatrixBackdropState?> { null }
 
