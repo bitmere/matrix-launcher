@@ -24,6 +24,13 @@ internal object MatrixPrefs {
     const val LIST_COLUMNS = "list_columns"
     const val IDLE_CLOCK_MINUTES = "idle_clock_minutes"
     const val HOME_SEARCH_ENABLED = "home_search_enabled"
+    const val HOME_LIVE_TV_ENABLED = "home_live_tv_enabled"
+
+    // Live TV / IPTV
+    const val IPTV_ACTIVE_SOURCE = "iptv_active_source"
+    const val IPTV_CUSTOM_SOURCES = "iptv_custom_sources"
+    const val IPTV_FAVORITES = "iptv_favorites"
+    const val IPTV_LAST_CHANNEL = "iptv_last_channel"
 
     // SIMKL
     const val SIMKL_HOME_ENABLED = "simkl_home_enabled"

@@ -77,6 +77,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                        wallpaper: String?, network: NetworkState, homeRequest: Int,
                        cinema: MediaCard?, movieFocus: (MediaCard?) -> Unit,
                        settings: () -> Unit, apps: () -> Unit, refresh: () -> Unit, inputs: () -> Unit, wifi: () -> Unit, search: () -> Unit,
+                       liveTv: () -> Unit = {},
                        appClick: (LaunchApp) -> Unit, favoritesEdit: () -> Unit,
                        mediaClick: (MediaCard) -> Unit, mediaHold: (MediaRow, MediaCard) -> Unit, appHold: (LaunchApp) -> Unit) {
     var title by remember { mutableStateOf("Your favorites") }
@@ -99,7 +100,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val nowPlayingEntry = remember { FocusRequester() }
     val inputsEntry = remember { FocusRequester() }
     val searchEnabled = repository.prefs.getBoolean("home_search_enabled", true)
-    var lastTool by remember(searchEnabled) { mutableStateOf(inputsEntry) }
+    val liveTvEnabled = repository.prefs.getBoolean(MatrixPrefs.HOME_LIVE_TV_ENABLED, true)
+    var lastTool by remember(searchEnabled, liveTvEnabled) { mutableStateOf(inputsEntry) }
     var toolbarFocused by remember { mutableStateOf(false) }
     val focusedCard = remember { HomeCardPosition() }
     var backRow by remember { mutableStateOf("") }
@@ -342,8 +344,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             false
         }) {
             HomeHeader(cinema, clockProvider, locale, timeFormat, dateFormat, rowGlass, toolbarWarp, active, dockEntry, inputsEntry,
-                initialFocus, favorites.isEmpty(), searchEnabled, network, loading,
-                search, inputs, wifi, refresh, apps, settings,
+                initialFocus, favorites.isEmpty(), searchEnabled, liveTvEnabled, network, loading,
+                search, liveTv, inputs, wifi, refresh, apps, settings,
                 scrolling = { false },
                 onTreatment = inspection?.let { detail ->
                     { path -> detail.updateHomeMaterial(tier, path, wallpaperReady, frostReady, readyGeneration) }
@@ -755,7 +757,8 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
 private fun HomeHeader(cinema: MediaCard?, clockProvider: () -> LocalDateTime, locale: Locale, timeFormat: DateTimeFormatter, dateFormat: DateTimeFormatter,
                        path: HeaderTreatment, warpBackend: ToolbarWarpBackend?, active: Boolean, dockEntry: FocusRequester,
                        inputsEntry: FocusRequester, initialFocus: FocusRequester, emptyDock: Boolean, searchEnabled: Boolean,
-                       network: NetworkState, loading: Boolean, search: () -> Unit, inputs: () -> Unit, wifi: () -> Unit,
+                       liveTvEnabled: Boolean,
+                       network: NetworkState, loading: Boolean, search: () -> Unit, liveTv: () -> Unit, inputs: () -> Unit, wifi: () -> Unit,
                        refresh: () -> Unit, apps: () -> Unit, settings: () -> Unit, scrolling: () -> Boolean,
                        onTreatment: ((HeaderTreatment) -> Unit)?,
                        onToolbarFocus: (Boolean) -> Unit,
@@ -788,6 +791,7 @@ private fun HomeHeader(cinema: MediaCard?, clockProvider: () -> LocalDateTime, l
                     }
                 }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (searchEnabled) Tool(R.drawable.ic_search, "Search", search, dockEntry, chrome, onToolFocus)
+                if (liveTvEnabled) Tool(R.drawable.ic_live_tv, "Live TV", liveTv, dockEntry, chrome, onToolFocus)
                 Tool(R.drawable.ic_input, "Inputs", inputs, dockEntry, chrome, onToolFocus, requester = inputsEntry,
                     modifier = if (emptyDock) Modifier.focusRequester(initialFocus) else Modifier)
                 Tool(if (network.ethernet) R.drawable.ic_ethernet else R.drawable.ic_wifi,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.16 — stable
+
+- **IPTV Live TV & free-to-air sources**: add an Android-free M3U/M3U8 parser in `core` (filtering out non-stream web pages, deduplicating URLs, capped at `2500` channels) bundled with 12 verified public free-to-air playlists (`Free-TV`, `iptv-org` News/Movies/Sports/Entertainment/Music/Kids/Documentary, India/US/UK, and Global Index) plus custom HTTP/HTTPS M3U URL support.
+- **Built-in pure-Compose live player**: add Media3 ExoPlayer `1.11.2` + `PlayerSurface` (`SURFACE_TYPE_SURFACE_VIEW`, zero `AndroidView`) with cross-protocol HTTP redirects, TV `User-Agent`, D-pad/channel-button zapping, auto-hiding HUD (`Prev`, `Play/Pause`, `Next`, `Mute`, `Favorite`, `External player`, `Channels`), `FLAG_KEEP_SCREEN_ON`, lifecycle pause/release, auto-focused `Retry` on errors, and cleartext-HTTP fallback hint.
+- **Live TV browser & entry points**: add channel search, `All`/`Favorites`/group filter chips, monogram fallback behind logos, hold-OK favoriting, `6 h` disk caching with offline stale fallback, Home header **Live TV** shortcut (toggleable in Settings → Appearance), `Live TV (Free IPTV)` in Inputs, `Live TV & IPTV` in Home settings, and breadcrumbs.
+
 ## 3.2.15 — stable
 
 - **No glass flash or color shift across Settings & dialogs**: keep `HomeDockGlass`'s prepared `ToolbarWarpFrame` alive (no longer tearing down and recycling it when `LocalMatrixSurfaceVisible` turns `false`) and keep `HomeChrome`'s rendered warp treatment intact while an in-app dialog covers Home (`ON_STOP` still parks frost when leaving the app).

@@ -116,6 +116,7 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
         val safeMode = scope.repository.safeMode
         SettingsPageContent.Actions(buildList {
             add(SettingAction(stringResource(R.string.settings_home_edit_favorites_title), stringResource(R.string.settings_home_edit_favorites_detail)) { scope.push("favorites") })
+            add(SettingAction("Live TV & IPTV", "Watch free-to-air channels and manage M3U playlists") { scope.push("iptv") })
             add(SettingAction(stringResource(R.string.settings_home_channels_title), stringResource(R.string.settings_home_channels_detail)) { scope.push("channels") })
             add(SettingAction(stringResource(R.string.settings_home_appearance_title), stringResource(R.string.settings_home_appearance_detail)) { scope.push("appearance") })
             add(SettingAction(if (scope.loading) stringResource(R.string.settings_home_reloading_title) else stringResource(R.string.settings_home_reload_title),
@@ -148,7 +149,11 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
     },
     SettingsPageDef("appearance", R.string.settings_home_appearance_title, R.string.settings_appearance_description) { scope ->
         val idleMinutes = scope.repository.prefs.getInt(MatrixPrefs.IDLE_CLOCK_MINUTES, MatrixPrefs.IDLE_CLOCK_DEFAULT)
+        val liveTvShown = scope.repository.prefs.getBoolean(MatrixPrefs.HOME_LIVE_TV_ENABLED, true)
         SettingsPageContent.Actions(listOf(
+            SettingAction("Live TV button on Home", "Show the quick Live TV shortcut in the top header bar", checked = liveTvShown) {
+                scope.repository.prefs.edit { putBoolean(MatrixPrefs.HOME_LIVE_TV_ENABLED, !liveTvShown) }
+            },
             SettingAction(stringResource(R.string.settings_size_title), stringResource(R.string.settings_appearance_card_size_detail)) { scope.push("size") },
             SettingAction(stringResource(R.string.settings_theme_title), stringResource(R.string.settings_theme_detail)) { scope.push("theme") },
             SettingAction(stringResource(R.string.settings_home_wallpapers_title), stringResource(R.string.settings_appearance_wallpapers_detail)) { scope.push("wallpapers") },
