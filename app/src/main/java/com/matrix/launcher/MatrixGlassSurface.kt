@@ -226,7 +226,11 @@ internal fun HomeDockGlass(
     val light = remember { GlassLight() }
     val scrollingNow by rememberUpdatedState(scrolling)
     var dockCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    LaunchedEffect(backdrop) {
+    LaunchedEffect(backdrop, dockFrost) {
+        val initial = dockCoordinates
+        if (!scrollingNow() && initial != null && initial.isAttached) {
+            crop.value = initial.homeCrop(backdrop)
+        }
         snapshotFlow { scrollingNow() }.collect { moving ->
             val coordinates = dockCoordinates
             if (!moving && coordinates != null && coordinates.isAttached) {

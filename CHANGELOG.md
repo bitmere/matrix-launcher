@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.10 — stable
+
+- **Live wallpaper accuracy in Liquid Glass**: key `WallpaperHoldCache` by file stamp (`length:lastModified`) alongside path so overwritten or rotated wallpapers never restore a stale cached frame; pair each `HomeFrost` with the exact decoded wallpaper bitmap it was blurred from so toolbar/dock warps can never composite a new background over an old frost; track decoded wallpaper identity and generation across `ON_STOP` holds so changed wallpapers always refresh; snap cross-fade progress back to `1f` when dropping previous frost or exiting a fade; refresh `HomeDockGlass` crop whenever the frost publication updates; and dial stacked dock warp saturation from `1.48×` down to `1.18×` so warm skies stay vibrant without harsh orange banding.
+- **Favorites bar return anchor**: when pressing Up from the first channel row back to Favorites, intercept cleanly into `moveToRow(favoritesKey)` and scroll to the full hero top anchor (`offset = 0`) even if the dock is partially visible at the top; always anchor Favorites to `0` when no Now Playing card is active; and attach `AtomicRowBringIntoViewElement` to the Favorites hero box so focus entry never hides the heading or pins the dock under the clock.
+
 ## 3.2.9 — stable
 
 - **Search posters and captions**: AI Discovery posters stay at the Card size. The year and the one-line reason under each poster stay inside the search panel, instead of falling below the visible area.

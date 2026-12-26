@@ -180,14 +180,16 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             when (focusedRow) {
                 "header", MatrixPrefs.NOW_PLAYING_ROW -> 0
                 favoritesKey -> {
-                    if (favoritesIndex > 0 && nowPlayingHeight == 0) return@snapshotFlow null
-                    if (favoritesContentHeight == 0) return@snapshotFlow null
-                    HomePosterLayout.favoritesAnchor(
-                        viewport = list.layoutInfo.viewportSize.height,
-                        topInset = if (favoritesIndex == 0) heroTopPx else 0,
-                        favoritesHeight = favoritesContentHeight,
-                        playbackHeight = if (favoritesIndex == 0) 0 else heroTopPx + nowPlayingHeight,
-                    )
+                    if (favoritesIndex == 0) 0
+                    else {
+                        if (nowPlayingHeight == 0 || favoritesContentHeight == 0) return@snapshotFlow null
+                        HomePosterLayout.favoritesAnchor(
+                            viewport = list.layoutInfo.viewportSize.height,
+                            topInset = 0,
+                            favoritesHeight = favoritesContentHeight,
+                            playbackHeight = heroTopPx + nowPlayingHeight,
+                        )
+                    }
                 }
                 else -> null
             }?.takeUnless { list.firstVisibleItemIndex == it && list.firstVisibleItemScrollOffset == 0 }
@@ -248,11 +250,19 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     fun moveToRow(target: String, trace: MatrixUiInspection.VerticalMove?) {
         val source = focusedRow
         val requester = if (target == favoritesKey) dockTargetRequester() else nowPlayingEntry
-        val index = if (target == favoritesKey) favoritesIndex else 0
+        val index = if (target == favoritesKey) {
+            if (favoritesIndex == 0) 0
+            else HomePosterLayout.favoritesAnchor(
+                viewport = list.layoutInfo.viewportSize.height,
+                topInset = 0,
+                favoritesHeight = favoritesContentHeight,
+                playbackHeight = heroTopPx + nowPlayingHeight,
+            ) ?: favoritesIndex
+        } else 0
         trace?.target = target
         focusMove = scope.launch {
             try {
-                if (!list.shows(target)) {
+                if (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0) {
                     if (allowMotion) list.animateScrollToItem(index)
                     else list.scrollToItem(index)
                 }
@@ -297,6 +307,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 focusMove = null
             }
             if (down && toolbarFocused && (!list.shows(favoritesKey) || !dockState.shows(dockTargetKey()))) {
+                if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"
+                return@onPreviewKeyEvent true
+            }
+            if (!down && focusedRow == contentRows.firstOrNull()?.id) {
                 if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"
                 return@onPreviewKeyEvent true
             }
@@ -435,7 +449,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                             }
                         }
                         item(key = favoritesKey, contentType = favoritesKey) {
-                            Box(Modifier.padding(top = if (nowPlaying == null) heroTop else 0.dp, bottom = heroBottom)) {
+                            Box(
+                                (if (nowPlaying == null) Modifier.then(AtomicRowBringIntoViewElement) else Modifier)
+                                    .padding(top = if (nowPlaying == null) heroTop else 0.dp, bottom = heroBottom)
+                            ) {
                                 Column(Modifier.onSizeChanged { favoritesContentHeight = it.height }) {
                                     val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
                                     Column(Modifier.onSizeChanged { favoritesTextHeight = it.height }
