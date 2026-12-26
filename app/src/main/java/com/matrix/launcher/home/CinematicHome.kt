@@ -9,7 +9,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
-import android.util.LruCache
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -29,7 +28,7 @@ import kotlinx.coroutines.flow.*
 
 internal const val CINEMATIC_HOME = "cinematic_home"
 private val CINEMA_YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
-private val cinemaBackdropCache = object : LruCache<String, String>(96) {}
+private val cinemaBackdropCache = BoundedCache<String, String>(96)
 
 internal fun String.channelArt() = takeIf {
     it.startsWith("https://") || it.startsWith("content://")
