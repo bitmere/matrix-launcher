@@ -183,7 +183,7 @@ private fun prepareLensPatch(patch: Bitmap, source: Bitmap, frost: Bitmap, geome
     val display = RectF(0f, 0f, key.displayWidth.toFloat(), key.displayHeight.toFloat())
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     canvas.drawBitmap(source, null, display, paint)
-    paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.48f) })
+    paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.18f) })
     paint.alpha = 206
     canvas.drawBitmap(frost, null, display, paint)
     paint.colorFilter = null

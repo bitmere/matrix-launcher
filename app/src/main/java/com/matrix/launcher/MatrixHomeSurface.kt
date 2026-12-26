@@ -87,14 +87,14 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val initialFocus = remember { FocusRequester() }
     // Keep the next channel composed. A taller reserved caption made 0.35 of the
     // viewport too short to prepare that row before Down.
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .55f, behindFraction = .35f) }
     val list = rememberLazyListState()
-    val dockCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
+    val dockCache = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val dockState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val inspection = LocalMatrixUiInspection.current
     var focusedRow by remember { mutableStateOf("favorites") }
-    var focusedFavId by rememberSaveable { mutableStateOf<String?>(null) }
+    val focusedFavRef = rememberSaveable(saver = focusedCardRefSaver) { FocusedCardRef(null) }
     val dockEntry = remember { FocusRequester() }
     val nowPlayingEntry = remember { FocusRequester() }
     val inputsEntry = remember { FocusRequester() }
@@ -153,8 +153,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val dockRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val editFavRequester = remember { FocusRequester() }
     fun dockTargetIndex(): Int =
-        if (focusedFavId == editFavoritesKey) favorites.size
-        else favorites.indexOfFirst { it.id == focusedFavId }.coerceAtLeast(0)
+        if (focusedFavRef.id == editFavoritesKey) favorites.size
+        else favorites.indexOfFirst { it.id == focusedFavRef.id }.coerceAtLeast(0)
     fun dockTargetKey() = favorites.getOrNull(dockTargetIndex())?.id ?: editFavoritesKey
     fun dockTargetRequester(): FocusRequester =
         if (dockTargetKey() == editFavoritesKey) editFavRequester else dockRequesters[dockTargetKey()] ?: initialFocus
@@ -180,14 +180,16 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             when (focusedRow) {
                 "header", MatrixPrefs.NOW_PLAYING_ROW -> 0
                 favoritesKey -> {
-                    if (favoritesIndex > 0 && nowPlayingHeight == 0) return@snapshotFlow null
-                    if (favoritesContentHeight == 0) return@snapshotFlow null
-                    HomePosterLayout.favoritesAnchor(
-                        viewport = list.layoutInfo.viewportSize.height,
-                        topInset = if (favoritesIndex == 0) heroTopPx else 0,
-                        favoritesHeight = favoritesContentHeight,
-                        playbackHeight = if (favoritesIndex == 0) 0 else heroTopPx + nowPlayingHeight,
-                    )
+                    if (favoritesIndex == 0) 0
+                    else {
+                        if (nowPlayingHeight == 0 || favoritesContentHeight == 0) return@snapshotFlow null
+                        HomePosterLayout.favoritesAnchor(
+                            viewport = list.layoutInfo.viewportSize.height,
+                            topInset = 0,
+                            favoritesHeight = favoritesContentHeight,
+                            playbackHeight = heroTopPx + nowPlayingHeight,
+                        )
+                    }
                 }
                 else -> null
             }?.takeUnless { list.firstVisibleItemIndex == it && list.firstVisibleItemScrollOffset == 0 }
@@ -206,7 +208,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             focusMove = null
             focusedRow = favoritesKey
             focusedCard.index = 0
-            focusedFavId = favorites.firstOrNull()?.id
+            focusedFavRef.id = favorites.firstOrNull()?.id
             list.scrollToItem(0)
             if (!list.shows(favoritesKey)) list.scrollToItem(favoritesIndex)
             if (favorites.isNotEmpty()) dockState.scrollToItem(0)
@@ -235,7 +237,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             backRow = focusedRow
             backToken++
         } else if (focusedRow == favoritesKey && focusedCard.index > 0) {
-            focusedFavId = favorites.firstOrNull()?.id
+            focusedFavRef.id = favorites.firstOrNull()?.id
             scope.launch { dockState.scrollToItem(0); withFrameNanos { }; initialFocus.requestFocus() }
         } else {
             scope.launch { resetHome() }
@@ -248,11 +250,19 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     fun moveToRow(target: String, trace: MatrixUiInspection.VerticalMove?) {
         val source = focusedRow
         val requester = if (target == favoritesKey) dockTargetRequester() else nowPlayingEntry
-        val index = if (target == favoritesKey) favoritesIndex else 0
+        val index = if (target == favoritesKey) {
+            if (favoritesIndex == 0) 0
+            else HomePosterLayout.favoritesAnchor(
+                viewport = list.layoutInfo.viewportSize.height,
+                topInset = 0,
+                favoritesHeight = favoritesContentHeight,
+                playbackHeight = heroTopPx + nowPlayingHeight,
+            ) ?: favoritesIndex
+        } else 0
         trace?.target = target
         focusMove = scope.launch {
             try {
-                if (!list.shows(target)) {
+                if (list.firstVisibleItemIndex != index || list.firstVisibleItemScrollOffset != 0) {
                     if (allowMotion) list.animateScrollToItem(index)
                     else list.scrollToItem(index)
                 }
@@ -297,6 +307,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 focusMove = null
             }
             if (down && toolbarFocused && (!list.shows(favoritesKey) || !dockState.shows(dockTargetKey()))) {
+                if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"
+                return@onPreviewKeyEvent true
+            }
+            if (!down && focusedRow == contentRows.firstOrNull()?.id) {
                 if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"
                 return@onPreviewKeyEvent true
             }
@@ -435,7 +449,10 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                             }
                         }
                         item(key = favoritesKey, contentType = favoritesKey) {
-                            Box(Modifier.padding(top = if (nowPlaying == null) heroTop else 0.dp, bottom = heroBottom)) {
+                            Box(
+                                (if (nowPlaying == null) Modifier.then(AtomicRowBringIntoViewElement) else Modifier)
+                                    .padding(top = if (nowPlaying == null) heroTop else 0.dp, bottom = heroBottom)
+                            ) {
                                 Column(Modifier.onSizeChanged { favoritesContentHeight = it.height }) {
                                     val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
                                     Column(Modifier.onSizeChanged { favoritesTextHeight = it.height }
@@ -474,7 +491,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                     { name, color ->
                                                         focusedRow = favoritesKey
                                                         focusedCard.index = index
-                                                        focusedFavId = app.id
+                                                        focusedFavRef.id = app.id
                                                         inspection?.homeRow = 0
                                                         inspection?.homeCard = index
                                                         movieFocus(null); focusArtwork("")
@@ -492,7 +509,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                     modifier = Modifier.glassTarget().focusRequester(editFavRequester)) {
                                                     focusedRow = favoritesKey
                                                     focusedCard.index = favorites.size
-                                                    focusedFavId = editFavoritesKey
+                                                    focusedFavRef.id = editFavoritesKey
                                                     inspection?.homeRow = 0
                                                     inspection?.homeCard = favorites.size
                                                     title = "Edit favorites"
@@ -545,7 +562,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
             if (resetHome()) handledHomeRequest = homeRequest
         } else if (active && loading && favorites.isEmpty()) {
             // Cold start has no app list yet. Edit favorites is hidden until that list arrives.
-            focusedFavId = null
+            focusedFavRef.id = null
             title = "Your favorites"
             if (focusedRow == favoritesKey) inputsEntry.requestFocus()
         } else if (active && !loading && favorites.isEmpty() && focusedRow == "header") {
@@ -662,7 +679,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     val reserveMeta = captionReserve.first
     val reserveSummary = captionReserve.second
     val preferred = MatrixLayout.mediaWidth(width, portraitOnly, availableWidth, columns)
-    val rowCache = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = .5f) }
+    val rowCache = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .25f) }
     val state = rememberLazyListState()
     val first = remember { FocusRequester() }
     val retained = remember { FocusRequester() }

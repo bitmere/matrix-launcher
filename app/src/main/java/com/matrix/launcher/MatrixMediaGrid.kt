@@ -72,7 +72,7 @@ internal fun MatrixMediaGrid(
     footer: LazyGridScope.() -> Unit = {},
 ) {
     val inspection = LocalMatrixUiInspection.current
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = 1f) }
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .35f) }
     val colors = MaterialTheme.colorScheme
     // Local theme-derived palette so secondary grids get the same luminous glow rhythm as Home
     // without inheriting or mutating Home's global MatrixAppearance.palette.
