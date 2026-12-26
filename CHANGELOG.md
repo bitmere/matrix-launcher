@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.12 — stable
+
+- **Search & AI Discovery glass polish**: remove the double-darkened `panelMaterial.fillStops` background from `MatrixAiResultSummary` and `SearchProgressGlass` so AI summaries and live streaming progress cards blend cleanly over the blurred wallpaper with soft frosted glass (`onSurface` 8% tint), rounded `12 dp` corners, comfortable padding, smooth `animateContentSize()`, a visible `More` / `Less` cue, and scroll-edge masking only while expanded.
+- **Home & missing-poster polish**: pass `movieFocus(null)` when focusing a `See all` action card so Home keeps the clock/wallpaper instead of showing giant `"See all"` hero text; replace the `ic_apps` placeholder icon on missing-poster media cards with `PosterStateMark(PosterState.Error)`; and add `4 dp` start breathing room to `MatrixMenu` so the sliding left focus rail never kisses focused pill edges.
+- **Mali-G52 GPU smoothing**: pre-composite the `LinearGradient` dim once per settled wallpaper bitmap inside `MatrixBackdropState` so settled frames render one full-screen pass instead of two.
+
 ## 3.2.11 — stable
 
 - **Seamless full-screen pages & smooth transitions**: omit the outer `MatrixGlass` border on full-screen `wide` panels (`All apps`, `Edit favorites`, `App channels on Home`, `Search`, lists, wallpaper gallery) while keeping the rounded edge rim on floating side-drawer panels; add `matrixHorizontalScrollEdges` fading to Search's `Recent searches` and `Suggested for AI Discovery` chip rows; and refine `MatrixPanel` transitions with `FastOutSlowInEasing` (`260 ms`).

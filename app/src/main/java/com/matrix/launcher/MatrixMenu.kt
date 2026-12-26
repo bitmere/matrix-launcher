@@ -126,7 +126,13 @@ internal fun MatrixMenu(title: String, entries: List<MatrixMenuItem>, back: () -
                     } else false
                 }
                 .matrixScrollEdges({ list.canScrollBackward }, { list.canScrollForward }),
-                verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(MatrixLayout.focusInset)) {
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(
+                    start = MatrixLayout.focusInset + 4.dp,
+                    top = MatrixLayout.focusInset,
+                    end = MatrixLayout.focusInset,
+                    bottom = MatrixLayout.focusInset,
+                )) {
                 itemsIndexed(entries, key = { _, entry -> entry.id }, contentType = { _, entry -> entry.role.ordinal * 2 + if (entry.isStatus) 1 else 0 }) { index, entry ->
                     if (entry.isStatus) {
                         // Information only: plain text, not a card and not a tile. TV
