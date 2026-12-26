@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
@@ -211,7 +212,7 @@ internal fun SettingsForm(title: String, help: String, fields: List<FormField>, 
 /** Loading/error states use the same card surfaces as the content that replaces them. */
 @Composable
 internal fun MatrixLoadState(message: String, loading: Boolean = false) {
-    val pulse = if (loading && LocalMatrixCapabilities.current.transitions) {
+    val pulse: State<Float>? = if (loading && LocalMatrixCapabilities.current.transitions) {
         val transition = rememberInfiniteTransition(label = "loadPulse")
         transition.animateFloat(
             initialValue = 0.42f,
@@ -221,13 +222,15 @@ internal fun MatrixLoadState(message: String, loading: Boolean = false) {
                 RepeatMode.Reverse,
             ),
             label = "loadPulseAlpha",
-        ).value
-    } else 0.72f
+        )
+    } else null
+    val barColor = MaterialTheme.colorScheme.surfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)) {
         Text(message, style = MaterialTheme.typography.bodyMedium)
         if (loading) repeat(3) {
             Box(Modifier.fillMaxWidth(if (it == 2) .65f else 1f).height(56.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulse), MatrixCardDefaults.artworkShape))
+                .graphicsLayer { alpha = pulse?.value ?: 0.72f }
+                .background(barColor, MatrixCardDefaults.artworkShape))
         }
     }
 }
