@@ -31,6 +31,7 @@ internal class ComposeHomeRepository(private val context: Context) {
     val accounts = MatrixAccountsRepository(simkl, simklGate)
     val search = MatrixSearchRepository(prefs, simkl, simklGate, context).also { it.ai.safeMode = { safeMode } }
     val wallpapers = MatrixWallpaperRepository(context, prefs)
+    val iptv = IptvRepository(context, prefs)
     private val colors = android.util.LruCache<String, ArtworkPalette>(128)
     private val appGeneration = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var appCatalogue: Pair<Int, List<LaunchApp>>? = null

@@ -1,0 +1,222 @@
+package com.matrix.launcher
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import com.matrix.launcher.core.IptvPlaylist
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+internal data class IptvLoadResult(
+    val source: IptvPlaylist.Source,
+    val channels: List<IptvPlaylist.Channel>,
+    val fromCache: Boolean,
+    val status: String,
+)
+
+/** Fetches, caches, and persists legal free-to-air and custom M3U playlists off the main thread. */
+internal class IptvRepository(
+    context: Context,
+    private val prefs: SharedPreferences,
+) {
+    private val cacheDir = File(context.applicationContext.cacheDir, "iptv")
+
+    companion object {
+        private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val READ_TIMEOUT_MS = 15_000
+    }
+
+    var activeSourceId: String
+        get() {
+            val saved = prefs.getString(MatrixPrefs.IPTV_ACTIVE_SOURCE, null)
+            return if (!saved.isNullOrBlank() && allSources().any { it.id == saved }) saved
+            else IptvPlaylist.DEFAULT_SOURCE_ID
+        }
+        set(value) { prefs.edit { putString(MatrixPrefs.IPTV_ACTIVE_SOURCE, value) } }
+
+    var lastChannelUrl: String
+        get() = prefs.getString(MatrixPrefs.IPTV_LAST_CHANNEL, "").orEmpty()
+        set(value) { prefs.edit { putString(MatrixPrefs.IPTV_LAST_CHANNEL, value) } }
+
+    fun customSources(): List<IptvPlaylist.Source> {
+        val raw = prefs.getString(MatrixPrefs.IPTV_CUSTOM_SOURCES, "[]").orEmpty()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    val url = obj.optString("url")
+                    if (id.isNotBlank() && name.isNotBlank() && IptvPlaylist.isValidSourceUrl(url)) {
+                        add(IptvPlaylist.Source(id, name, url, "Custom M3U playlist", false))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun allSources(): List<IptvPlaylist.Source> = IptvPlaylist.BUILT_IN_SOURCES + customSources()
+
+    fun activeSource(): IptvPlaylist.Source =
+        allSources().firstOrNull { it.id == activeSourceId } ?: IptvPlaylist.BUILT_IN_SOURCES.first()
+
+    fun addCustomSource(name: String, url: String): IptvPlaylist.Source? {
+        val cleanName = name.trim()
+        val cleanUrl = url.trim()
+        if (cleanName.isBlank() || !IptvPlaylist.isValidSourceUrl(cleanUrl)) return null
+        val source = IptvPlaylist.Source(
+            IptvPlaylist.sourceIdFromName(cleanName),
+            cleanName,
+            cleanUrl,
+            "Custom M3U playlist",
+            false,
+        )
+        val updated = customSources().filterNot { it.url.equals(cleanUrl, ignoreCase = true) } + source
+        saveCustomSources(updated)
+        activeSourceId = source.id
+        return source
+    }
+
+    fun removeCustomSource(id: String) {
+        val updated = customSources().filterNot { it.id == id }
+        saveCustomSources(updated)
+        runCatching { cacheFile(id).delete() }
+        if (activeSourceId == id) activeSourceId = IptvPlaylist.DEFAULT_SOURCE_ID
+    }
+
+    private fun saveCustomSources(sources: List<IptvPlaylist.Source>) {
+        val array = JSONArray()
+        for (source in sources) {
+            array.put(
+                JSONObject()
+                    .put("id", source.id)
+                    .put("name", source.name)
+                    .put("url", source.url)
+            )
+        }
+        prefs.edit { putString(MatrixPrefs.IPTV_CUSTOM_SOURCES, array.toString()) }
+    }
+
+    fun favorites(): Set<String> = prefs.getStringSet(MatrixPrefs.IPTV_FAVORITES, emptySet()).orEmpty().toSet()
+
+    fun isFavorite(streamUrl: String): Boolean = streamUrl in favorites()
+
+    fun toggleFavorite(channel: IptvPlaylist.Channel): Boolean {
+        val next = favorites().toMutableSet()
+        val added = if (channel.streamUrl in next) {
+            next.remove(channel.streamUrl)
+            false
+        } else {
+            next.add(channel.streamUrl)
+            true
+        }
+        prefs.edit { putStringSet(MatrixPrefs.IPTV_FAVORITES, next) }
+        return added
+    }
+
+    private fun cacheFile(sourceId: String): File {
+        val safe = sourceId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(cacheDir, "$safe.m3u")
+    }
+
+    suspend fun loadChannels(source: IptvPlaylist.Source = activeSource(), forceRefresh: Boolean = false): IptvLoadResult =
+        withContext(Dispatchers.IO) {
+            val cached = cacheFile(source.id)
+            val cacheFresh = cached.isFile && (System.currentTimeMillis() - cached.lastModified()) in 0 until CACHE_TTL_MS
+            if (!forceRefresh && cacheFresh) {
+                val text = runCatching { cached.readText(Charsets.UTF_8) }.getOrNull()
+                if (!text.isNullOrBlank()) {
+                    val parsed = IptvPlaylist.parse(text, source.id)
+                    if (parsed.isNotEmpty()) {
+                        return@withContext IptvLoadResult(source, parsed, true, "${parsed.size} channels · cached")
+                    }
+                }
+            }
+            try {
+                val downloaded = downloadPlaylist(source.url)
+                val parsed = IptvPlaylist.parse(downloaded, source.id)
+                if (parsed.isEmpty()) {
+                    return@withContext IptvLoadResult(
+                        source,
+                        emptyList(),
+                        false,
+                        "No playable streams found in ${source.name}.",
+                    )
+                }
+                writeCache(cached, downloaded)
+                IptvLoadResult(source, parsed, false, "${parsed.size} channels · updated")
+            } catch (error: Exception) {
+                val stale = if (cached.isFile) runCatching { cached.readText(Charsets.UTF_8) }.getOrNull() else null
+                if (!stale.isNullOrBlank()) {
+                    val parsed = IptvPlaylist.parse(stale, source.id)
+                    if (parsed.isNotEmpty()) {
+                        return@withContext IptvLoadResult(
+                            source,
+                            parsed,
+                            true,
+                            "${parsed.size} channels · offline cache",
+                        )
+                    }
+                }
+                val reason = error.message?.take(80)?.takeIf { it.isNotBlank() } ?: "Could not reach playlist"
+                IptvLoadResult(source, emptyList(), false, "Unable to load ${source.name}: $reason")
+            }
+        }
+
+    private fun writeCache(target: File, text: String) {
+        runCatching {
+            if (!cacheDir.isDirectory && !cacheDir.mkdirs()) return
+            val tmp = File(cacheDir, "${target.name}.tmp")
+            tmp.writeText(text, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun downloadPlaylist(rawUrl: String): String {
+        val connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MatrixLauncher/IPTV")
+        }
+        return try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            connection.inputStream.use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > IptvPlaylist.MAX_PLAYLIST_BYTES) break
+                    out.write(buffer, 0, read)
+                }
+            }
+            out.toString(Charsets.UTF_8.name())
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun externalPlayerIntent(channel: IptvPlaylist.Channel): Intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(channel.streamUrl.toUri(), "video/*")
+            putExtra("title", channel.name)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+}
