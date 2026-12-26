@@ -544,8 +544,13 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                     focusedCard.index = index
                                     inspection?.homeRow = rowIndex + 1
                                     inspection?.homeCard = index
-                                    movieFocus(card)
-                                    focusArtwork(card.image)
+                                    if (card.isSeeAllCard()) {
+                                        movieFocus(null)
+                                        focusArtwork("")
+                                    } else {
+                                        movieFocus(card)
+                                        focusArtwork(card.image)
+                                    }
                                 },
                                 click = mediaClick, hold = { mediaHold(row, it) }, backHandled = { backRow = "" })
                         }
