@@ -340,17 +340,11 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     }
     val colors = MaterialTheme.colorScheme
     val captions = if (home != null) rememberHomeTextSection(colors.onSurfaceVariant) else null
-    val badge = remember(colors.surface, colors.onSurface, colors.background) {
-        HomeGlassPolicy.badge(colors.onSurface.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
-    }
-    val ratingTone = remember(colors.surface, colors.primary, colors.background) {
-        HomeGlassPolicy.badge(colors.primary.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
-    }
-    val upcomingTone = remember(colors.surface, colors.secondary, colors.background) {
-        HomeGlassPolicy.badge(colors.secondary.toArgb(), colors.surface.toArgb(), colors.background.toArgb())
-    }
-    val badgeText = Color(badge.foreground)
-    val badgeSurface = Color(badge.fill)
+    val tones = rememberCardBadgeTones(colors)
+    val badgeText = tones.badgeText
+    val badgeSurface = tones.badgeSurface
+    val ratingTone = tones.ratingTone
+    val upcomingTone = tones.upcomingTone
     val actionTone = if (isSeeAll) matrixActionCardTone(focused.value, colors) else null
     val interaction = remember { MutableInteractionSource() }
     val artwork: @Composable (Modifier) -> Unit = { frame ->
@@ -641,6 +635,43 @@ private fun MatrixPlaybackProgress(progress: Float, modifier: Modifier = Modifie
     }
 }
 
+private class CardBadgeTones(
+    val key: List<Int>,
+    val badgeText: Color,
+    val badgeSurface: Color,
+    val ratingTone: HomeGlassPolicy.SolidTone,
+    val upcomingTone: HomeGlassPolicy.SolidTone,
+)
+
+@Volatile private var cachedCardBadgeTones: CardBadgeTones? = null
+
+@Composable
+private fun rememberCardBadgeTones(colors: ColorScheme): CardBadgeTones {
+    val surface = colors.surface.toArgb()
+    val onSurface = colors.onSurface.toArgb()
+    val primary = colors.primary.toArgb()
+    val secondary = colors.secondary.toArgb()
+    val background = colors.background.toArgb()
+    val existing = cachedCardBadgeTones
+    if (existing != null &&
+        existing.key[0] == surface &&
+        existing.key[1] == onSurface &&
+        existing.key[2] == primary &&
+        existing.key[3] == secondary &&
+        existing.key[4] == background
+    ) return existing
+    val badge = HomeGlassPolicy.badge(onSurface, surface, background)
+    val rating = HomeGlassPolicy.badge(primary, surface, background)
+    val upcoming = HomeGlassPolicy.badge(secondary, surface, background)
+    return CardBadgeTones(
+        key = listOf(surface, onSurface, primary, secondary, background),
+        badgeText = Color(badge.foreground),
+        badgeSurface = Color(badge.fill),
+        ratingTone = rating,
+        upcomingTone = upcoming,
+    ).also { cachedCardBadgeTones = it }
+}
+
 /** Keep layout stable, but fit the decorated surface to the decoded image itself. */
 @Composable
 private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modifier = Modifier, sourceAspect: Float = ratio,
@@ -651,17 +682,8 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
     val onSurface = MaterialTheme.colorScheme.onSurface
     val fallbackPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
     val borderHolder = remember { MatrixGlassBorderHolder() }
-    val capabilities = LocalMatrixCapabilities.current
-    val isFocused = focused.value
-    val outline = animateFloatAsState(
-        if (isFocused) 1f else 0f,
-        if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
-        label = "artwork focus",
-    )
-    val rotation = rememberMatrixFocusRotation(isFocused, capabilities.animations)
-    // Rim and halo share animation clocks; frame values and the ambient palette
-    // are sampled only while drawing, so animation frames do not recompose artwork.
     // Fit during measurement, not subcomposition: every recycled card uses this hot path.
+    // Focus outline/rotation stay inside ArtworkFocusPair so AsyncImage and badges never recompose on focus.
     Box(modifier.fillMaxWidth().aspectRatio(ratio)
             .layout { measurable, constraints ->
                 val width = constraints.maxWidth
@@ -672,13 +694,34 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
                     bounds.width.roundToInt().coerceIn(0, width), bounds.height.roundToInt().coerceIn(0, height)))
                 layout(width, height) { artwork.placeRelative((width - artwork.width) / 2, (height - artwork.height) / 2) }
             }, contentAlignment = Alignment.Center) {
-        ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = true)
-        Box(Modifier.fillMaxSize()
-            .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
-            .clip(shape).background(fill),
-            contentAlignment = Alignment.Center, content = content)
-        ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = false)
+        ArtworkFocusPair(focused, borderHolder, palette, fallbackPalette) {
+            Box(Modifier.fillMaxSize()
+                .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
+                .clip(shape).background(fill),
+                contentAlignment = Alignment.Center, content = content)
+        }
     }
+}
+
+@Composable
+private fun BoxScope.ArtworkFocusPair(
+    focused: State<Boolean>,
+    borderHolder: MatrixGlassBorderHolder,
+    palette: ArtworkPalette?,
+    fallbackPalette: ArtworkPalette,
+    content: @Composable () -> Unit,
+) {
+    val capabilities = LocalMatrixCapabilities.current
+    val isFocused = focused.value
+    val outline = animateFloatAsState(
+        if (isFocused) 1f else 0f,
+        if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
+        label = "artwork focus",
+    )
+    val rotation = rememberMatrixFocusRotation(isFocused, capabilities.animations)
+    ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = true)
+    content()
+    ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = false)
 }
 
 @Composable

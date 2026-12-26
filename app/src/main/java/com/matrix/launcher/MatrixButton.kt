@@ -88,11 +88,13 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
         if (!motion || !visible || !focused) rotation.snapTo(0f)
         else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             rotation.snapTo(0f)
+            // Skip focus glow sweeps on cards the user passes rapidly with D-pad taps.
+            kotlinx.coroutines.delay(if (enabled) 160L else 80L)
             // Constrained TVs share the short focus transition instead of redrawing for 1.8 s.
-            rotation.animateTo(if (enabled) 36f else 5f, tween(if (enabled) 1800 else 250, easing = LinearEasing))
+            rotation.animateTo(if (enabled) 36f else 5f, tween(if (enabled) 1400 else 250, easing = LinearEasing))
             while (enabled) {
-                kotlinx.coroutines.delay(3600)
-                rotation.animateTo(rotation.value + 180f, tween(7200, easing = LinearEasing))
+                kotlinx.coroutines.delay(5000)
+                rotation.animateTo(rotation.value + 180f, tween(9600, easing = LinearEasing))
                 if (rotation.value >= 360f) rotation.snapTo(rotation.value - 360f)
             }
         }
@@ -191,12 +193,13 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
         paint.style = android.graphics.Paint.Style.STROKE
         // Adjacent narrow rings avoid the four visible stacked outlines on API
         // 31/32. Geometry is cached; no full-width overlapping halo strokes.
-        val step = spread / 12f
-        paint.strokeWidth = step + .5f
-        for (band in 0 until 12) {
+        val rings = 4
+        val step = spread / rings
+        paint.strokeWidth = step + 1.5f
+        for (band in 0 until rings) {
             val distance = step * (band + .5f)
             val fade = 1f - distance / spread
-            paint.alpha = (255 * alpha * .32f * fade * fade).toInt().coerceIn(0, 255)
+            paint.alpha = (255 * alpha * .36f * fade * fade).toInt().coerceIn(0, 255)
             canvas.drawRoundRect(bounds.left - distance, bounds.top - distance,
                 bounds.right + distance, bounds.bottom + distance, radius + distance, radius + distance, paint)
         }

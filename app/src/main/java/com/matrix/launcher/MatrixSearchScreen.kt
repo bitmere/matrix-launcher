@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,7 +102,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     var matchedApps by rememberSaveable(stateSaver = launchAppListSaver) { mutableStateOf<List<LaunchApp>>(emptyList()) }
     var currentPage by rememberSaveable { mutableIntStateOf(1) }
     var hasMorePages by rememberSaveable { mutableStateOf(false) }
-    var focusedCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    val focusedCardRef = rememberSaveable(saver = focusedCardRefSaver) { FocusedCardRef(null) }
     var aiSummary by rememberSaveable { mutableStateOf("") }
     var resultsFocusToken by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -118,7 +119,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
     val rowCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val grid = rememberLazyGridState()
     val restoreIndex = remember(cards, resultsFocusToken) {
-        cards.orEmpty().restoreCardIndex(focusedCardId)
+        cards.orEmpty().restoreCardIndex(focusedCardRef.id)
     }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -162,7 +163,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
         cards = null
         matchedApps = emptyList()
         hasMorePages = false
-        focusedCardId = null
+        focusedCardRef.id = null
         aiSummary = ""
         searchSteps.clear()
         searchSteps.add("Query: \"$value\"" + if (safePage > 1) " (Page $safePage)" else "")
@@ -199,7 +200,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                 currentPage = resultPage.page
                 hasMorePages = resultPage.hasMore
                 aiSummary = resultPage.summary
-                focusedCardId = resultPage.cards.firstOrNull()?.id
+                focusedCardRef.id = resultPage.cards.firstOrNull()?.id
                 busy = false
                 error = ""
                 if (resultPage.cards.isNotEmpty() || apps.isNotEmpty()) {
@@ -420,7 +421,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     matchedApps = emptyList()
                     currentPage = 1
                     hasMorePages = false
-                    focusedCardId = null
+                    focusedCardRef.id = null
                     aiSummary = ""
                     error = ""
                     field.requestFocus()
@@ -477,7 +478,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     operation.begin()
                     searchJob?.cancel(); busy = false; searchProgress = ""; searchSteps.clear()
                     cards = null; error = ""; matchedApps = emptyList()
-                    currentPage = 1; hasMorePages = false; focusedCardId = null; aiSummary = ""
+                    currentPage = 1; hasMorePages = false; focusedCardRef.id = null; aiSummary = ""
                     providerName = "ALL"
                     repository.prefs.edit { putString(MatrixPrefs.LAST_SEARCH_PROVIDER, "ALL") }
                 } }, role = if (allSources) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
@@ -491,7 +492,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     operation.begin()
                     searchJob?.cancel(); busy = false; searchProgress = ""; searchSteps.clear()
                     cards = null; error = ""; matchedApps = emptyList()
-                    currentPage = 1; hasMorePages = false; focusedCardId = null; aiSummary = ""
+                    currentPage = 1; hasMorePages = false; focusedCardRef.id = null; aiSummary = ""
                     providerName = choice.name
                     repository.prefs.edit { putString(MatrixPrefs.LAST_SEARCH_PROVIDER, choice.name) }
                 } }, role = if (isSelected) MatrixControlRole.Commit else MatrixControlRole.Secondary) {
@@ -511,8 +512,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
             targetState = searchPane,
             transitionSpec = {
                 if (allowPaneFade) {
-                    (androidx.compose.animation.fadeIn(tween(200)))
-                        .togetherWith(androidx.compose.animation.fadeOut(tween(110)))
+                    (androidx.compose.animation.fadeIn(tween(140)))
+                        .togetherWith(androidx.compose.animation.fadeOut(tween(50)))
                 } else {
                     androidx.compose.animation.EnterTransition.None.togetherWith(androidx.compose.animation.ExitTransition.None)
                 }
@@ -602,7 +603,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 grid,
                                 restoreId,
                                 firstResult,
-                                { _, card -> focusedCardId = card.id },
+                                { _, card -> focusedCardRef.id = card.id },
                                 open,
                                 Modifier.fillMaxSize()
                             ) {
@@ -721,15 +722,16 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 }
                             }
                             if (suggestions == null) {
-                                val chipPulse = if (ornamentalMotion || LocalMatrixCapabilities.current.transitions) {
+                                val chipPulse: State<Float>? = if (ornamentalMotion || LocalMatrixCapabilities.current.transitions) {
                                     val pulseTrans = rememberInfiniteTransition(label = "aiChipPulse")
                                     pulseTrans.animateFloat(
                                         initialValue = 0.25f,
                                         targetValue = 0.55f,
                                         animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                                         label = "aiChipPulseAlpha"
-                                    ).value
-                                } else 0.35f
+                                    )
+                                } else null
+                                val chipColor = MaterialTheme.colorScheme.surfaceVariant
                                 LazyRow(
                                     cacheWindow = rowCacheWindow,
                                     contentPadding = PaddingValues(MatrixLayout.focusInset),
@@ -741,10 +743,8 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                             modifier = Modifier
                                                 .width((140 + idx * 30).dp)
                                                 .height(36.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chipPulse),
-                                                    MatrixControlStyle.shape
-                                                )
+                                                .graphicsLayer { alpha = chipPulse?.value ?: 0.35f }
+                                                .background(chipColor, MatrixControlStyle.shape)
                                         )
                                     }
                                 }
@@ -879,23 +879,23 @@ internal fun MatrixAiResultSummary(title: String, summary: String, modifier: Mod
             )
         }
     }
+    val panelBrush = remember(glassMaterial) { androidx.compose.ui.graphics.Brush.verticalGradient(glassMaterial.fillStops) }
     Box(
         modifier.fillMaxWidth()
             .padding(summaryOuterPadding)
             .clip(shape)
+            .background(panelBrush)
             .border(
                 MatrixGlass.edgeWidth,
                 if (focused) androidx.compose.ui.graphics.SolidColor(foreground) else glassMaterial.edgeLight,
                 shape,
             )
     ) {
-        MatrixBackdropSurface(Modifier.fillMaxWidth(), panel = true, fillMax = false) {
-            Column(
-                Modifier.fillMaxWidth().padding(summaryInnerPadding),
-                verticalArrangement = Arrangement.spacedBy(summaryGap),
-                content = bodyContent,
-            )
-        }
+        Column(
+            Modifier.fillMaxWidth().padding(summaryInnerPadding),
+            verticalArrangement = Arrangement.spacedBy(summaryGap),
+            content = bodyContent,
+        )
     }
 }
 
