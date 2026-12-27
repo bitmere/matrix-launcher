@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -466,9 +465,9 @@ private fun Modifier.homeGlass(
     val source = LocalMatrixGlassSource.current
     val tier = LocalMatrixCapabilities.current.material
     val shape = remember(corner) { RoundedCornerShape(corner) }
-    // Drop-shadow blur allocates extra scratch render targets on unqualified (STATIC) TV GPUs.
-    val shadowModifier = if (shadow && tier == MatrixMaterialQuality.FULL) Modifier.dropShadow(shape, Shadow(radius = 6.dp,
-        color = Color.Black.copy(alpha = .16f), offset = DpOffset(0.dp, 2.dp))) else Modifier
+    // Drop-shadow Gaussian blur forces extra offscreen RenderTargets on every frame when
+    // FocusLight/QuickActionLens animate inside Toolbar/Dock; the directional Fresnel rim provides clean separation.
+    val shadowModifier = Modifier
     val currentFill by rememberUpdatedState(fill)
     val currentWarp by rememberUpdatedState(warp)
     val currentOnTreatment by rememberUpdatedState(onTreatment)

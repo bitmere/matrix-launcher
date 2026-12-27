@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.5 — stable
+
+- **Fix real-TV `FULL` Liquid Glass & Cinema backdrop GPU stalls**:
+  - Removed per-frame Gaussian `Modifier.dropShadow` blur on `HomeGlass` (`Toolbar`, `HomeDockGlass`, `NowPlayingCard`), eliminating repeated offscreen RenderTarget thrash whenever `FocusLight`/`QuickActionLens` animate (the directional Fresnel rim keeps clean separation).
+  - Capped widescreen Cinema hero backdrop decode width at `1280×720` (2.25× smaller bitmap, GC, blur, and GPU upload pressure vs. `1920×1080`) with a `420ms` settle delay.
+  - Crossfade pre-dimmed `outgoingBaked → targetBaked` bitmaps directly in `MatrixBackdrop` (skips the full-screen `dimPaint` shader pass on every transition frame) and tightened crossfade duration from `480ms` → `280ms`.
+
 ## 3.5.4 — stable
 
 - **Eliminate Home Favorites ↔ Cards, horizontal glide & toolbar GPU jank**:

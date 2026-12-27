@@ -135,6 +135,17 @@ internal class MatrixBackdropState(val base: Int) {
         val source = glassSource
         val outgoing = source?.outgoing
         if (outgoing != null) {
+            val targetBaked = source.bakedFor(bitmap, dim) ?: bakedDimmed(bitmap, dim)
+            val prevBaked = source.outgoingBaked
+            if (prevBaked != null && targetBaked != null) {
+                // Fast path: blend pre-dimmed bitmaps directly and skip full-screen dimPaint shader pass.
+                paint.alpha = 255
+                canvas.drawBitmap(prevBaked, null, rect, paint)
+                paint.alpha = (255f * source.fraction.value).toInt().coerceIn(0, 255)
+                canvas.drawBitmap(targetBaked, null, rect, paint)
+                paint.alpha = 255
+                return
+            }
             paint.alpha = 255
             canvas.drawBitmap(outgoing, null, rect, paint)
             paint.alpha = (255f * source.fraction.value).toInt().coerceIn(0, 255)
