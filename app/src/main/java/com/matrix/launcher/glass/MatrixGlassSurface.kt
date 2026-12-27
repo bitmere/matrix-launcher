@@ -102,15 +102,16 @@ internal fun HomeChrome(
     val tier = LocalMatrixCapabilities.current.material
     val ambientArtworkGlass = solved == null && !pendingToolbar &&
         source?.decoded == null && backdrop?.artworkEnabled == true && tier != MatrixMaterialQuality.CHEAP
+    val ambientPrimary = colors.primary.toArgb()
     val current = solved?.second ?: if (pendingToolbar) {
         // Keep frost translucent during the brief initial tone solve instead of flashing an opaque black slab.
         HomeGlassPolicy.ChromeTone(HomeGlassPolicy.white, HomeGlassPolicy.black,
             HomeGlassPolicy.black, .36, HomeGlassPolicy.white)
     } else if (ambientArtworkGlass) {
-        // Match HomeDockGlass when Home displays the dark ambient artwork gradient (no photo wallpaper).
-        val glassColor = HomeGlassPolicy.glassTint(colors.primary.toArgb(), MatrixAppearance.palette?.primary, ambientWeight = 0.24)
+        // Base tone stays static during composition; live ambient tint is read inside fillForFrame (draw phase)
+        // so switching Favorites <-> Cards never recomposes the Toolbar or NowPlaying glass container.
         HomeGlassPolicy.ChromeTone(HomeGlassPolicy.white, HomeGlassPolicy.black,
-            glassColor, .06, HomeGlassPolicy.white)
+            ambientPrimary, .06, HomeGlassPolicy.white)
     } else fallbackTone
     fun verified() = solved != null && source != null && frost != null && source.homeFrost === frost &&
         crop.value == solved.first && source.size.width == frost.key.displayWidth &&
@@ -125,7 +126,10 @@ internal fun HomeChrome(
     Box(Modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
         .homeGlass(light, treatment, crop, corner, fill, Color(current.rim),
             shadow = true, warp = paintedWarp, ambientGlass = ambientArtworkGlass, onTreatment = onTreatment, fillForFrame = { size ->
-                if (toolbar && source?.outgoing != null && !scrollingNow()) {
+                if (ambientArtworkGlass) {
+                    val tinted = HomeGlassPolicy.glassTint(ambientPrimary, MatrixAppearance.palette?.primary, ambientWeight = 0.24)
+                    Color(tinted).copy(alpha = fill.alpha)
+                } else if (toolbar && source?.outgoing != null && !scrollingNow()) {
                     val safeAlpha = maxOf(.68f, fill.alpha)
                     fill.copy(alpha = safeAlpha + (fill.alpha - safeAlpha) * source.fraction.value)
                 } else homeChromeFrameFill(fill, solidFill, solved?.first, verified() && !scrollingNow(), size)
