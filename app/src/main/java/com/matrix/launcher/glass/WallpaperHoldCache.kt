@@ -80,7 +80,18 @@ internal object WallpaperHoldCache {
         if (!image.isFile || !meta.isFile) return null
         val lines = runCatching { meta.readLines() }.getOrNull() ?: return null
         if (lines.size < 4 || lines[0] != identity || lines[1] != fileStamp) return null
-        val bitmap = BitmapFactory.decodeFile(image.absolutePath) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(image.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 1920 || bounds.outHeight / sample > 1080) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = BitmapFactory.decodeFile(image.absolutePath, options) ?: return null
         if (bitmap.width <= 0 || bitmap.height <= 0) {
             bitmap.recycle()
             return null

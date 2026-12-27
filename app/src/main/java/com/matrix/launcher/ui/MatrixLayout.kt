@@ -11,21 +11,21 @@ import com.matrix.launcher.core.HomeCardSizing
 internal object MatrixLayout {
     /** Observed tokens allow startup to render defaults while disk loading runs on IO. */
     var theme by mutableStateOf(ThemeState.defaults())
-    val panelWidth = 440.dp
-    val panelInset = 30.dp
-    val panelVerticalInset = 28.dp
-    val edgeFade = 24.dp
+    val panelWidth = MatrixSpacing.panelWidth
+    val panelInset = MatrixSpacing.panelInset
+    val panelVerticalInset = MatrixSpacing.panelVerticalInset
+    val edgeFade = MatrixSpacing.edgeFade
     /** Focus zoom token; default 1.015. Compare against 1.0 with the bench (tv-bench skill). */
     val cardFocusScale: Float get() = theme.focusScale
-    val focusInset = 8.dp
-    val focusOutlineOffset = 1.dp
-    val focusOutlineWidth = 2.dp
-    val focusHaloSpread = 8.dp
+    val focusInset = MatrixSpacing.focusInset
+    val focusOutlineOffset = MatrixSpacing.focusOutlineOffset
+    val focusOutlineWidth = MatrixSpacing.focusOutlineWidth
+    val focusHaloSpread = MatrixSpacing.focusHaloSpread
     // TV Material clips card content: keep the entire outline inside its image slot.
     val artworkInset = focusOutlineOffset + focusOutlineWidth / 2 + focusHaloSpread
-    val homeArtworkEdge = 62.dp
+    val homeArtworkEdge = MatrixSpacing.homeArtworkEdge
     val channelInset = homeArtworkEdge - artworkInset
-    val dockInset = 12.dp
+    val dockInset = MatrixSpacing.dockInset
     val dockTrayInset = channelInset - dockInset
     /** Gap token; default 16dp. */
     val gap: Dp get() = theme.gapDp.dp
@@ -33,9 +33,9 @@ internal object MatrixLayout {
     val panelCorner: Dp get() = theme.radiusDp.dp
     /** Card corners keep the current 24:14 proportion to the radius token; default 14dp. */
     val cardCorner: Dp get() = (theme.radiusDp * 14f / 24f).dp
-    val playbackTrackHeight = 4.dp
-    val posterCaptionHorizontalPadding = 8.dp
-    val posterCaptionVerticalPadding = 6.dp
+    val playbackTrackHeight = MatrixSpacing.playbackTrackHeight
+    val posterCaptionHorizontalPadding = MatrixSpacing.posterCaptionHorizontalPadding
+    val posterCaptionVerticalPadding = MatrixSpacing.posterCaptionVerticalPadding
     fun cardWidth(width: Dp, columns: Int, horizontalInset: Dp): Dp =
         ((width - horizontalInset * 2 - gap * (columns.coerceAtLeast(1) - 1)) / columns.coerceAtLeast(1)).coerceAtLeast(1.dp)
     fun portraitCeiling(columns: Int, windowWidth: Dp): Dp {

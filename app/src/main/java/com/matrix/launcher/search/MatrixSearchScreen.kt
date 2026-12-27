@@ -78,10 +78,10 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: androidx.compose.ui.unit.Dp, back: () -> Unit,
     integrations: () -> Unit, open: (MediaCard) -> Unit) {
-    val providers = repository.search.providers()
-    val titleProviders = providers.filter { it != MatrixSearchProvider.AI }
+    val providers = remember(repository) { repository.search.providers() }
+    val titleProviders = remember(providers) { providers.filter { it != MatrixSearchProvider.AI } }
     val allAvailable = titleProviders.size > 1
-    val savedProvider = repository.prefs.getString(MatrixPrefs.LAST_SEARCH_PROVIDER, null)
+    val savedProvider = remember(repository) { repository.prefs.getString(MatrixPrefs.LAST_SEARCH_PROVIDER, null) }
     val defaultProvider = when {
         savedProvider == "ALL" && allAvailable -> "ALL"
         savedProvider != null && providers.any { it.name == savedProvider } -> savedProvider
@@ -486,7 +486,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                     Text("All", maxLines = 1)
                 }
             }
-            items(providers, key = { it.name }) { choice ->
+            items(providers, key = { it.name }, contentType = { "provider" }) { choice ->
                 val isSelected = !allSources && choice == provider
                 MatrixButton(onClick = { if (allSources || choice != provider) {
                     stopListeningHardware()
@@ -689,7 +689,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 .fillMaxWidth()
                                 .matrixHorizontalScrollEdges({ recentsState.canScrollBackward }, { recentsState.canScrollForward })
                         ) {
-                            items(recents, key = { it }) { item ->
+                            items(recents, key = { it }, contentType = { "recent" }) { item ->
                                 MatrixButton(
                                     onClick = {
                                         query = item
@@ -727,29 +727,26 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                 }
                             }
                             if (suggestions == null) {
-                                val chipPulse: State<Float>? = if (ornamentalMotion || LocalMatrixCapabilities.current.transitions) {
-                                    val pulseTrans = rememberInfiniteTransition(label = "aiChipPulse")
-                                    pulseTrans.animateFloat(
-                                        initialValue = 0.25f,
-                                        targetValue = 0.55f,
-                                        animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                                        label = "aiChipPulseAlpha"
-                                    )
-                                } else null
                                 val chipColor = MaterialTheme.colorScheme.surfaceVariant
+                                val chipAlpha = rememberShimmerAlpha(
+                                    minAlpha = 0.25f,
+                                    maxAlpha = 0.55f,
+                                    enabled = ornamentalMotion || LocalMatrixCapabilities.current.transitions,
+                                )
                                 LazyRow(
                                     cacheWindow = rowCacheWindow,
                                     contentPadding = PaddingValues(MatrixLayout.focusInset),
                                     horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(4) { idx ->
-                                        Box(
+                                    items(4, key = { "ai-chip-skeleton-$it" }, contentType = { "chip-skeleton" }) { idx ->
+                                        ShimmerPlaceholder(
                                             modifier = Modifier
                                                 .width((140 + idx * 30).dp)
-                                                .height(36.dp)
-                                                .graphicsLayer { alpha = chipPulse?.value ?: 0.35f }
-                                                .background(chipColor, MatrixControlStyle.shape)
+                                                .height(36.dp),
+                                            shape = MatrixControlStyle.shape,
+                                            color = chipColor,
+                                            sharedAlpha = chipAlpha,
                                         )
                                     }
                                 }
@@ -764,7 +761,7 @@ internal fun MatrixSearchScreen(repository: ComposeHomeRepository, windowWidth: 
                                         .fillMaxWidth()
                                         .matrixHorizontalScrollEdges({ suggestionsState.canScrollBackward }, { suggestionsState.canScrollForward })
                                 ) {
-                                    items(suggestions, key = { it }) { suggestion ->
+                                    items(suggestions, key = { it }, contentType = { "suggestion" }) { suggestion ->
                                         MatrixButton(
                                             onClick = {
                                                 query = suggestion

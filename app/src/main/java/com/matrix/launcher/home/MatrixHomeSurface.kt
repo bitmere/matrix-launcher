@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -508,6 +509,16 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         { inspection.firstFavoriteBounds = it }
                                                     } else null) { appClick(app) }
                                             }
+                                            if (loading && favorites.isEmpty()) {
+                                                items(columns.coerceAtLeast(4), key = { "fav-skel-$it" }, contentType = { "fav-skeleton" }) {
+                                                    ShimmerPlaceholder(
+                                                        modifier = Modifier.width(slotWidth).height(slotWidth * (9f / 16f)),
+                                                        shape = MatrixCardDefaults.artworkShape,
+                                                        minAlpha = 0.24f,
+                                                        maxAlpha = 0.52f,
+                                                    )
+                                                }
+                                            }
                                             if (!(loading && favorites.isEmpty())) item(key = editFavoritesKey, contentType = "action") {
                                                 MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
                                                     modifier = Modifier.glassTarget().focusRequester(editFavRequester)) {
@@ -526,9 +537,32 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                             }
                         }
                         if (contentRows.isEmpty()) item(key = "status", contentType = "status") {
-                            val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
-                            Text(snapshot.status, Modifier.padding(48.dp),
-                                color = text.color, style = text.style(MaterialTheme.typography.bodyMedium))
+                            if (loading) {
+                                val skelAlpha = rememberShimmerAlpha(minAlpha = 0.22f, maxAlpha = 0.48f)
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = MatrixLayout.channelInset, vertical = 20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    ShimmerPlaceholder(
+                                        modifier = Modifier.width(180.dp).height(18.dp),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                                        sharedAlpha = skelAlpha,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap)) {
+                                        repeat(columns.coerceAtLeast(4)) {
+                                            ShimmerPlaceholder(
+                                                modifier = Modifier.width(mediaWidth).height(mediaWidth * (9f / 16f)),
+                                                shape = MatrixCardDefaults.artworkShape,
+                                                sharedAlpha = skelAlpha,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
+                                Text(snapshot.status, Modifier.padding(48.dp),
+                                    color = text.color, style = text.style(MaterialTheme.typography.bodyMedium))
+                            }
                         }
                         itemsIndexed(contentRows, key = { _, row -> row.id }, contentType = { _, _ -> "channel" }) { rowIndex, row ->
                             val isLast = rowIndex == contentRows.lastIndex
@@ -660,7 +694,7 @@ private fun WarmNextPoster(list: LazyListState, rows: List<MediaRow>, favoritesI
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val density = LocalDensity.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val state by lifecycle.lifecycle.currentStateFlow.collectAsState()
+    val state by lifecycle.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     if (!state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) || rows.isEmpty()) return
     LaunchedEffect(list, rows, favoritesIndex, density, width, available, columns) {
         snapshotFlow {

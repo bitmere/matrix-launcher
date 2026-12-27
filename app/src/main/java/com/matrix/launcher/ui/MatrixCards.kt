@@ -381,7 +381,14 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                         },
                         onError = { posterOutcome = PosterOutcome.Failed }
                     )
-                    if (posterState == PosterState.Loading || (posterState == PosterState.Error && !isLiveTvLogo)) {
+                    if (posterState == PosterState.Loading) {
+                        ShimmerPlaceholder(
+                            modifier = Modifier.fillMaxSize(),
+                            shape = MatrixCardDefaults.artworkShape,
+                            minAlpha = 0.20f,
+                            maxAlpha = 0.44f,
+                        )
+                    } else if (posterState == PosterState.Error && !isLiveTvLogo) {
                         PosterStateMark(posterState, Modifier.fillMaxSize())
                     }
                     if (posterState == PosterState.Error && isLiveTvLogo) {

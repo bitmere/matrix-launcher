@@ -129,7 +129,7 @@ internal fun MatrixOrder(page: OrderPage, repository: ComposeHomeRepository, ref
                 contentPadding = PaddingValues(MatrixLayout.focusInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+                itemsIndexed(entries, key = { _, entry -> entry.id }, contentType = { _, _ -> "order-row" }) { index, entry ->
                     val itemAnim = if (transitions) {
                         Modifier.animateItem(
                             fadeInSpec = null,

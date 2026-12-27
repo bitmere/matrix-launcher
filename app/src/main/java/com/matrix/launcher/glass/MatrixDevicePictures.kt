@@ -100,7 +100,13 @@ internal fun MatrixDevicePictures(page: String, repository: ComposeHomeRepositor
     Column {
         MatrixPageHeader(if (album == "all") "All pictures" else visible.firstOrNull()?.album ?: "Pictures", back, if (cards.isEmpty()) initial else null)
         when {
-            pictures == null -> MatrixLoadState("Loading pictures…", true)
+            pictures == null -> ShimmerCardGrid(
+                columns = 3,
+                count = 6,
+                aspectRatio = 16f / 9f,
+                captionBar = true,
+                modifier = Modifier.weight(1f),
+            )
             !allowed || permissionLost -> MatrixLoadState("$permissionLabel access is off. Go back to App permissions or Choose image.")
             failure -> MatrixLoadState("Cannot load the TV image index. Go back and refresh, or choose an image.")
             cards.isEmpty() -> MatrixLoadState("No indexed pictures in this album within the 10 MB limit. Go back to Choose image, or share an image into Matrix.")

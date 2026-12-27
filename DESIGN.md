@@ -7,7 +7,17 @@ file describes the system as it already is, so later work follows it.
 
 Theme tokens live in `app/src/main/java/com/matrix/launcher/MatrixTheme.kt`
 and are user-editable through a validated `theme.json` file with JSON
-import, export, and reset. Defaults:
+import, export, and reset. Static semantic/overlay/orb/Fresnel colors,
+typography, and spacing tokens are extracted in:
+
+- `app/src/main/java/com/matrix/launcher/ui/theme/Color.kt` (`MatrixColors`)
+- `app/src/main/java/com/matrix/launcher/ui/theme/Type.kt` (`MatrixOutfitFamily`, `MatrixTypography`)
+- `app/src/main/java/com/matrix/launcher/ui/theme/Spacing.kt` (`MatrixSpacing`)
+
+Reusable loading, transition, and feedback primitives live in
+`app/src/main/java/com/matrix/launcher/ui/components/MatrixUiPrimitives.kt`
+(`rememberShimmerAlpha`, `ShimmerPlaceholder`, `ShimmerCardGrid`,
+`MatrixStateCrossfade`, `rememberMatrixHaptics`). Defaults:
 
 - Colours: background `#000000`, panel `#1C1E24`, surface `#242B34`,
   text `#FFFFFF`, text secondary `#D1D5DF`, accent defaults to text.

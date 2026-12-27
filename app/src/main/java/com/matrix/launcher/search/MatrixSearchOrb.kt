@@ -589,8 +589,8 @@ private class FallbackAuroraBrushes(
 private fun rememberFallbackAuroraBrushes(width: Float, height: Float, isAi: Boolean): FallbackAuroraBrushes {
     val center = Offset(width * 0.5f, height * 0.5f)
     val atmos = Brush.radialGradient(
-        0f to if (isAi) Color(0x48BD99FE) else Color(0x424893FC),
-        0.48f to if (isAi) Color(0x283186FF) else Color(0x22749BFF),
+        0f to if (isAi) MatrixColors.OrbAtmosAi else MatrixColors.OrbAtmosSearch,
+        0.48f to if (isAi) MatrixColors.OrbAtmosAiMid else MatrixColors.OrbAtmosSearchMid,
         1f to Color.Transparent,
         center = center,
         radius = width * 0.5f,
@@ -598,11 +598,11 @@ private fun rememberFallbackAuroraBrushes(width: Float, height: Float, isAi: Boo
     val ribbonBrush = if (isAi) {
         Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.14f to Color(0xCC3186FF),
-            0.34f to Color(0xDCBD99FE),
-            0.52f to Color(0xECFC413D),
-            0.70f to Color(0xE8FFE432),
-            0.88f to Color(0xCC00B95C),
+            0.14f to MatrixColors.OrbAiBlue,
+            0.34f to MatrixColors.OrbAiViolet,
+            0.52f to MatrixColors.OrbAiCoral,
+            0.70f to MatrixColors.OrbAiYellow,
+            0.88f to MatrixColors.OrbAiGreen,
             1f to Color.Transparent,
             startX = 0f,
             endX = width,
@@ -610,10 +610,10 @@ private fun rememberFallbackAuroraBrushes(width: Float, height: Float, isAi: Boo
     } else {
         Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.18f to Color(0xBC3186FF),
-            0.42f to Color(0xD44893FC),
-            0.66f to Color(0xD4969DFF),
-            0.86f to Color(0xBCBD99FE),
+            0.18f to MatrixColors.OrbSearchBlue,
+            0.42f to MatrixColors.OrbSearchSky,
+            0.66f to MatrixColors.OrbSearchPeriwinkle,
+            0.86f to MatrixColors.OrbSearchViolet,
             1f to Color.Transparent,
             startX = 0f,
             endX = width,
@@ -622,10 +622,10 @@ private fun rememberFallbackAuroraBrushes(width: Float, height: Float, isAi: Boo
     val spineBrush = if (isAi) {
         Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.18f to Color(0xCC8CC2FF),
-            0.42f to Color(0xE6FFD2DC),
-            0.66f to Color(0xE6FFF4A0),
-            0.86f to Color(0xCC7BE0AE),
+            0.18f to MatrixColors.OrbSpineIce,
+            0.42f to MatrixColors.OrbSpineBlush,
+            0.66f to MatrixColors.OrbSpineCream,
+            0.86f to MatrixColors.OrbSpineMint,
             1f to Color.Transparent,
             startX = 0f,
             endX = width,
@@ -633,9 +633,9 @@ private fun rememberFallbackAuroraBrushes(width: Float, height: Float, isAi: Boo
     } else {
         Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.22f to Color(0xCC8CC2FF),
-            0.55f to Color(0xE0E4E8FF),
-            0.82f to Color(0xCCD8C4FF),
+            0.22f to MatrixColors.OrbSpineIce,
+            0.55f to MatrixColors.OrbSpineSearchMid,
+            0.82f to MatrixColors.OrbSpineSearchEnd,
             1f to Color.Transparent,
             startX = 0f,
             endX = width,
