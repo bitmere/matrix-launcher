@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.2 — stable
+
+- **Fix Home button stuck during Live TV playback**: `goHome()` now clears `iptvPlayback = null`, so pressing **Home** while watching IPTV always returns to the Home screen immediately instead of leaving the player Dialog stuck on top.
+- **Fix Back button reliability in Live TV player**: handle `KEYCODE_BACK`/`KEYCODE_ESCAPE` directly in `onPreviewKeyEvent` alongside `BackHandler`, dynamically enable `DialogProperties(dismissOnBackPress = !iptvOverlayOpen)` when no overlay is open (so Android 14 predictive back always exits playback cleanly), and exit directly on `Back` when no drawer/modal is open.
+- **Reliable `Left → Guide` & drawer focus**: pressing **Left** on the leftmost `Play/Pause` button while the HUD is visible now also opens the **`Channel Guide`** drawer immediately (not only when the HUD is hidden). Fixed `Channel Guide` initial scroll/focus when a tab/search filter hides the currently playing channel (falls back cleanly to the `Search channels…` box).
+
 ## 3.5.1 — stable
 
 - **Prevent accidental channel switches in Live TV player**: pressing **Up** or **Down** when the HUD is hidden now safely reveals playback controls instead of switching channels (use `CH+`/`CH-`, `Prev`/`Next`, `0–9`, or `Guide` to change channels). Updated top-right hint to `"Left: Guide · Down/OK: Controls · CH+/-"`.
