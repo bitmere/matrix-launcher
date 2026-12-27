@@ -107,32 +107,6 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
 /** Cached artwork-coloured rim and soft outward plumes; no blur, bitmap or per-frame objects. */
 internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, private val radius: Float,
                                 private val stroke: Float, palette: ArtworkPalette, private val spread: Float) {
-    companion object {
-        // One small bounded draw on Android 13+, instead of eight overlapping stroke draws.
-        private const val GLOW = """
-            uniform float2 center;
-            uniform float2 halfSize;
-            uniform float radius;
-            uniform float spread;
-            uniform float angle;
-            layout(color) uniform half4 primary;
-            layout(color) uniform half4 secondary;
-            half4 main(float2 p) {
-                float2 q = abs(p - center) - (halfSize - float2(radius));
-                float d = length(max(q, float2(0))) + min(max(q.x, q.y), 0) - radius;
-                if (d < 0 || d > spread) return half4(0);
-                float a = atan(p.y - center.y, p.x - center.x) - angle;
-                float peak = 0.5 + 0.5 * sin(a * 3);
-                float reach = spread * (0.42 + 0.16 * peak);
-                float fade = exp(-d * d / (reach * reach));
-                float strength = fade * (0.18 + 0.62 * peak * peak);
-                return mix(primary, secondary, 0.5 + 0.5 * sin(a)) * strength;
-            }
-        """
-
-        @Volatile
-        private var agslGlowUnsupported = false
-    }
     private val matrix = android.graphics.Matrix()
     private fun luminous(color: Int): Int {
         val hsv = FloatArray(3)
@@ -150,46 +124,12 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
         intArrayOf(primary and 0x00ffffff, primary, primary and 0x00ffffff, secondary,
             secondary and 0x00ffffff, primary, primary and 0x00ffffff),
         floatArrayOf(0f, .12f, .32f, .50f, .70f, .87f, 1f))
-    private val glowBounds = android.graphics.RectF(bounds).apply { inset(-spread, -spread) }
-    // Keep one shader instance per border so concurrent focus crossfades never overwrite each other's uniforms.
-    private var glowShaderTried = false
-    private var glowShader: Any? = null
-    @androidx.annotation.RequiresApi(33)
-    private fun borderGlowShader(): android.graphics.RuntimeShader? {
-        if (agslGlowUnsupported) return null
-        if (!glowShaderTried) {
-            glowShaderTried = true
-            glowShader = runCatching {
-                android.graphics.RuntimeShader(GLOW)
-            }.getOrElse {
-                agslGlowUnsupported = true
-                android.util.Log.w("MatrixGlow", "Using compatible stroke glow", it)
-                null
-            }
-        }
-        return glowShader as? android.graphics.RuntimeShader
-    }
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.STROKE
     }
     fun drawGlow(canvas: android.graphics.Canvas, degrees: Float, alpha: Float = 1f, useAgslGlow: Boolean = true) {
-        if (useAgslGlow && android.os.Build.VERSION.SDK_INT >= 33) {
-            val activeShader = borderGlowShader()
-            if (activeShader != null) {
-                activeShader.setFloatUniform("center", bounds.centerX(), bounds.centerY())
-                activeShader.setFloatUniform("halfSize", bounds.width() / 2, bounds.height() / 2)
-                activeShader.setFloatUniform("radius", radius)
-                activeShader.setFloatUniform("spread", spread)
-                activeShader.setColorUniform("primary", primary)
-                activeShader.setColorUniform("secondary", secondary)
-                activeShader.setFloatUniform("angle", (degrees * Math.PI / 180).toFloat())
-                paint.shader = activeShader
-                paint.style = android.graphics.Paint.Style.FILL
-                paint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
-                canvas.drawRect(glowBounds, paint)
-                return
-            }
-        }
+        // Use the fast cached 2-ring feathered halo instead of per-pixel AGSL atan/sin/exp math
+        // so card focus transitions stay comfortably under 16.6ms on TV GPUs (e.g. Mali-G52).
         matrix.setRotate(degrees, bounds.centerX(), bounds.centerY())
         plume.setLocalMatrix(matrix)
         paint.shader = plume
