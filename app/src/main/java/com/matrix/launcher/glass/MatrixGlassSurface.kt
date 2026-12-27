@@ -344,18 +344,18 @@ private fun BoxScope.QuickActionLens(tracker: GlassLight, lens: ToolbarWarpFrame
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val edge = Brush.radialGradient(
             0f to Color.Transparent, .70f to Color.Transparent,
-            .88f to Color(0x18CBEBFF), .97f to Color(0x38F2F8FF), 1f to Color(0x0DFFFFFF),
+            .88f to MatrixColors.GlassEdgeSoftBlue, .97f to MatrixColors.GlassEdgeBright, 1f to MatrixColors.GlassEdgeRim,
             center = origin, radius = radius)
         val lip = Stroke(0.75.dp.toPx())
         // Directional Fresnel hairline: bright top-left glint, near-transparent sides, soft bounce.
         val glints = Brush.linearGradient(
-            0f to Color(0x94F2F8FF), .24f to Color(0x3AE8F6FF), .48f to Color(0x0AFFFFFF),
-            .74f to Color(0x16D5EFFF), 1f to Color(0x48FFFFFF),
+            0f to MatrixColors.GlassGlintStrong, .24f to MatrixColors.GlassGlintMid, .48f to MatrixColors.GlassGlintFade,
+            .74f to MatrixColors.GlassGlintCool, 1f to MatrixColors.GlassGlintBounce,
             start = Offset.Zero, end = Offset(diameter, diameter))
-        val top = Brush.radialGradient(listOf(Color(0x5CF6FBFF), Color.Transparent),
+        val top = Brush.radialGradient(listOf(MatrixColors.GlassTopHighlight, Color.Transparent),
             center = Offset(radius * .62f, radius * .15f), radius = radius * .52f)
         val innerShadow = Brush.radialGradient(
-            0f to Color.Transparent, .76f to Color.Transparent, 1f to Color(0x1A000000),
+            0f to Color.Transparent, .76f to Color.Transparent, 1f to MatrixColors.GlassInnerShadow,
             center = Offset(radius * .92f, radius * .86f), radius = radius)
         onDrawBehind {
             val x = size.width * position.value
@@ -424,7 +424,7 @@ private fun BoxScope.FocusLight(tracker: GlassLight, path: HeaderTreatment) {
     Spacer(Modifier.matchParentSize().drawWithCache {
         val radius = size.height.coerceAtLeast(1f)
         val focusLight = Brush.radialGradient(
-            0f to Color(0x72F4F9FF), .24f to Color(0x2EE6F3FF), 1f to Color.Transparent,
+            0f to MatrixColors.GlassFocusLightCore, .24f to MatrixColors.GlassFocusLightHalo, 1f to Color.Transparent,
             center = Offset.Zero, radius = radius)
         fun DrawScope.reflect(x: Float, y: Float, strength: Float, depth: Float) {
             withTransform({

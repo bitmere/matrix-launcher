@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +66,7 @@ internal fun IptvScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val haptics = rememberMatrixHaptics()
     val gridCache = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .35f) }
     val gridState = rememberLazyGridState()
     val sourceRowState = rememberLazyListState()
@@ -73,13 +75,13 @@ internal fun IptvScreen(
     val searchFocus = remember { FocusRequester() }
     val drawerFocus = remember { FocusRequester() }
     var filterDrawerOpen by remember { mutableStateOf(false) }
-    var drawerTab by remember { mutableStateOf("sources") }
+    var drawerTab by rememberSaveable { mutableStateOf("sources") }
 
     val enabledSources = remember { mutableStateListOf<IptvPlaylist.Source>().apply { addAll(repository.enabledSources()) } }
-    val sourceNames = remember(enabledSources.toList()) {
+    val sourceNames = remember(repository) {
         repository.allSources().associate { it.id to it.name }
     }
-    var activeSourceId by remember { mutableStateOf(repository.activeSourceId) }
+    var activeSourceId by rememberSaveable { mutableStateOf(repository.activeSourceId) }
     val isAllEnabledSelected = activeSourceId == IptvPlaylist.ALL_ENABLED_SOURCE_ID && enabledSources.size > 1
     val activeSource = if (isAllEnabledSelected) null else {
         enabledSources.firstOrNull { it.id == activeSourceId } ?: enabledSources.firstOrNull()
@@ -88,8 +90,8 @@ internal fun IptvScreen(
     var loadResult by remember { mutableStateOf<IptvLoadResult?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refreshToken by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    var selectedGroup by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedGroup by rememberSaveable { mutableStateOf("") }
     var favoriteUrls by remember { mutableStateOf(repository.favorites()) }
     var recentUrls by remember { mutableStateOf(repository.recentUrls()) }
     var sortMode by remember { mutableStateOf(repository.sortMode) }
@@ -287,7 +289,7 @@ internal fun IptvScreen(
                         ) { Text("All sources (${enabledSources.size})") }
                     }
                 }
-                items(enabledSources, key = { "src:${it.id}" }) { source ->
+                items(enabledSources, key = { "src:${it.id}" }, contentType = { "source-chip" }) { source ->
                     MatrixButton(
                         onClick = {
                             repository.activeSourceId = source.id
@@ -373,7 +375,7 @@ internal fun IptvScreen(
                     ) { Text(if (hideUnplayable) "HTTPS only: ON" else "HTTPS only") }
                 }
             }
-            items(groups, key = { "grp:$it" }) { grp ->
+            items(groups, key = { "grp:$it" }, contentType = { "group-chip" }) { grp ->
                 MatrixButton(
                     onClick = {
                         selectedGroup = grp
@@ -422,27 +424,78 @@ internal fun IptvScreen(
             }
         }
 
-        // Full-width dense 2-column channel grid
+        val feedState = remember(loading, enabledSources.size, loadResult?.status, allChannels, filtered) {
+            deriveIptvFeedState(
+                loading = loading,
+                hasEnabledSources = enabledSources.isNotEmpty(),
+                loadError = if (allChannels.isEmpty()) loadResult?.status.orEmpty() else "",
+                allChannels = allChannels,
+                filteredChannels = filtered,
+            )
+        }
+        // Key Crossfade only on state kind so typing in Search never flickers the live grid.
+        val feedKind = when (feedState) {
+            is IptvFeedState.Loading -> "loading"
+            is IptvFeedState.Error -> "error"
+            is IptvFeedState.Empty -> "empty"
+            is IptvFeedState.Content -> "content"
+        }
+        // Full-width dense 2-column channel grid with smooth Crossfade + shimmer skeleton
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = MatrixLayout.focusInset)) {
             MatrixScrollViewport(Modifier.fillMaxSize()) {
-                when {
-                    loading && allChannels.isEmpty() && enabledSources.isNotEmpty() -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                "Loading free channels…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
+                MatrixStateCrossfade(
+                    targetState = feedKind,
+                    modifier = Modifier.fillMaxSize(),
+                    label = "iptvFeedState",
+                ) { kind ->
+                when (kind) {
+                    "loading" -> {
+                        val skelAlpha = rememberShimmerAlpha()
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            userScrollEnabled = false,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp, start = 2.dp, end = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(12, key = { "iptv-skel-$it" }, contentType = { "channel-skeleton" }) {
+                                ShimmerPlaceholder(
+                                    modifier = Modifier.fillMaxWidth().height(64.dp),
+                                    shape = MatrixCardDefaults.artworkShape,
+                                    sharedAlpha = skelAlpha,
+                                )
+                            }
                         }
                     }
-                    filtered.isEmpty() -> {
+                    "error" -> {
+                        val errMsg = (feedState as? IptvFeedState.Error)?.message ?: loadResult?.status.orEmpty()
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text(
-                                    if (allChannels.isEmpty()) "No channels loaded from this source."
+                                    errMsg,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    MatrixButton(onClick = { haptics.tick(); refreshToken++ }, role = MatrixControlRole.Commit) { Text("Retry") }
+                                    MatrixButton(onClick = openSources, role = MatrixControlRole.Action) { Text("Manage sources") }
+                                }
+                            }
+                        }
+                    }
+                    "empty" -> {
+                        val isFilteredEmpty = (feedState as? IptvFeedState.Empty)?.filtered ?: allChannels.isNotEmpty()
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    if (!isFilteredEmpty) "No channels loaded from this source."
                                     else "No channels match your filter.",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyLarge,
@@ -450,6 +503,7 @@ internal fun IptvScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (query.isNotBlank() || selectedGroup.isNotBlank() || hideUnplayable) {
                                         MatrixButton(onClick = {
+                                            haptics.tick()
                                             query = ""
                                             selectedGroup = ""
                                             hideUnplayable = false
@@ -462,6 +516,7 @@ internal fun IptvScreen(
                         }
                     }
                     else -> {
+                        val visibleChannels = filtered
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             state = gridState,
@@ -474,7 +529,7 @@ internal fun IptvScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            itemsIndexed(filtered, key = { _, ch -> ch.id }, contentType = { _, _ -> "channel" }) { index, channel ->
+                            itemsIndexed(visibleChannels, key = { _, ch -> ch.id }, contentType = { _, _ -> "channel" }) { index, channel ->
                                 val isFav = channel.streamUrl in favoriteUrls
                                 val sourceLabel = sourceNames[channel.sourceId]
                                 val metaLine = if (isAllEnabledSelected && !sourceLabel.isNullOrBlank() &&
@@ -544,8 +599,11 @@ internal fun IptvScreen(
                                             ) {
                                                 var logoLoaded by remember(channel.logoUrl) { mutableStateOf(false) }
                                                 if (!logoLoaded) {
+                                                    val monogram = remember(channel.displayName) {
+                                                        channel.displayName.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "TV" }
+                                                    }
                                                     Text(
-                                                        channel.displayName.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "TV" },
+                                                        monogram,
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Medium,
                                                         color = LocalContentColor.current.copy(alpha = 0.72f),
@@ -606,7 +664,7 @@ internal fun IptvScreen(
                                                                 Modifier
                                                                     .fillMaxHeight()
                                                                     .fillMaxWidth(progress)
-                                                                    .background(if (rowFocused) Color(0xFF005B7F) else Color(0xFF4CC9F0))
+                                                                    .background(if (rowFocused) MatrixColors.HdProgressLight else MatrixColors.HdProgressDark)
                                                             )
                                                         }
                                                     }
@@ -631,7 +689,7 @@ internal fun IptvScreen(
                                             if (isFav) {
                                                 Text(
                                                     "★",
-                                                    color = if (rowFocused) Color(0xFFB26A00) else MaterialTheme.colorScheme.primary,
+                                                    color = if (rowFocused) MatrixColors.FavoriteGoldLight else MaterialTheme.colorScheme.primary,
                                                     style = MaterialTheme.typography.titleSmall,
                                                 )
                                             }
@@ -641,6 +699,7 @@ internal fun IptvScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -667,7 +726,7 @@ internal fun IptvScreen(
             Modifier
                 .fillMaxHeight()
                 .width(340.dp)
-                .background(Color(0xFA101219))
+                .background(MatrixColors.OverlayBrowseDrawer)
                 .border(1.dp, Color.White.copy(alpha = 0.16f))
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -797,15 +856,15 @@ internal fun IptvScreen(
 private fun ChannelStatusPills(channel: IptvPlaylist.Channel, rowFocused: Boolean) {
     if (channel.qualityLabel.isNotBlank()) {
         val bg = when {
-            rowFocused && channel.isHd -> Color(0xFF005B7F).copy(alpha = 0.16f)
+            rowFocused && channel.isHd -> MatrixColors.HdBgLight
             rowFocused -> Color.Black.copy(alpha = 0.10f)
-            channel.isHd -> Color(0xFF4CC9F0).copy(alpha = 0.22f)
+            channel.isHd -> MatrixColors.HdBgDark
             else -> Color.White.copy(alpha = 0.12f)
         }
         val fg = when {
-            rowFocused && channel.isHd -> Color(0xFF004B6B)
-            rowFocused -> Color(0xFF222222)
-            channel.isHd -> Color(0xFF9BE7FF)
+            rowFocused && channel.isHd -> MatrixColors.HdTextLight
+            rowFocused -> MatrixColors.FocusedNeutralText
+            channel.isHd -> MatrixColors.HdTextDark
             else -> LocalContentColor.current.copy(alpha = 0.78f)
         }
         ChannelTagPill(channel.qualityLabel, bg, fg, bold = channel.isHd)
@@ -813,15 +872,15 @@ private fun ChannelStatusPills(channel: IptvPlaylist.Channel, rowFocused: Boolea
     if (channel.geoBlocked) {
         ChannelTagPill(
             "GEO",
-            if (rowFocused) Color(0xFFE65100).copy(alpha = 0.16f) else Color(0xFFFF9F1C).copy(alpha = 0.22f),
-            if (rowFocused) Color(0xFFBF360C) else Color(0xFFFFCA7A),
+            if (rowFocused) MatrixColors.GeoBgLight else MatrixColors.GeoBgDark,
+            if (rowFocused) MatrixColors.GeoTextLight else MatrixColors.GeoTextDark,
         )
     }
     if (channel.isCleartextHttp) {
         ChannelTagPill(
             "HTTP",
-            if (rowFocused) Color(0xFFC62828).copy(alpha = 0.14f) else Color(0xFFFF6B6B).copy(alpha = 0.20f),
-            if (rowFocused) Color(0xFFB71C1C) else Color(0xFFFFB4B4),
+            if (rowFocused) MatrixColors.HttpBgLight else MatrixColors.HttpBgDark,
+            if (rowFocused) MatrixColors.HttpTextLight else MatrixColors.HttpTextDark,
         )
     }
 }
@@ -957,7 +1016,7 @@ internal fun IptvSourcesScreen(
             contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(languages, key = { "lang:" + it.first }) { (key, label) ->
+            items(languages, key = { "lang:" + it.first }, contentType = { "lang-chip" }) { (key, label) ->
                 MatrixButton(
                     onClick = { selectedLanguage = key; scope.launch { listState.scrollToItem(0) } },
                     modifier = if (key.isEmpty()) Modifier.focusRequester(filterFocus) else Modifier,
@@ -976,7 +1035,7 @@ internal fun IptvSourcesScreen(
             contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(categories, key = { "cat:" + it.first }) { (key, label) ->
+            items(categories, key = { "cat:" + it.first }, contentType = { "cat-chip" }) { (key, label) ->
                 MatrixButton(
                     onClick = { selectedCategory = key; scope.launch { listState.scrollToItem(0) } },
                     compact = true,

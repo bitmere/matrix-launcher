@@ -80,6 +80,14 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
             )
         }
         MatrixScrollViewport(Modifier.weight(1f)) {
+        if (snapshot.apps.isEmpty()) {
+            ShimmerCardGrid(
+                columns = HomeCardSizing.APP_COLUMNS,
+                count = HomeCardSizing.APP_COLUMNS * 2,
+                aspectRatio = 16f / 9f,
+                captionBar = true,
+            )
+        } else {
         LazyVerticalGrid(GridCells.Fixed(HomeCardSizing.APP_COLUMNS), state = grid, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize().matrixScrollEdges({ grid.canScrollBackward }, { grid.canScrollForward }), horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
             itemsIndexed(snapshot.apps, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 MatrixAppCard(app, repository, appWidth, { _, color -> MatrixAppearance.focusApp(color) }, modifier = (if (app.id == restoreId) Modifier.focusRequester(first) else Modifier).matrixChoice(checked = if (page == "apps") null else app.id in selected)
@@ -99,6 +107,7 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
                     Text(statePrefix + chCount, Modifier.align(Alignment.CenterHorizontally).clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge)
                 }
             } }
+        }
         }
         }
     }

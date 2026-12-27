@@ -745,7 +745,7 @@ internal fun IptvPlayerScreen(
             Box(
                 Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xE812141B))
+                    .background(MatrixColors.OverlayNumericPill)
                     .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 24.dp, vertical = 12.dp),
             ) {
@@ -776,7 +776,7 @@ internal fun IptvPlayerScreen(
                 Modifier
                     .widthIn(max = 560.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xE6141418))
+                    .background(MatrixColors.OverlayErrorCard)
                     .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
                     .padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -791,13 +791,27 @@ internal fun IptvPlayerScreen(
                                 allowHttp = true
                                 httpBlocked = false
                             },
-                            modifier = Modifier.focusRequester(retryFocus),
+                            modifier = Modifier
+                                .focusRequester(retryFocus)
+                                .onPreviewKeyEvent { event ->
+                                    val native = event.nativeKeyEvent
+                                    if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                        infoPanelOpen = false; tracksPickerOpen = false; hudVisible = false; drawerOpen = true; true
+                                    } else false
+                                },
                             role = MatrixControlRole.Commit,
                         ) { Text("Allow HTTP & play") }
                     } else {
                         MatrixButton(
                             onClick = { retryToken++ },
-                            modifier = Modifier.focusRequester(retryFocus),
+                            modifier = Modifier
+                                .focusRequester(retryFocus)
+                                .onPreviewKeyEvent { event ->
+                                    val native = event.nativeKeyEvent
+                                    if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                        infoPanelOpen = false; tracksPickerOpen = false; hudVisible = false; drawerOpen = true; true
+                                    } else false
+                                },
                             role = MatrixControlRole.Action,
                         ) { Text("Retry") }
                     }
@@ -856,15 +870,15 @@ internal fun IptvPlayerScreen(
                                 else -> "LIVE"
                             }
                             val stateColor = when (stateText) {
-                                "LIVE" -> Color(0xFFFF5C5C)
-                                "ERROR" -> Color(0xFFFF8A4C)
-                                else -> Color(0xFFFFD166)
+                                "LIVE" -> MatrixColors.LiveDot
+                                "ERROR" -> MatrixColors.ErrorAccent
+                                else -> MatrixColors.WarningAmber
                             }
                             PlayerMetaBadge(stateText, stateColor.copy(alpha = 0.22f), stateColor, bold = true)
                             val clarity = stats.qualityBadge.ifBlank { channel.qualityLabel }
-                            if (clarity.isNotBlank()) PlayerMetaBadge(clarity, Color(0xFF4CC9F0).copy(alpha = 0.22f), Color(0xFF9BE7FF), bold = true)
-                            if (channel.geoBlocked) PlayerMetaBadge("GEO", Color(0xFFFF9F1C).copy(alpha = 0.22f), Color(0xFFFFCA7A))
-                            if (channel.isCleartextHttp) PlayerMetaBadge("HTTP", Color(0xFFFF6B6B).copy(alpha = 0.20f), Color(0xFFFFB4B4))
+                            if (clarity.isNotBlank()) PlayerMetaBadge(clarity, MatrixColors.HdBgDark, MatrixColors.HdTextDark, bold = true)
+                            if (channel.geoBlocked) PlayerMetaBadge("GEO", MatrixColors.GeoBgDark, MatrixColors.GeoTextDark)
+                            if (channel.isCleartextHttp) PlayerMetaBadge("HTTP", MatrixColors.HttpBgDark, MatrixColors.HttpTextDark)
                             Text("${channel.group} · $sourceLabel", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(channel.displayName, color = Color.White, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -912,7 +926,7 @@ internal fun IptvPlayerScreen(
                         Modifier
                             .widthIn(min = 330.dp, max = 440.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xE0101218))
+                            .background(MatrixColors.OverlayInfoPanel)
                             .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -1057,7 +1071,7 @@ internal fun IptvPlayerScreen(
                 Modifier
                     .fillMaxHeight()
                     .width(360.dp)
-                    .background(Color(0xE30C0E14))
+                    .background(MatrixColors.OverlayGuideDrawer)
                     .border(1.dp, Color.White.copy(alpha = 0.12f))
                     .padding(horizontal = 16.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1136,9 +1150,9 @@ internal fun IptvPlayerScreen(
                                     Text(sub, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.70f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 if (isCurrent) {
-                                    Text("LIVE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (focused) Color(0xFFC62828) else Color(0xFFFF6B6B))
+                                    Text("LIVE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (focused) MatrixColors.LiveTextLight else MatrixColors.LiveTextDark)
                                 } else if (ch.qualityLabel.isNotBlank()) {
-                                    Text(ch.qualityLabel, style = MaterialTheme.typography.labelSmall, color = if (focused) Color(0xFF005B7F) else Color(0xFF9BE7FF))
+                                    Text(ch.qualityLabel, style = MaterialTheme.typography.labelSmall, color = if (focused) MatrixColors.HdProgressLight else MatrixColors.HdTextDark)
                                 }
                             }
                         }
@@ -1159,7 +1173,7 @@ internal fun IptvPlayerScreen(
                     .widthIn(min = 640.dp, max = 820.dp)
                     .heightIn(max = 500.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xEE12141B))
+                    .background(MatrixColors.OverlayTracksPicker)
                     .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1186,7 +1200,7 @@ internal fun IptvPlayerScreen(
                                     compact = true,
                                 ) { Text("Auto (stream default)") }
                             }
-                            items(audioOptions, key = { it.id }) { opt ->
+                            items(audioOptions, key = { it.id }, contentType = { "audio-track" }) { opt ->
                                 val sel = opt.selected || (activeAudioLang.isNotBlank() && activeAudioLang.equals(opt.languageCode, ignoreCase = true))
                                 MatrixButton(
                                     onClick = { applyAudioLanguage(opt.languageCode, opt); tracksPickerOpen = false; hudEpoch++ },
@@ -1223,7 +1237,7 @@ internal fun IptvPlayerScreen(
                                     compact = true,
                                 ) { Text("Off") }
                             }
-                            items(subtitleOptions, key = { it.id }) { opt ->
+                            items(subtitleOptions, key = { it.id }, contentType = { "sub-track" }) { opt ->
                                 val sel = opt.selected || (activeSubtitleLang.isNotBlank() && activeSubtitleLang.equals(opt.languageCode, ignoreCase = true))
                                 MatrixButton(
                                     onClick = { applySubtitleLanguage(opt.languageCode, opt); tracksPickerOpen = false; hudEpoch++ },
