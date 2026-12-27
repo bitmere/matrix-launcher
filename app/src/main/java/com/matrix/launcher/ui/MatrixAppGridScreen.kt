@@ -42,6 +42,14 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
     val inspection = LocalMatrixUiInspection.current
     val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val grid = rememberLazyGridState()
+    var publishedCounts by remember(page) { mutableStateOf<Map<String, Int>?>(null) }
+    var countsChecked by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(page) {
+        if (page == "sources") {
+            publishedCounts = repository.publishedChannelCounts()
+            countsChecked = true
+        }
+    }
     fun orderedSelection() = snapshot.favorites.filter { it in selected } + selected.filter { it !in snapshot.favorites }
     fun save() {
         if (page == "sources") repository.prefs.edit { putStringSet("sources", selected) }
@@ -56,6 +64,21 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
             if (page == "favorites") MatrixButton(onClick = { save(); reorder(orderedSelection()) }, role = MatrixControlRole.Commit) { Text("Save & reorder") }
             if (page != "apps") MatrixButton(onClick = { save(); back() }, role = MatrixControlRole.Commit) { Text("Save") }
         }
+        if (page == "sources" && countsChecked) {
+            val diagText = when (val counts = publishedCounts) {
+                null -> "TV listings permission is off or restricted on this TV. Google TV and YouTube TV also keep their live rows private from third-party launchers."
+                else -> {
+                    val publishing = snapshot.apps.count { (counts[it.id] ?: 0) > 0 }
+                    "$publishing of ${snapshot.apps.size} apps publish shared Android TV rows. Google TV and YouTube TV keep their live rows private."
+                }
+            }
+            Text(
+                diagText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
         MatrixScrollViewport(Modifier.weight(1f)) {
         LazyVerticalGrid(GridCells.Fixed(HomeCardSizing.APP_COLUMNS), state = grid, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize().matrixScrollEdges({ grid.canScrollBackward }, { grid.canScrollForward }), horizontalArrangement = Arrangement.spacedBy(MatrixLayout.gap), verticalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
             itemsIndexed(snapshot.apps, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -66,7 +89,15 @@ internal fun MatrixAppGrid(page: String, snapshot: HomeSnapshot, repository: Com
                         selectedIds = ArrayList(selected.toMutableSet().apply { if (!add(app.id)) remove(app.id) })
                     }
                 }
-                if (page != "apps") Text(if (app.id in selected) "✓ On" else "○ Off", Modifier.align(Alignment.CenterHorizontally).clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge)
+                if (page != "apps") {
+                    val statePrefix = if (app.id in selected) "✓ On" else "○ Off"
+                    val counts = publishedCounts
+                    val chCount = if (page == "sources" && countsChecked && counts != null) {
+                        val n = counts[app.id] ?: 0
+                        if (n > 0) " · $n row${if (n == 1) "" else "s"}" else " · none"
+                    } else ""
+                    Text(statePrefix + chCount, Modifier.align(Alignment.CenterHorizontally).clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge)
+                }
             } }
         }
         }

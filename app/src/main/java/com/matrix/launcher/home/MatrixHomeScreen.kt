@@ -58,7 +58,6 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
             }
         }
     }
-    LaunchedEffect(page) { pageChanged(page) }
     var orderPage by remember { mutableStateOf<OrderPage?>(null) }
     var destination by rememberSaveable { mutableStateOf("") }
     var listPage by rememberSaveable { mutableIntStateOf(1) }
@@ -71,6 +70,9 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     var inputError by remember { mutableStateOf("") }
     var managedApp by remember { mutableStateOf<LaunchApp?>(null) }
     var iptvPlayback by remember { mutableStateOf<Triple<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Int, Map<String, String>>?>(null) }
+    LaunchedEffect(page, iptvPlayback != null) {
+        pageChanged(if (iptvPlayback != null) "iptv-player" else page)
+    }
     // Recomposition on settings changes is owned by the repository now: settingsState
     // exposes a StateFlow snapshot, so no SharedPreferences listener is needed here.
     val settingsSnapshot by repository.settingsState.snapshot.collectAsState()
@@ -143,6 +145,13 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     fun activate(card: MediaCard) {
         if (card.isSeeAllCard()) {
             openList(card.link)
+        } else if (card.source == "matrix-iptv") {
+            val playback = repository.liveTvPlaybackFor(card)
+            if (playback != null) {
+                iptvPlayback = playback
+            } else {
+                push("iptv")
+            }
         } else {
             mediaJob?.cancel()
             mediaJob = scope.launch {
@@ -337,8 +346,13 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         }
     }
     iptvPlayback?.let { (queue, startIndex, sourceNames) ->
+        val favsBeforePlayback = remember(queue) { repository.iptv.favorites() }
+        fun closePlayback() {
+            iptvPlayback = null
+            if (repository.iptv.favorites() != favsBeforePlayback) refresh(false)
+        }
         Dialog(
-            onDismissRequest = { iptvPlayback = null },
+            onDismissRequest = ::closePlayback,
             properties = androidx.compose.ui.window.DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
@@ -351,7 +365,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                 sourceNames = sourceNames,
                 repository = repository.iptv,
                 openExternal = open,
-                close = { iptvPlayback = null },
+                close = ::closePlayback,
             )
         }
     }

@@ -2,9 +2,13 @@
 package com.matrix.launcher
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.view.KeyEvent
 import android.view.WindowManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -60,6 +64,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.matrix.launcher.core.IptvEpg
 import com.matrix.launcher.core.IptvPlaylist
 import java.net.URI
@@ -141,6 +146,15 @@ private fun channelLayoutLabel(channels: Int): String = when {
     else -> ""
 }
 
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
 private fun streamHost(rawUrl: String): String = runCatching {
     URI.create(rawUrl).host.orEmpty()
 }.getOrDefault("")
@@ -196,6 +210,11 @@ internal fun IptvPlayerScreen(
     var currentIndex by remember(queue, startIndex) {
         mutableIntStateOf(startIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
     }
+    var previousIndex by remember(queue) { mutableIntStateOf(-1) }
+    var numericBuffer by remember { mutableStateOf("") }
+    var drawerFilter by remember { mutableStateOf("all") }
+    var favoriteUrls by remember { mutableStateOf(repository.favorites()) }
+    var recentUrls by remember { mutableStateOf(repository.recentUrls()) }
     val channel = queue.getOrNull(currentIndex) ?: return
     val sourceLabel = sourceNames[channel.sourceId] ?: channel.sourceId
     val epgSnapshot = remember(queue) { repository.currentEpg() }
@@ -259,10 +278,26 @@ internal fun IptvPlayerScreen(
         }
     }
 
-    DisposableEffect(context) {
-        val window = (context as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    val view = LocalView.current
+    val keepScreenActive = !paused && errorMessage == null
+    DisposableEffect(view, context, keepScreenActive) {
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        val activityWindow = context.findActivity()?.window
+        val prevViewKeep = view.keepScreenOn
+        if (keepScreenActive) {
+            view.keepScreenOn = true
+            dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activityWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            view.keepScreenOn = false
+            dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            view.keepScreenOn = prevViewKeep
+            dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     fun showHud(keepOpen: Boolean = false) {
@@ -411,9 +446,9 @@ internal fun IptvPlayerScreen(
                     causeText.contains("CLEARTEXT", ignoreCase = true) ->
                         "Android blocked this HTTP stream. Try opening it in an external player like VLC or Kodi."
                     error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
-                        "Stream playlist is malformed or offline. Retry, zap to another channel, or open in an external player."
+                        "Stream playlist is malformed or offline. Retry, switch to another channel, or open in an external player."
                     else ->
-                        "Stream unavailable right now. Retry, zap to another channel, or open in an external player."
+                        "Stream unavailable right now. Retry, switch to another channel, or open in an external player."
                 }
                 hudVisible = true
             }
@@ -439,6 +474,8 @@ internal fun IptvPlayerScreen(
         httpBlocked = false
         paused = false
         repository.lastChannelUrl = channel.streamUrl
+        repository.recordRecent(channel.streamUrl)
+        recentUrls = repository.recentUrls()
         audioOptions = emptyList()
         subtitleOptions = emptyList()
         subtitleText = ""
@@ -512,12 +549,58 @@ internal fun IptvPlayerScreen(
         }
     }
 
-    fun zap(delta: Int) {
-        if (queue.size <= 1) return
+    fun switchToChannel(targetIdx: Int) {
+        val clamped = targetIdx.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        if (clamped == currentIndex) return
+        previousIndex = currentIndex
         tracksPickerOpen = false
         infoPanelOpen = false
-        currentIndex = (currentIndex + delta + queue.size) % queue.size
+        currentIndex = clamped
         showHud()
+    }
+
+    fun tuneNumeric(digits: String) {
+        val number = digits.toIntOrNull() ?: return
+        val byChno = queue.indexOfFirst { it.channelNumber.trim() == digits }
+        val target = when {
+            byChno >= 0 -> byChno
+            number in 1..queue.size -> number - 1
+            else -> -1
+        }
+        if (target >= 0) switchToChannel(target)
+    }
+
+    LaunchedEffect(numericBuffer) {
+        if (numericBuffer.isNotEmpty()) {
+            delay(1_400L)
+            val typed = numericBuffer
+            numericBuffer = ""
+            tuneNumeric(typed)
+        }
+    }
+
+    fun zap(delta: Int) {
+        if (queue.size <= 1) return
+        switchToChannel((currentIndex + delta + queue.size) % queue.size)
+    }
+
+    fun recallLastChannel() {
+        if (previousIndex in queue.indices && previousIndex != currentIndex) {
+            switchToChannel(previousIndex)
+        }
+    }
+
+    val drawerEntries = remember(queue, drawerFilter, favoriteUrls, recentUrls) {
+        val indexed = queue.mapIndexed { idx, ch -> idx to ch }
+        when (drawerFilter) {
+            "hd" -> indexed.filter { it.second.isHd }
+            "fav" -> indexed.filter { it.second.streamUrl in favoriteUrls }
+            "recent" -> {
+                val order = recentUrls.withIndex().associate { it.value to it.index }
+                indexed.filter { it.second.streamUrl in order }.sortedBy { order[it.second.streamUrl] ?: Int.MAX_VALUE }
+            }
+            else -> indexed
+        }
     }
 
     fun togglePlayPause() {
@@ -527,6 +610,7 @@ internal fun IptvPlayerScreen(
 
     BackHandler {
         when {
+            numericBuffer.isNotEmpty() -> numericBuffer = ""
             drawerOpen -> { drawerOpen = false; hudEpoch++ }
             tracksPickerOpen -> { tracksPickerOpen = false; hudEpoch++ }
             infoPanelOpen -> { infoPanelOpen = false; hudEpoch++ }
@@ -547,6 +631,14 @@ internal fun IptvPlayerScreen(
                 when (native.keyCode) {
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { zap(1); true }
                     KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { zap(-1); true }
+                    KeyEvent.KEYCODE_LAST_CHANNEL -> { recallLastChannel(); true }
+                    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
+                        if (!tracksPickerOpen && !drawerOpen) {
+                            val digit = (native.keyCode - KeyEvent.KEYCODE_0).toString()
+                            if (numericBuffer.length < 4) numericBuffer += digit
+                            true
+                        } else false
+                    }
                     KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_PROG_BLUE -> {
                         drawerOpen = false
                         tracksPickerOpen = false
@@ -587,9 +679,16 @@ internal fun IptvPlayerScreen(
                         drawerOpen = true; true
                     } else { hudEpoch++; false }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> if (!hudVisible && !drawerOpen) { showHud(); true } else { hudEpoch++; false }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!hudVisible && !drawerOpen) {
-                        showHud(); true
-                    } else { hudEpoch++; false }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                        numericBuffer.isNotEmpty() -> {
+                            val typed = numericBuffer
+                            numericBuffer = ""
+                            tuneNumeric(typed)
+                            true
+                        }
+                        !hudVisible && !drawerOpen -> { showHud(); true }
+                        else -> { hudEpoch++; false }
+                    }
                     else -> false
                 }
             }
@@ -611,6 +710,24 @@ internal fun IptvPlayerScreen(
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
                 Text(subtitleText, color = Color.White, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            }
+        }
+
+        // DTH numeric channel-entry pill (e.g. pressing 1-0-1 tunes directly)
+        AnimatedVisibility(
+            visible = numericBuffer.isNotEmpty(),
+            enter = fadeIn(tween(80)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 36.dp, end = 48.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE812141B))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+            ) {
+                Text("CH $numericBuffer", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -680,14 +797,22 @@ internal fun IptvPlayerScreen(
                     Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.84f), Color.Black.copy(alpha = 0.36f), Color.Transparent)))
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.54f), Color.Transparent)))
                         .padding(horizontal = 44.dp, vertical = 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (channel.logoUrl.isNotBlank()) {
+                        val logoReq = remember(context, channel.logoUrl) {
+                            ImageRequest.Builder(context)
+                                .data(channel.logoUrl)
+                                .size(120, 120)
+                                .allowRgb565(true)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = channel.logoUrl,
+                            model = logoReq,
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -750,7 +875,7 @@ internal fun IptvPlayerScreen(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(clockText, color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.titleMedium)
-                        Text("◀ channels · ▲▼ zap · INFO", color = Color.White.copy(alpha = 0.56f), style = MaterialTheme.typography.labelSmall)
+                        Text("Left: Guide · Up/Down: Channel · Info", color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
@@ -816,24 +941,27 @@ internal fun IptvPlayerScreen(
                     }
                 }
 
-                // Clean 8-pill bottom bar
+                // Crisp single-line DTH bottom control bar
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.88f))))
-                        .padding(horizontal = 44.dp, vertical = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.94f))))
+                        .padding(horizontal = 40.dp, vertical = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (queue.size > 1) MatrixButton(onClick = { zap(-1) }, compact = true) { Text("Prev") }
+                    if (queue.size > 1) MatrixButton(onClick = { zap(-1) }, compact = true) { Text("Prev", maxLines = 1) }
                     MatrixButton(
                         onClick = { togglePlayPause() },
                         compact = true,
                         modifier = Modifier.focusRequester(primaryFocus),
                         role = MatrixControlRole.Action,
-                    ) { Text(if (paused) "Play" else "Pause") }
-                    if (queue.size > 1) MatrixButton(onClick = { zap(1) }, compact = true) { Text("Next") }
+                    ) { Text(if (paused) "Play" else "Pause", maxLines = 1) }
+                    if (queue.size > 1) MatrixButton(onClick = { zap(1) }, compact = true) { Text("Next", maxLines = 1) }
+                    if (previousIndex in queue.indices && previousIndex != currentIndex) {
+                        MatrixButton(onClick = { recallLastChannel() }, compact = true) { Text("Last", maxLines = 1) }
+                    }
                     MatrixButton(
                         onClick = {
                             muted = !muted
@@ -841,10 +969,10 @@ internal fun IptvPlayerScreen(
                             hudEpoch++
                         },
                         compact = true,
-                    ) { Text(if (muted) "Unmute" else "Mute") }
+                    ) { Text(if (muted) "Unmute" else "Mute", maxLines = 1) }
                     val langActive = activeAudioLang.isNotBlank() || activeSubtitleLang.isNotBlank()
                     val langBadge = buildString {
-                        append("Audio/CC")
+                        append("Audio")
                         if (activeAudioLang.isNotBlank() || activeSubtitleLang.isNotBlank()) {
                             append(" · ")
                             append(listOfNotNull(
@@ -857,16 +985,20 @@ internal fun IptvPlayerScreen(
                         onClick = { tracksPickerOpen = !tracksPickerOpen; hudEpoch++ },
                         compact = true,
                         role = if (langActive) MatrixControlRole.Commit else MatrixControlRole.Action,
-                    ) { Text(langBadge) }
+                    ) { Text(langBadge, maxLines = 1) }
                     MatrixButton(
                         onClick = { infoPanelOpen = !infoPanelOpen; hudEpoch++ },
                         compact = true,
                         role = if (infoPanelOpen) MatrixControlRole.Commit else MatrixControlRole.Action,
-                    ) { Text("Info") }
+                    ) { Text("Info", maxLines = 1) }
                     MatrixButton(
-                        onClick = { favorite = repository.toggleFavorite(channel); hudEpoch++ },
+                        onClick = {
+                            favorite = repository.toggleFavorite(channel)
+                            favoriteUrls = repository.favorites()
+                            hudEpoch++
+                        },
                         compact = true,
-                    ) { Text(if (favorite) "★ Saved" else "☆ Fav") }
+                    ) { Text(if (favorite) "★ Fav" else "☆ Fav", maxLines = 1) }
                     Spacer(Modifier.weight(1f))
                     MatrixButton(
                         onClick = {
@@ -877,7 +1009,7 @@ internal fun IptvPlayerScreen(
                         },
                         compact = true,
                         role = MatrixControlRole.Action,
-                    ) { Text("Channels") }
+                    ) { Text("Guide", maxLines = 1) }
                 }
             }
         }
@@ -904,10 +1036,19 @@ internal fun IptvPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Channels", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("$sourceLabel · ${queue.size}", color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Channel Guide", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text("$sourceLabel · ${drawerEntries.size} shown", color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     MatrixButton(onClick = close, compact = true, role = MatrixControlRole.Secondary) { Text("Exit") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((key, label) in listOf("all" to "All", "hd" to "HD", "fav" to "Fav", "recent" to "Recent")) {
+                        MatrixButton(
+                            onClick = { drawerFilter = key },
+                            compact = true,
+                            role = if (drawerFilter == key) MatrixControlRole.Commit else MatrixControlRole.Option,
+                        ) { Text(label) }
+                    }
                 }
                 LazyColumn(
                     state = drawerListState,
@@ -915,19 +1056,15 @@ internal fun IptvPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
-                    itemsIndexed(queue, key = { _, ch -> ch.id }) { idx, ch ->
+                    itemsIndexed(drawerEntries, key = { _, pair -> pair.second.id }, contentType = { _, _ -> "guide-ch" }) { _, (idx, ch) ->
                         val isCurrent = idx == currentIndex
                         val prog = remember(epgSnapshot, ch.id, nowMs / 60_000L) {
-                            IptvEpg.lookup(epgSnapshot, ch, nowMs)?.now
+                            if (epgSnapshot.isEmpty()) null else IptvEpg.lookup(epgSnapshot, ch, nowMs)?.now
                         }
                         var focused by remember { mutableStateOf(false) }
                         MatrixButton(
                             onClick = {
-                                if (!isCurrent) {
-                                    currentIndex = idx
-                                    tracksPickerOpen = false
-                                    infoPanelOpen = false
-                                }
+                                if (!isCurrent) switchToChannel(idx)
                                 drawerOpen = false
                                 showHud()
                             },

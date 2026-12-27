@@ -5,12 +5,11 @@ internal enum class ToolbarWarpBackend(val treatment: HeaderTreatment) {
     CPU(HeaderTreatment.CPU_WARP), AGSL(HeaderTreatment.AGSL_WARP),
 }
 
-/** The bounded CPU lens needs held frost. AGSL also requires GPU qualification. */
+/** The bounded CPU lens needs held frost and works on API 26+. AGSL requires API 33+ qualification. */
 internal fun toolbarWarpBackend(tier: MatrixMaterialQuality, sdkInt: Int): ToolbarWarpBackend? = when {
     tier == MatrixMaterialQuality.CHEAP -> null
     sdkInt >= 33 && tier == MatrixMaterialQuality.FULL -> ToolbarWarpBackend.AGSL
-    sdkInt >= 31 -> ToolbarWarpBackend.CPU
-    else -> null
+    else -> ToolbarWarpBackend.CPU
 }
 
 /** Callers supply only crops whose bitmap, geometry and contrast solution still match. */

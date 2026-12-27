@@ -21,6 +21,7 @@ public final class IptvPlaylist {
     public static final String ALL_ENABLED_SOURCE_ID = "__all_enabled__";
     public static final String HD_GROUP_FILTER = "__hd__";
     public static final String FAVORITES_GROUP_FILTER = "__favorites__";
+    public static final String RECENT_GROUP_FILTER = "__recent__";
 
     private static final Pattern PAREN_RES_PATTERN = Pattern.compile("\\s*\\((\\d{3,4}[pi]|4K|UHD|FHD|QHD|HD|SD)\\)\\s*", Pattern.CASE_INSENSITIVE);
     private static final Pattern TAG_GEO_PATTERN = Pattern.compile("\\s*\\[geo[- ]?blocked]\\s*", Pattern.CASE_INSENSITIVE);
@@ -143,9 +144,21 @@ public final class IptvPlaylist {
             new Source("iptv-org-tel", "Telugu",
                     "https://iptv-org.github.io/iptv/languages/tel.m3u",
                     "Free live Telugu TV channels (iptv-org)", true, "Regional", "Telugu"),
+            new Source("iptv-org-pishow", "PiShow India · HD & Telugu",
+                    "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in_pishow.m3u",
+                    "90+ HTTPS Indian & Telugu HD news/devotional/regional streams", true, "Regional", "Multi"),
+            new Source("iptv-org-doordarshan", "Doordarshan India",
+                    "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/in_doordarshan.m3u",
+                    "DD National HD, DD News HD, DD India 1080p & regional DD", true, "Regional", "Multi"),
             new Source("samsung-in", "Samsung TV Plus · India",
                     "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/samsungtvplus_in.m3u",
                     "Free FAST movies, music & entertainment (India)", true, "TV & FAST", "Multi"),
+            new Source("roku-all", "The Roku Channel (FAST)",
+                    "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/roku_all.m3u",
+                    "260+ free HTTPS live FAST channels from Roku", true, "TV & FAST", "English"),
+            new Source("tubi-all", "Tubi Live TV (FAST)",
+                    "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/tubi_all.m3u",
+                    "175+ free HTTPS live FAST channels from Tubi", true, "TV & FAST", "English"),
             new Source("iptv-org-movies", "Movies",
                     "https://iptv-org.github.io/iptv/categories/movies.m3u",
                     "Free 24/7 movie channels (iptv-org)", true, "Movies", "Multi"),
@@ -253,9 +266,11 @@ public final class IptvPlaylist {
                     "Large worldwide directory (capped at " + MAX_CHANNELS + " channels)", true, "General", "Multi")
     ));
 
-    /** Sources enabled out of the box so Telugu, Movies, and Indian FAST TV work immediately. */
+    /** Sources enabled out of the box so Telugu, Indian HD, Movies, and FAST TV work immediately. */
     public static final Set<String> DEFAULT_ENABLED_SOURCE_IDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "iptv-org-tel",
+            "iptv-org-pishow",
+            "iptv-org-doordarshan",
             "samsung-in",
             "iptv-org-movies",
             "free-tv-movies",
@@ -493,6 +508,25 @@ public final class IptvPlaylist {
             out.add(channel);
         }
         return sort(out, sortMode, favs);
+    }
+
+    /** Returns channels matching recentUrls ordered most-recent-first (missing URLs skipped). */
+    public static List<Channel> recentChannels(List<Channel> channels, List<String> recentUrls) {
+        if (channels == null || channels.isEmpty() || recentUrls == null || recentUrls.isEmpty()) {
+            return Collections.emptyList();
+        }
+        java.util.Map<String, Channel> byUrl = new java.util.HashMap<>(channels.size());
+        for (Channel c : channels) {
+            if (!byUrl.containsKey(c.streamUrl)) byUrl.put(c.streamUrl, c);
+        }
+        List<Channel> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String url : recentUrls) {
+            if (url == null || !seen.add(url)) continue;
+            Channel ch = byUrl.get(url);
+            if (ch != null) out.add(ch);
+        }
+        return out;
     }
 
     public static String sourceIdFromName(String name) {
