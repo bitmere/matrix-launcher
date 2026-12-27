@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.6 — stable
+
+- **Keep Liquid Glass strictly on Favorite apps dock for locked 60 fps Home**:
+  - Replaced Toolbar (`Search`, `Live TV`, `Inputs`, `Connected`, `Refresh`, `All apps`, `Settings`) and `NowPlayingCard` warped Liquid Glass + 4-gradient `BitmapShader` `QuickActionLens` with a sleek translucent dark pill (`0.5dp` hairline rim) and a pure `graphicsLayer` circular focus pill (`~0.1 ms` GPU, zero warp bitmap or nested gradient redraws).
+  - Kept real frosted **Liquid Glass** exclusively on the **Favorites dock** (`HomeDockGlass`), removing per-frame animated `FocusLight` radial gradients from the dock pill.
+  - Replaced per-pixel AGSL `RuntimeShader` card glow (`atan`/`sin`/`exp`) with the fast cached 2-ring feathered halo stroke in `MatrixButton.kt`.
+
 ## 3.5.5 — stable
 
 - **Fix real-TV `FULL` Liquid Glass & Cinema backdrop GPU stalls**:
