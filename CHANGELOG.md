@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.0 — stable
+
+- **Custom HTTPS image URL wallpapers**: add **Wallpapers → Add from image URL** to download any single direct `https://` JPG, PNG, or WebP image into the offline collection for rotation and Liquid Glass frost.
+- **Public XML RSS wallpaper feeds**: add **Wallpapers → Add from RSS feed** using Android's built-in streaming `XmlPullParser` (`enclosure`, `media:content`, `media:thumbnail`, `<img src>`) to fetch up to 5 HTTPS images per refresh from any user-supplied public XML feed (zero hardcoded scraping).
+- **Official 4K API wallpaper sources**: add **Wallpapers → 4K API wallpapers** supporting **Wallhaven** (no key required for SFW `16:9` search), **Unsplash** (user Access Key), and **Pexels** (user API Key). Keys remain local on device; downloads cap cleanly inside the 20-image offline collection.
+
 ## 3.4.0 — stable
 
 - **DTH Live TV redesign & tabbed slide-over filter drawer**: replace the cramped permanent sidebar and buried floating `↑ Filters` button with always-reachable top **Source** and **Filter/Category** strips (`All channels`, `HD / 1080p+`, `Favorites`, `Recent`, `HTTPS only`, categories) above a full-width 2-column grid with non-truncating channel titles (badges moved to line 2 when EPG is absent). From any row (even row 100+), press **Left** on column 1, **Menu**, or **Filters** to open the sleek tabbed slide-over drawer (`Sources | Filters | Groups`), or press **Back** to jump straight to `All channels` (fixed focus-before-scroll bug).

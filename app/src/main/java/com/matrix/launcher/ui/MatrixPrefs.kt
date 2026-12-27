@@ -86,6 +86,11 @@ internal object MatrixPrefs {
     const val WALLPAPER_CURRENT = "wallpaper_current"
     const val WALLPAPER_CHANGED = "wallpaper_changed"
     const val ROTATION_MINUTES = "rotation_minutes"
+    const val WALLPAPER_RSS_URL = "wallpaper_rss_url"
+    const val WALLPAPER_API_PROVIDER = "wallpaper_api_provider"
+    const val WALLPAPER_API_KEY = "wallpaper_api_key"
+    const val WALLPAPER_API_QUERY = "wallpaper_api_query"
+    const val WALLPAPER_CUSTOM_STATUS = "wallpaper_custom_status"
     const val WALLPAPER_REDDIT_REMOVED = "wallpaper_reddit_removed"
 
     // Legacy Reddit keys: only ever removed by PersonalWallpapers.migratePreferences, never read.
