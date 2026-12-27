@@ -204,6 +204,7 @@ internal fun IptvPlayerScreen(
     sourceNames: Map<String, String>,
     repository: IptvRepository,
     openExternal: (Intent) -> Unit,
+    onOverlayChanged: (Boolean) -> Unit = {},
     close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -525,12 +526,8 @@ internal fun IptvPlayerScreen(
         }
     }
 
-    LaunchedEffect(drawerOpen) {
-        if (drawerOpen) {
-            drawerListState.scrollToItem((currentIndex - 2).coerceAtLeast(0))
-            withFrameNanos { }
-            runCatching { drawerFocus.requestFocus() }
-        }
+    LaunchedEffect(drawerOpen, tracksPickerOpen, infoPanelOpen, numericBuffer) {
+        onOverlayChanged(drawerOpen || tracksPickerOpen || infoPanelOpen || numericBuffer.isNotEmpty())
     }
 
     LaunchedEffect(hudVisible, errorMessage, tracksPickerOpen, drawerOpen) {
@@ -613,21 +610,36 @@ internal fun IptvPlayerScreen(
         }
     }
 
+    LaunchedEffect(drawerOpen) {
+        if (drawerOpen) {
+            val pos = drawerEntries.indexOfFirst { it.first == currentIndex }
+            if (pos >= 0) {
+                drawerListState.scrollToItem((pos - 2).coerceAtLeast(0))
+            } else {
+                drawerListState.scrollToItem(0)
+            }
+            withFrameNanos { }
+            val focused = if (pos >= 0) runCatching { drawerFocus.requestFocus() }.getOrDefault(false) else false
+            if (!focused) runCatching { drawerSearchFocus.requestFocus() }
+        }
+    }
+
     fun togglePlayPause() {
         if (player.isPlaying) { player.pause(); paused = true } else { player.play(); paused = false }
         showHud()
     }
 
-    BackHandler {
+    fun handleBack() {
         when {
             numericBuffer.isNotEmpty() -> numericBuffer = ""
-            drawerOpen -> { drawerOpen = false; hudEpoch++ }
             tracksPickerOpen -> { tracksPickerOpen = false; hudEpoch++ }
             infoPanelOpen -> { infoPanelOpen = false; hudEpoch++ }
-            hudVisible && errorMessage == null -> hudVisible = false
+            drawerOpen -> { drawerOpen = false; hudEpoch++ }
             else -> close()
         }
     }
+
+    BackHandler { handleBack() }
 
     Box(
         Modifier
@@ -639,6 +651,7 @@ internal fun IptvPlayerScreen(
                 val native = event.nativeKeyEvent
                 if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 when (native.keyCode) {
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { handleBack(); true }
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { zap(1); true }
                     KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { zap(-1); true }
                     KeyEvent.KEYCODE_LAST_CHANNEL -> { recallLastChannel(); true }
@@ -684,7 +697,7 @@ internal fun IptvPlayerScreen(
                     KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); paused = false; showHud(); true }
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); paused = true; showHud(); true }
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (!hudVisible && !drawerOpen) { showHud(); true } else { hudEpoch++; false }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!hudVisible && !drawerOpen) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!hudVisible && !drawerOpen && !tracksPickerOpen && !infoPanelOpen) {
                         drawerOpen = true; true
                     } else { hudEpoch++; false }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> if (!hudVisible && !drawerOpen) { showHud(); true } else { hudEpoch++; false }
@@ -963,7 +976,18 @@ internal fun IptvPlayerScreen(
                     MatrixButton(
                         onClick = { togglePlayPause() },
                         compact = true,
-                        modifier = Modifier.focusRequester(primaryFocus),
+                        modifier = Modifier
+                            .focusRequester(primaryFocus)
+                            .onPreviewKeyEvent { event ->
+                                val native = event.nativeKeyEvent
+                                if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                    infoPanelOpen = false
+                                    tracksPickerOpen = false
+                                    hudVisible = false
+                                    drawerOpen = true
+                                    true
+                                } else false
+                            },
                         role = MatrixControlRole.Action,
                     ) { Text(if (paused) "Play" else "Pause", maxLines = 1) }
                     MatrixButton(
