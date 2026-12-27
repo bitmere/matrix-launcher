@@ -62,6 +62,8 @@ internal class MatrixGlassSource {
         private set
     var outgoing by mutableStateOf<Bitmap?>(null)
         private set
+    var outgoingBaked by mutableStateOf<Bitmap?>(null)
+        private set
     var homeFrost by mutableStateOf<HomeFrost?>(null)
         private set
     val homeWallpaper get() = homeFrost?.map
@@ -85,7 +87,7 @@ internal class MatrixGlassSource {
         canvas.drawBitmap(frame.current, null, windowInLocal, frostPaint)
     }
     fun clear() {
-        outgoing = null; decoded = null; decodedIdentity = null; decodedGeneration = -1L
+        outgoing = null; outgoingBaked = null; decoded = null; decodedIdentity = null; decodedGeneration = -1L
         bakedDecoded = null; bakedSource = null; bakedDim = null
         cachedStatic = null
         blurred = null; key = null; analysis = WallpaperAnalysis.Empty
@@ -113,6 +115,7 @@ internal class MatrixGlassSource {
     /** Drop frost and in-flight glass, but keep the decoded wallpaper for the next Home frame. */
     fun parkHeldWallpaper() {
         outgoing = null
+        outgoingBaked = null
         blurred = null
         homeFrost = null
     }
@@ -148,6 +151,7 @@ internal class MatrixGlassSource {
 
     fun dropPreviousFrost() {
         outgoing = null
+        outgoingBaked = null
         val frame = blurred ?: return
         if (frame.previous != null) blurred = BackdropFrame(null, frame.current)
     }
@@ -220,6 +224,7 @@ internal class MatrixGlassSource {
         check(blur.allocationByteCount + (previous?.allocationByteCount ?: 0) <= GlassBudget.outputBytes)
         outgoing = this.decoded?.takeIf { fade && it !== decoded &&
             it.allocationByteCount <= GlassBudget.decodedBytes && decoded.allocationByteCount <= GlassBudget.decodedBytes }
+        outgoingBaked = this.bakedDecoded?.takeIf { outgoing != null && !it.isRecycled && this.bakedSource === outgoing }
         this.key = key; this.decoded = decoded; this.decodedIdentity = key.identity; this.decodedGeneration = key.generation
         if (baked != null) {
             this.bakedDecoded = baked
@@ -443,11 +448,11 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
                     // Bound progress per displayed frame so a slow texture upload cannot skip the blend.
                     var last = withFrameNanos { it }
                     var elapsedMs = 0f
-                    while (elapsedMs < 480f) {
+                    while (elapsedMs < 280f) {
                         val now = withFrameNanos { it }
                         elapsedMs += ((now - last) / 1_000_000f).coerceIn(0f, 80f)
                         last = now
-                        val progress = (elapsedMs / 480f).coerceAtMost(1f)
+                        val progress = (elapsedMs / 280f).coerceAtMost(1f)
                         source.fraction.snapTo(progress * progress * (3f - 2f * progress))
                     }
                 } finally {

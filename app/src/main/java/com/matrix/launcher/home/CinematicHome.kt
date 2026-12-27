@@ -170,11 +170,12 @@ internal fun rememberCinema(focus: StateFlow<MediaCard?>, enabled: Boolean, acti
                 return@collectLatest
             }
             if (frame?.card == card && frame?.picture != null) return@collectLatest
-            delay(300)
+            delay(420)
             val picture = if (tier == MatrixMaterialQuality.CHEAP) null else try {
                 withContext(Dispatchers.IO) {
                     withTimeoutOrNull(2500L) {
-                        context.landscape(card, if (tier == MatrixMaterialQuality.FULL) 1920 else 1280)
+                        // Cap widescreen Cinema backdrops at 1280x720 (2.25x less RAM, GC, blur, and GPU upload on TVs).
+                        context.landscape(card, 1280)
                     }
                 }
             } catch (cancel: CancellationException) {
