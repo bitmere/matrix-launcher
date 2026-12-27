@@ -172,16 +172,27 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
     SettingsPageDef("channels", R.string.settings_home_channels_title, 0) { scope ->
         val orderPage = OrderPage(stringResource(R.string.settings_channels_order_title), MatrixPrefs.ROW_ORDER,
             HomeRows.sorted(scope.snapshot.allRows, HomeRows.order(scope.repository.prefs, MatrixPrefs.ROW_ORDER)) { it.id }.map { row ->
+                val isIptvRow = row.id == MatrixPrefs.LIVE_TV_FAVORITES_ROW || row.id == MatrixPrefs.LIVE_TV_HD_ROW
                 OrderEntry(row.id, row.title,
-                    app = if (row.id.startsWith("simkl-")) null else scope.snapshot.apps.find { app -> row.cards.firstOrNull()?.source == app.id },
-                    icon = if (row.id.startsWith("simkl-")) R.drawable.ic_matrix_list else null)
+                    app = if (row.id.startsWith("simkl-") || isIptvRow) null else scope.snapshot.apps.find { app -> row.cards.firstOrNull()?.source == app.id },
+                    icon = when {
+                        isIptvRow -> R.drawable.ic_live_tv
+                        row.id.startsWith("simkl-") -> R.drawable.ic_matrix_list
+                        else -> null
+                    })
             }, visibility = true)
         SettingsPageContent.Actions(
             buildList {
                 val nowPlayingShown = MatrixPrefs.NOW_PLAYING_ROW !in scope.repository.prefs.getStringSet(MatrixPrefs.HIDDEN_ROWS, emptySet()).orEmpty()
+                val liveTvRowsShown = scope.repository.prefs.getBoolean(MatrixPrefs.HOME_LIVE_TV_ROWS_ENABLED, true)
                 add(SettingAction(stringResource(R.string.now_playing_title), stringResource(R.string.now_playing_settings_detail),
                     checked = nowPlayingShown) {
                     scope.repository.rowShown(MatrixPrefs.NOW_PLAYING_ROW, !nowPlayingShown)
+                })
+                add(SettingAction("Live TV rows on Home", "Show cached Live TV Favorites and Featured HD rows (opens built-in player directly)",
+                    checked = liveTvRowsShown) {
+                    scope.repository.prefs.edit { putBoolean(MatrixPrefs.HOME_LIVE_TV_ROWS_ENABLED, !liveTvRowsShown) }
+                    scope.refresh(false)
                 })
                 add(SettingAction(stringResource(R.string.settings_channels_choose_apps_title), stringResource(R.string.settings_channels_choose_apps_detail)) { scope.push("sources") })
                 add(SettingAction(stringResource(R.string.settings_channels_rows_order_title), stringResource(R.string.settings_channels_rows_order_detail)) {
@@ -191,8 +202,13 @@ internal val matrixHomeSettingsPages: List<SettingsPageDef> = listOf(
                 if (!scope.listingsAllowed) add(SettingAction(stringResource(R.string.settings_channels_allow_listings_title), stringResource(R.string.settings_channels_allow_listings_detail)) { scope.allowListings() })
                 add(SettingAction(stringResource(R.string.settings_limits_title), stringResource(R.string.settings_channels_cards_per_app_detail)) { scope.push("limits") })
             },
-            description = if (scope.listingsAllowed) stringResource(R.string.settings_channels_description_allowed)
-                else stringResource(R.string.settings_channels_description_required)
+            description = if (scope.listingsAllowed) {
+                stringResource(R.string.settings_channels_description_allowed) +
+                    " Note: Google TV and YouTube TV keep their live rows private from third-party launchers."
+            } else {
+                stringResource(R.string.settings_channels_description_required) +
+                    " If TV Settings hides this permission, run: adb shell pm grant ${scope.context.packageName} android.permission.READ_TV_LISTINGS"
+            }
         )
     },
     SettingsPageDef("limits", R.string.settings_limits_title, 0) { scope ->

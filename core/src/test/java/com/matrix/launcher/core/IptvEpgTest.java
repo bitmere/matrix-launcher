@@ -60,6 +60,9 @@ public class IptvEpgTest {
 
         assertFalse(IptvEpg.defaultEpgUrlsForSource("samsung-in").isEmpty());
         assertFalse(IptvEpg.defaultEpgUrlsForSource("iptv-org-tel").isEmpty());
+        assertFalse(IptvEpg.defaultEpgUrlsForSource("iptv-org-pishow").isEmpty());
+        assertFalse(IptvEpg.defaultEpgUrlsForSource("iptv-org-doordarshan").isEmpty());
+        assertFalse(IptvEpg.defaultEpgUrlsForSource("tubi-all").isEmpty());
         assertEquals(Collections.emptyList(), IptvEpg.defaultEpgUrlsForSource("unknown-source"));
     }
 }

@@ -20,9 +20,16 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Shared, bounded app artwork cache with disk persistence; keeps banners proportional and icons square. */
 final class HomeArtwork {
+    private static final ExecutorService DISK_WRITER = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "home-artwork-writer");
+        thread.setDaemon(true);
+        return thread;
+    });
     static final class Art {
         final Bitmap bitmap;
         final int accent;
@@ -113,10 +120,10 @@ final class HomeArtwork {
                 drawable.draw(canvas);
                 drawable.setBounds(previous);
                 Art art = new Art(bitmap, accent);
-                if (stamp != null) writeDisk(pkg, stamp, art);
                 synchronized (cache) {
                     if (requestedGeneration == generation) cache.put(pkg, art);
                 }
+                if (stamp != null) DISK_WRITER.execute(() -> writeDisk(pkg, stamp, art));
                 return art;
             } catch (Exception ignored) { return null; }
         }

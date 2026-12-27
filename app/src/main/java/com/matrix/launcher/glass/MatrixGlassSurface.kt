@@ -99,10 +99,18 @@ internal fun HomeChrome(
         HeaderTreatment.FROST -> frostTone
         HeaderTreatment.SOLID -> null
     }
+    val tier = LocalMatrixCapabilities.current.material
+    val ambientArtworkGlass = solved == null && !pendingToolbar &&
+        source?.decoded == null && backdrop?.artworkEnabled == true && tier != MatrixMaterialQuality.CHEAP
     val current = solved?.second ?: if (pendingToolbar) {
         // Keep frost translucent during the brief initial tone solve instead of flashing an opaque black slab.
         HomeGlassPolicy.ChromeTone(HomeGlassPolicy.white, HomeGlassPolicy.black,
             HomeGlassPolicy.black, .36, HomeGlassPolicy.white)
+    } else if (ambientArtworkGlass) {
+        // Match HomeDockGlass when Home displays the dark ambient artwork gradient (no photo wallpaper).
+        val glassColor = HomeGlassPolicy.glassTint(colors.primary.toArgb(), MatrixAppearance.palette?.primary, ambientWeight = 0.24)
+        HomeGlassPolicy.ChromeTone(HomeGlassPolicy.white, HomeGlassPolicy.black,
+            glassColor, .06, HomeGlassPolicy.white)
     } else fallbackTone
     fun verified() = solved != null && source != null && frost != null && source.homeFrost === frost &&
         crop.value == solved.first && source.size.width == frost.key.displayWidth &&
@@ -116,13 +124,13 @@ internal fun HomeChrome(
     val light = remember { GlassLight() }
     Box(Modifier.onGloballyPositioned { crop.value = it.homeCrop(backdrop) }
         .homeGlass(light, treatment, crop, corner, fill, Color(current.rim),
-            shadow = true, warp = paintedWarp, onTreatment = onTreatment, fillForFrame = { size ->
+            shadow = true, warp = paintedWarp, ambientGlass = ambientArtworkGlass, onTreatment = onTreatment, fillForFrame = { size ->
                 if (toolbar && source?.outgoing != null && !scrollingNow()) {
                     val safeAlpha = maxOf(.68f, fill.alpha)
                     fill.copy(alpha = safeAlpha + (fill.alpha - safeAlpha) * source.fraction.value)
                 } else homeChromeFrameFill(fill, solidFill, solved?.first, verified() && !scrollingNow(), size)
             })) {
-        FocusLight(light, treatment)
+        FocusLight(light, if (ambientArtworkGlass) HeaderTreatment.FROST else treatment)
         if (toolbar && light.hasFocus) QuickActionLens(light, paintedWarp)
         CompositionLocalProvider(LocalLight provides light) { content(current) }
     }
@@ -256,15 +264,17 @@ internal fun HomeDockGlass(
         }
     }
     val solidFill = Color(GlassContrast.contrastingBase(preferred))
+    val ambientGlass = path == HeaderTreatment.SOLID && source?.decoded == null &&
+        backdrop?.artworkEnabled == true && LocalMatrixCapabilities.current.material != MatrixMaterialQuality.CHEAP
     Box(modifier.onGloballyPositioned {
         dockCoordinates = it
         if (!scrollingNow()) crop.value = it.homeCrop(backdrop)
     }.homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
-            fill, rim, shadow = true, warp = lens, fillForFrame = { size ->
+            fill, rim, shadow = true, warp = lens, ambientGlass = ambientGlass, fillForFrame = { size ->
                 homeChromeFrameFill(fill, solidFill, solved?.first, solved != null && !scrollingNow(), size)
             }),
     ) {
-        FocusLight(light, path)
+        FocusLight(light, if (ambientGlass) HeaderTreatment.FROST else path)
         CompositionLocalProvider(LocalLight provides light) { content() }
     }
 }
@@ -445,6 +455,7 @@ private fun Modifier.homeGlass(
     rim: Color,
     shadow: Boolean = false,
     warp: ToolbarWarpFrame? = null,
+    ambientGlass: Boolean = false,
     onTreatment: ((HeaderTreatment) -> Unit)? = null,
     fillForFrame: ((Size) -> Color)? = null,
 ): Modifier {
@@ -510,7 +521,7 @@ private fun Modifier.homeGlass(
                 drawRect(frameFill)
                 HeaderTreatment.SOLID
             }
-            if (frame != HeaderTreatment.SOLID) {
+            if (frame != HeaderTreatment.SOLID || ambientGlass) {
                 drawRect(reflection)
                 drawRoundRect(
                     brush = rimStroke,

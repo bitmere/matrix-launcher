@@ -32,6 +32,7 @@ internal class ComposeHomeRepository(private val context: Context) {
     val search = MatrixSearchRepository(prefs, simkl, simklGate, context).also { it.ai.safeMode = { safeMode } }
     val wallpapers = MatrixWallpaperRepository(context, prefs)
     val iptv = IptvRepository(context, prefs)
+    @Volatile private var homeLiveTvByLink: Map<String, Pair<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Map<String, String>>> = emptyMap()
     private val colors = android.util.LruCache<String, ArtworkPalette>(128)
     private val appGeneration = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var appCatalogue: Pair<Int, List<LaunchApp>>? = null
@@ -128,6 +129,11 @@ internal class ComposeHomeRepository(private val context: Context) {
             }.getOrDefault(emptyList()).filter { it in installedIds }
             saveStartupFavorites(apps, favorites)
             val result = TvFeed.read(context, prefs.getStringSet(MatrixPrefs.SOURCES, emptySet()).orEmpty())
+            if (!safeMode && prefs.getBoolean(MatrixPrefs.HOME_LIVE_TV_ROWS_ENABLED, true)) {
+                appendLiveTvRows(result)
+            } else {
+                homeLiveTvByLink = emptyMap()
+            }
             Triple(apps, favorites, result)
         }
         fun snapshot() = HomeSnapshot(apps, favorites, HomeRows.visible(result, prefs).map(::row),
@@ -241,6 +247,55 @@ internal class ComposeHomeRepository(private val context: Context) {
         else if (id.startsWith("tmdb:")) search.imdbId(type, id.removePrefix("tmdb:"))
         else ""
     }
+    suspend fun publishedChannelCounts(): Map<String, Int>? = withContext(Dispatchers.IO) {
+        TvFeed.publishedCounts(context)
+    }
+
+    fun liveTvPlaybackFor(card: MediaCard): Triple<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Int, Map<String, String>>? {
+        if (card.source != "matrix-iptv") return null
+        val (queue, sourceNames) = homeLiveTvByLink[card.link] ?: return null
+        val index = queue.indexOfFirst { it.streamUrl == card.link }
+        return if (index >= 0) Triple(queue, index, sourceNames) else null
+    }
+
+    private fun appendLiveTvRows(result: TvFeed.Result) {
+        val (favChannels, hdChannels, sourceNames) = iptv.loadCachedHomeRows(12)
+        val byLink = HashMap<String, Pair<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Map<String, String>>>()
+        val epg = iptv.currentEpg()
+        val nowMs = System.currentTimeMillis()
+        fun buildRow(key: String, title: String, channels: List<com.matrix.launcher.core.IptvPlaylist.Channel>): TvFeed.Row {
+            val row = TvFeed.Row(title, key)
+            for (ch in channels) {
+                byLink.putIfAbsent(ch.streamUrl, channels to sourceNames)
+                val item = TvFeed.Item()
+                item.pkg = "matrix-iptv"
+                item.title = ch.displayName
+                item.poster = ch.logoUrl
+                item.backdrop = ch.logoUrl
+                item.intent = ch.streamUrl
+                item.mediaType = "LIVE"
+                val srcName = sourceNames[ch.sourceId].orEmpty()
+                val nowProg = com.matrix.launcher.core.IptvEpg.lookup(epg, ch, nowMs)?.now
+                item.metadata = listOfNotNull(
+                    ch.qualityLabel.takeIf { it.isNotBlank() },
+                    ch.group.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                item.summary = nowProg?.title?.takeIf { it.isNotBlank() }
+                    ?: if (srcName.isNotBlank()) "Live · $srcName" else "Live TV"
+                item.portrait = false
+                row.items.add(item)
+            }
+            return row
+        }
+        if (favChannels.isNotEmpty()) {
+            result.rows.add(buildRow(MatrixPrefs.LIVE_TV_FAVORITES_ROW, "Live TV · Favorites", favChannels))
+        }
+        if (hdChannels.isNotEmpty()) {
+            result.rows.add(buildRow(MatrixPrefs.LIVE_TV_HD_ROW, "Live TV · Featured HD", hdChannels))
+        }
+        homeLiveTvByLink = byLink
+    }
+
     suspend fun mediaIntent(card: MediaCard): Intent = media.intent(card)
     fun clear() { settingsState.unregister(); artwork.clear() }
 }

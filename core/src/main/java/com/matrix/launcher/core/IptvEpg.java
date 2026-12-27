@@ -28,6 +28,8 @@ public final class IptvEpg {
             "https://epgshare01.online/epgshare01/epg_ripper_IN1.xml.gz";
     public static final String PLEX_US_EPG_URL =
             "https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz";
+    public static final String TUBI_EPG_URL =
+            "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/tubi_epg.xml";
 
     public static final class Program {
         public final String title;
@@ -202,7 +204,11 @@ public final class IptvEpg {
                 return Collections.singletonList(PLUTO_US_EPG_URL);
             case "plex-us":
                 return Collections.singletonList(PLEX_US_EPG_URL);
+            case "tubi-all":
+                return Collections.singletonList(TUBI_EPG_URL);
             case "iptv-org-tel":
+            case "iptv-org-pishow":
+            case "iptv-org-doordarshan":
             case "iptv-org-hin":
             case "iptv-org-tam":
             case "iptv-org-mal":

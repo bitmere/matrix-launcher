@@ -85,4 +85,39 @@ class IptvRepositoryTest {
         assertTrue(result.channels.isEmpty())
         assertTrue(result.status.contains("HTTP is off", ignoreCase = true))
     }
+
+    @Test fun tracksRecentChannelsMruAndBuildsCachedHomeRowsOffline() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("iptv_home_rows_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val repo = IptvRepository(context, prefs)
+
+        repo.recordRecent("https://example.com/a.m3u8")
+        repo.recordRecent("https://example.com/b.m3u8")
+        repo.recordRecent("https://example.com/a.m3u8")
+        assertEquals(listOf("https://example.com/a.m3u8", "https://example.com/b.m3u8"), repo.recentUrls())
+
+        // Seed cached playlist file directly so zero network calls happen.
+        val cacheDir = java.io.File(context.cacheDir, "iptv").apply { mkdirs() }
+        val telFile = java.io.File(cacheDir, "iptv-org-tel.m3u")
+        telFile.writeText(
+            """
+            #EXTM3U
+            #EXTINF:-1 group-title="News",ETV Telugu HD (1080p)
+            https://example.com/etv-hd.m3u8
+            #EXTINF:-1 group-title="Movies",Classic SD (360p)
+            https://example.com/classic-sd.m3u8
+            """.trimIndent(),
+            Charsets.UTF_8,
+        )
+        val favChannel = IptvPlaylist.Channel("1", "Classic SD", "https://example.com/classic-sd.m3u8", "", "Movies", "", "iptv-org-tel")
+        repo.toggleFavorite(favChannel)
+
+        val (favs, hd, names) = repo.loadCachedHomeRows(10)
+        assertEquals(1, favs.size)
+        assertEquals("https://example.com/classic-sd.m3u8", favs[0].streamUrl)
+        assertTrue(hd.any { it.streamUrl == "https://example.com/etv-hd.m3u8" })
+        assertTrue(names.containsKey("iptv-org-tel"))
+        telFile.delete()
+    }
 }
