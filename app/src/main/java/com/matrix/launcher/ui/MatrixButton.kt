@@ -84,7 +84,8 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val visible = LocalMatrixSurfaceVisible.current
     val motion = LocalMatrixCapabilities.current.transitions
-    LaunchedEffect(focused, lifecycle, enabled, visible, motion) {
+    val continuousLoop = enabled && LocalMatrixCapabilities.current.material == MatrixMaterialQuality.FULL
+    LaunchedEffect(focused, lifecycle, enabled, continuousLoop, visible, motion) {
         if (!motion || !visible || !focused) rotation.snapTo(0f)
         else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             rotation.snapTo(0f)
@@ -92,7 +93,8 @@ internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = tr
             kotlinx.coroutines.delay(if (enabled) 160L else 80L)
             // Constrained TVs share the short focus transition instead of redrawing for 1.8 s.
             rotation.animateTo(if (enabled) 36f else 5f, tween(if (enabled) 1400 else 250, easing = LinearEasing))
-            while (enabled) {
+            // Keep non-FULL TV GPUs (e.g. Mali-G52 STATIC) idle after the initial settle sweep.
+            while (continuousLoop) {
                 kotlinx.coroutines.delay(5000)
                 rotation.animateTo(rotation.value + 180f, tween(9600, easing = LinearEasing))
                 if (rotation.value >= 360f) rotation.snapTo(rotation.value - 360f)
@@ -192,15 +194,14 @@ internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, pri
         plume.setLocalMatrix(matrix)
         paint.shader = plume
         paint.style = android.graphics.Paint.Style.STROKE
-        // Adjacent narrow rings avoid the four visible stacked outlines on API
-        // 31/32. Geometry is cached; no full-width overlapping halo strokes.
-        val rings = 4
+        // Two softly feathered rings preserve the luminous halo while cutting GPU overdraw in half on STATIC TVs.
+        val rings = 2
         val step = spread / rings
-        paint.strokeWidth = step + 1.5f
+        paint.strokeWidth = step + 2.5f
         for (band in 0 until rings) {
             val distance = step * (band + .5f)
             val fade = 1f - distance / spread
-            paint.alpha = (255 * alpha * .36f * fade * fade).toInt().coerceIn(0, 255)
+            paint.alpha = (255 * alpha * .34f * fade * fade).toInt().coerceIn(0, 255)
             canvas.drawRoundRect(bounds.left - distance, bounds.top - distance,
                 bounds.right + distance, bounds.bottom + distance, radius + distance, radius + distance, paint)
         }

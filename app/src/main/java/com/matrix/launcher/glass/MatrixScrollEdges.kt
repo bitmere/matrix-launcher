@@ -39,9 +39,21 @@ private fun Modifier.scrollEdgeFade(
 ): Modifier {
     val backdrop = LocalMatrixBackdrop.current ?: return this
     val location = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    return onGloballyPositioned { location[0] = it }.drawWithCache {
+    val cachedOffset = remember { arrayOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val hasCachedOffset = remember { booleanArrayOf(false) }
+    return onGloballyPositioned {
+        location[0] = it
+        val parent = backdrop.coordinates
+        if (parent?.isAttached == true && it.isAttached) {
+            cachedOffset[0] = it.positionInRoot() - parent.positionInRoot()
+            hasCachedOffset[0] = true
+        }
+    }.drawWithCache {
         val axisSize = if (vertical) size.height else size.width
         val span = MatrixLayout.edgeFade.toPx().coerceAtMost(axisSize / 2)
+        val baseColor = backdrop.base
+        val baseOpaque = (baseColor and 0x00FFFFFF) or (0xE0 shl 24)
+        val baseClear = baseColor and 0x00FFFFFF
         fun mask(leading: Boolean) = Paint().apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             val start = if (leading) 0f else axisSize - span
@@ -56,36 +68,67 @@ private fun Modifier.scrollEdgeFade(
                 Shader.TileMode.CLAMP,
             )
         }
+        fun solidFade(leading: Boolean) = Paint().apply {
+            val start = if (leading) 0f else axisSize - span
+            val end = if (leading) span else axisSize
+            shader = LinearGradient(
+                if (vertical) 0f else start,
+                if (vertical) start else 0f,
+                if (vertical) 0f else end,
+                if (vertical) end else 0f,
+                if (leading) baseOpaque else baseClear,
+                if (leading) baseClear else baseOpaque,
+                Shader.TileMode.CLAMP,
+            )
+        }
         val leadingMask = mask(true)
         val trailingMask = mask(false)
+        val leadingSolid = solidFade(true)
+        val trailingSolid = solidFade(false)
         onDrawWithContent {
             drawContent()
             if (span <= 0f) return@onDrawWithContent
             val fadeLeading = backward()
             val fadeTrailing = forward()
             if (!fadeLeading && !fadeTrailing) return@onDrawWithContent
-            val parent = backdrop.coordinates
-            val child = location[0]
-            if (parent?.isAttached == true && child?.isAttached == true) {
-                val offset = child.positionInRoot() - parent.positionInRoot()
-                drawIntoCanvas { wrapper ->
-                    val canvas = wrapper.nativeCanvas
-                    fun strip(leading: Boolean) {
-                        val start = if (leading) 0f else axisSize - span
-                        val end = if (leading) span else axisSize
-                        val left = if (vertical) 0f else start
-                        val top = if (vertical) start else 0f
-                        val right = if (vertical) size.width else end
-                        val bottom = if (vertical) end else size.height
-                        val layer = canvas.saveLayer(left, top, right, bottom, null)
-                        canvas.clipRect(left, top, right, bottom)
-                        canvas.withTranslation(-offset.x, -offset.y) { backdrop.draw(this) }
-                        canvas.drawRect(left, top, right, bottom, if (leading) leadingMask else trailingMask)
-                        canvas.restoreToCount(layer)
+            val useSolidFastPath = backdrop.glassSource?.decoded == null && !backdrop.panelLocal
+            drawIntoCanvas { wrapper ->
+                val canvas = wrapper.nativeCanvas
+                if (useSolidFastPath) {
+                    // Single-pass gradient fade avoids two offscreen saveLayer + full backdrop redraws per scroll frame.
+                    if (fadeLeading) {
+                        canvas.drawRect(0f, 0f, if (vertical) size.width else span, if (vertical) span else size.height, leadingSolid)
                     }
-                    if (fadeLeading) strip(true)
-                    if (fadeTrailing) strip(false)
+                    if (fadeTrailing) {
+                        val start = axisSize - span
+                        canvas.drawRect(if (vertical) 0f else start, if (vertical) start else 0f, size.width, size.height, trailingSolid)
+                    }
+                    return@drawIntoCanvas
                 }
+                if (!hasCachedOffset[0]) {
+                    val parent = backdrop.coordinates
+                    val child = location[0]
+                    if (parent?.isAttached == true && child?.isAttached == true) {
+                        cachedOffset[0] = child.positionInRoot() - parent.positionInRoot()
+                        hasCachedOffset[0] = true
+                    } else return@drawIntoCanvas
+                }
+                val offset = cachedOffset[0]
+                fun strip(leading: Boolean) {
+                    val start = if (leading) 0f else axisSize - span
+                    val end = if (leading) span else axisSize
+                    val left = if (vertical) 0f else start
+                    val top = if (vertical) start else 0f
+                    val right = if (vertical) size.width else end
+                    val bottom = if (vertical) end else size.height
+                    val layer = canvas.saveLayer(left, top, right, bottom, null)
+                    canvas.clipRect(left, top, right, bottom)
+                    canvas.withTranslation(-offset.x, -offset.y) { backdrop.draw(this) }
+                    canvas.drawRect(left, top, right, bottom, if (leading) leadingMask else trailingMask)
+                    canvas.restoreToCount(layer)
+                }
+                if (fadeLeading) strip(true)
+                if (fadeTrailing) strip(false)
             }
         }
     }

@@ -54,6 +54,8 @@ internal class MatrixGlassSource {
     private var bakedDecoded: Bitmap? = null
     private var bakedSource: Bitmap? = null
     private var bakedDim: GlassDim? = null
+    // Retain the most recent static wallpaper + frost in memory so returning from a Cinema backdrop is instant.
+    private var cachedStatic: CachedStaticWallpaper? = null
     var decodedIdentity: String? = null
         private set
     var decodedGeneration: Long = -1L
@@ -85,8 +87,24 @@ internal class MatrixGlassSource {
     fun clear() {
         outgoing = null; decoded = null; decodedIdentity = null; decodedGeneration = -1L
         bakedDecoded = null; bakedSource = null; bakedDim = null
+        cachedStatic = null
         blurred = null; key = null; analysis = WallpaperAnalysis.Empty
         homeFrost = null
+    }
+
+    fun restoreCachedStatic(key: GlassSourceKey, fade: Boolean): Boolean {
+        val hit = cachedStatic ?: return false
+        if (hit.key != key || hit.decoded.isRecycled || hit.blur.isRecycled) return false
+        val baked = hit.baked?.takeUnless { it.isRecycled }
+        publish(key, hit.decoded, hit.blur, hit.analysis, hit.samples, fade = fade, baked = baked)
+        return true
+    }
+
+    fun rememberStatic(key: GlassSourceKey, decoded: Bitmap, blur: Bitmap,
+                       analysis: WallpaperAnalysis, samples: HomeWallpaperMap, baked: Bitmap?) {
+        if (!key.identity.startsWith("cinema:")) {
+            cachedStatic = CachedStaticWallpaper(key, decoded, blur, analysis, samples, baked)
+        }
     }
 
     fun bakedFor(bitmap: Bitmap, dim: GlassDim): Bitmap? =
@@ -334,6 +352,12 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             density, GlassCrop(), HomeGlassPolicy.wallpaperRadiusDp(android.os.Build.VERSION.SDK_INT),
             base, GlassDim())
         if (key == source.key && source.homeFrost != null) return@LaunchedEffect
+        // Fast path: returning from a Cinema backdrop back to the static wallpaper hits memory with zero I/O or blur.
+        if (picture == null && source.restoreCachedStatic(key, fade = fading)) {
+            source.fraction.snapTo(1f)
+            wallpaperTiming?.frostReady()
+            return@LaunchedEffect
+        }
         val sourceChanged = !source.matchesSource(uri, generation)
         if (sourceChanged && (!fading || source.homeFrost == null)) {
             source.clear()
@@ -352,6 +376,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
                 val (heldSharp, heldFrost, heldBaked) = heldTriple
                 if (heldFrost != null) {
                     val map = HomeWallpaperMap(key.displayWidth, key.displayHeight, key.dim, heldFrost.bounds)
+                    source.rememberStatic(key, heldSharp, heldFrost.blur, heldFrost.analysis, map, heldBaked)
                     source.publish(key, heldSharp, heldFrost.blur, heldFrost.analysis, map, fade = false, baked = heldBaked)
                     source.fraction.snapTo(1f)
                     wallpaperTiming?.decodeFinished()
@@ -410,6 +435,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
                 source.fraction.snapTo(1f)
                 return@loadWallpaper
             }
+            source.rememberStatic(key, result.bitmap, result.blur, result.analysis, result.samples, result.baked)
             source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading, baked = result.baked)
             wallpaperTiming?.frostReady()
             if (source.blurred?.previous != null) {
@@ -448,6 +474,11 @@ internal fun pressureRecoveryWaitMs(attempt: Int, recentRecoveries: Int): Long =
 private data class DecodedWallpaper(
     val bitmap: Bitmap, val blur: Bitmap, val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap,
     val baked: Bitmap? = null,
+)
+
+private data class CachedStaticWallpaper(
+    val key: GlassSourceKey, val decoded: Bitmap, val blur: Bitmap,
+    val analysis: WallpaperAnalysis, val samples: HomeWallpaperMap, val baked: Bitmap? = null,
 )
 
 /** Pre-composites the wallpaper scrim once off the UI draw thread. */

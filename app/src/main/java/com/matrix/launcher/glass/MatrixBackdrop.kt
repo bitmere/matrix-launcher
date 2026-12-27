@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -41,8 +42,11 @@ private object BackdropTextures {
         override fun sizeOf(key: BackdropKey, value: Bitmap) = value.allocationByteCount
     }
     @Synchronized fun get(palette: ArtworkPalette, base: Int, size: IntSize): Bitmap {
+        // Ambient lobes are smooth radial gradients: half of the 720p cap (<= 640x360)
+        // looks indistinguishable under bilinear filtering + dithering at 4x less GPU bandwidth.
         val texture = BackdropQuality.size(size.width, size.height)
-        val width = texture.width; val height = texture.height
+        val width = (texture.width / 2).coerceAtLeast(1)
+        val height = (texture.height / 2).coerceAtLeast(1)
         val key = BackdropKey(palette, base, width, height)
         cache.get(key)?.let { return it }
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -58,17 +62,6 @@ private object BackdropTextures {
         lobe(palette.secondary, artworkSecondaryAlpha, .86f, .28f, .60f)
         lobe(palette.secondary, artworkEdgeAlpha, .65f, .94f, .68f)
         cache.put(key, bitmap)
-        return bitmap
-    }
-    fun snapshot(frame: BackdropFrame, fraction: Float): Bitmap {
-        if (frame.previous == null || fraction >= .999f) return frame.current
-        val bitmap = createBitmap(frame.current.width, frame.current.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val rect = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-        canvas.drawBitmap(frame.previous, null, rect, paint)
-        paint.alpha = (255 * fraction).toInt().coerceIn(0, 255)
-        canvas.drawBitmap(frame.current, null, rect, paint)
         return bitmap
     }
 }
@@ -235,19 +228,23 @@ internal fun MatrixBackdropSurface(modifier: Modifier = Modifier, panel: Boolean
             palette to state.size
         }.collectLatest { (palette, size) ->
             if (size == IntSize.Zero) return@collectLatest
-            delay(35)
+            // Coalesce rapid D-pad switches between Favorites and media cards so intermediate gradients never build.
+            delay(90)
             val old = state.frame
-            val progress = state.fraction.value
-            val (previous, target) = withContext(Dispatchers.Default) {
-                val next = BackdropTextures.get(palette, base, size)
-                // Only snapshot the blended transition frame when mid-animation; skip the allocation at rest.
-                val snap = if (old != null && progress < .999f) BackdropTextures.snapshot(old, progress) else old?.current
-                snap to next
+            val target = withContext(Dispatchers.Default) {
+                BackdropTextures.get(palette, base, size)
             }
-            if (old?.current === target && progress >= .999f) return@collectLatest
+            if (old?.current === target) {
+                if (state.fraction.value < .999f) state.fraction.snapTo(1f)
+                return@collectLatest
+            }
+            // Crossfade directly from the already-uploaded previous texture (zero snapshot bitmap allocation).
+            val previous = old?.current
             state.fraction.snapTo(if (previous == null) 1f else 0f)
             state.frame = BackdropFrame(previous, target)
-            if (previous != null && transitions) state.fraction.animateTo(1f, tween(320))
+            if (previous != null && transitions) {
+                state.fraction.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            }
             state.frame = BackdropFrame(null, target)
         }
     }
