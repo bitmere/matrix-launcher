@@ -66,8 +66,10 @@ public class IptvPlaylistTest {
         assertFalse(IptvPlaylist.isValidSourceUrl("not a url"));
         assertFalse(IptvPlaylist.isValidSourceUrl(""));
 
-        assertEquals(37, IptvPlaylist.BUILT_IN_SOURCES.size());
+        assertEquals(41, IptvPlaylist.BUILT_IN_SOURCES.size());
         assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-tel"));
+        assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-pishow"));
+        assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-doordarshan"));
         assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("iptv-org-movies"));
         assertTrue(IptvPlaylist.DEFAULT_ENABLED_SOURCE_IDS.contains("samsung-in"));
         assertTrue(IptvPlaylist.likelyHls("https://jmp2.uk/stvp-INBC2800013L6"));
@@ -153,5 +155,13 @@ public class IptvPlaylistTest {
                 parsed, "", "", Collections.singleton("http://stream.example/low.m3u8"),
                 IptvPlaylist.SortMode.FAVORITES, false, false);
         assertEquals("Low Channel", favFirst.get(0).displayName);
+
+        // Recent channels preserve MRU order and skip missing URLs
+        List<IptvPlaylist.Channel> recent = IptvPlaylist.recentChannels(
+                parsed,
+                Arrays.asList("https://stream.example/hd.m3u8", "https://missing.example/x.m3u8", "http://stream.example/low.m3u8"));
+        assertEquals(2, recent.size());
+        assertEquals("Generic HD Channel", recent.get(0).displayName);
+        assertEquals("Low Channel", recent.get(1).displayName);
     }
 }

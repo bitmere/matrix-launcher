@@ -5,21 +5,24 @@ import org.junit.Test
 
 class MatrixSurfacePolicyTest {
     @Test fun toolbarWarpNeedsHeldFrostAndUsesTheBackendForItsApi() {
-        for ((sdk, expected) in listOf(31 to ToolbarWarpBackend.CPU, 32 to ToolbarWarpBackend.CPU,
+        for ((sdk, expected) in listOf(26 to ToolbarWarpBackend.CPU, 29 to ToolbarWarpBackend.CPU,
+            30 to ToolbarWarpBackend.CPU, 31 to ToolbarWarpBackend.CPU, 32 to ToolbarWarpBackend.CPU,
             33 to ToolbarWarpBackend.AGSL, 37 to ToolbarWarpBackend.AGSL)) {
             val qualified = MatrixCapabilities.decide(false, false, sdk, measuredGpu = true)
             val failedProbe = MatrixCapabilities.decide(false, false, sdk, measuredGpu = false)
             val lowRam = MatrixCapabilities.decide(false, true, sdk, measuredGpu = true)
             assertEquals(expected, toolbarWarpBackend(qualified.material, sdk))
-            // Cached CPU refraction remains available on every API 31+ device
-            // with held frost. Only the AGSL enhancement needs qualification.
+            // Cached CPU refraction remains available on every API 26+ device
+            // with held frost. Only the AGSL enhancement needs API 33+ qualification.
             assertEquals(ToolbarWarpBackend.CPU, toolbarWarpBackend(failedProbe.material, sdk))
             assertEquals(HeaderTreatment.FROST, homeFrostTreatment(failedProbe.material, wallpaperReady = true))
             assertEquals(HeaderTreatment.SOLID, homeFrostTreatment(failedProbe.material, wallpaperReady = false))
             assertNull(toolbarWarpBackend(lowRam.material, sdk))
             assertEquals(HeaderTreatment.SOLID, homeFrostTreatment(lowRam.material, wallpaperReady = true))
         }
-        assertNull(toolbarWarpBackend(MatrixMaterialQuality.FULL, 30))
+        assertEquals(ToolbarWarpBackend.CPU, toolbarWarpBackend(MatrixMaterialQuality.FULL, 30))
+        assertEquals(ToolbarWarpBackend.CPU, toolbarWarpBackend(MatrixMaterialQuality.STATIC, 26))
+        assertNull(toolbarWarpBackend(MatrixMaterialQuality.CHEAP, 26))
     }
 
     @Test fun toolbarFallsBackToVerifiedFrostThenSolid() {

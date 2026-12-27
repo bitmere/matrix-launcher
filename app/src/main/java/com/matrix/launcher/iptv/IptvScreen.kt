@@ -1,12 +1,16 @@
-@file:OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.tv.material3.ExperimentalTvMaterial3Api::class)
 package com.matrix.launcher
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -27,6 +32,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,17 +40,20 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.matrix.launcher.core.IptvEpg
 import com.matrix.launcher.core.IptvPlaylist
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Optimized 2-pane D-pad Live TV browser inspired by TiviMate / NuvioPlusIPTV / OwnTV.
+ * DTH-style Live TV browser with always-reachable top Source, Filter, and Category strips.
  *
- * Left sidebar holds enabled Sources, quick filters, and Categories; right pane dedicates ~82%
- * of the 1080p height to a dense 2-column channel grid with streaming XMLTV EPG "Now playing"
- * titles, thin live progress bars, and focus-aware high-contrast quality/status badges.
+ * Designed for deterministic Android TV D-pad navigation:
+ * Row 1: Header + Search + Sort + Refresh + Manage Sources
+ * Row 2: Horizontal Source chips (All sources / individual playlists)
+ * Row 3: Horizontal Filter & Category chips (All / HD / Favorites / Recent / HTTPS only / Categories)
+ * Grid:  Full-width dense 2-column channel list with streaming XMLTV EPG "Now playing" progress bars.
  */
 @Composable
 internal fun IptvScreen(
@@ -55,12 +64,19 @@ internal fun IptvScreen(
     onPlay: (List<IptvPlaylist.Channel>, Int, Map<String, String>) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val gridCache = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .35f) }
     val gridState = rememberLazyGridState()
-    val sidebarState = rememberLazyListState()
+    val sourceRowState = rememberLazyListState()
+    val filterRowState = rememberLazyListState()
+    val filterFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
+    val drawerFocus = remember { FocusRequester() }
+    var filterDrawerOpen by remember { mutableStateOf(false) }
+    var drawerTab by remember { mutableStateOf("sources") }
 
     val enabledSources = remember { mutableStateListOf<IptvPlaylist.Source>().apply { addAll(repository.enabledSources()) } }
-    val sourceNames = remember(enabledSources.size) {
+    val sourceNames = remember(enabledSources.toList()) {
         repository.allSources().associate { it.id to it.name }
     }
     var activeSourceId by remember { mutableStateOf(repository.activeSourceId) }
@@ -75,16 +91,13 @@ internal fun IptvScreen(
     var query by remember { mutableStateOf("") }
     var selectedGroup by remember { mutableStateOf("") }
     var favoriteUrls by remember { mutableStateOf(repository.favorites()) }
+    var recentUrls by remember { mutableStateOf(repository.recentUrls()) }
     var sortMode by remember { mutableStateOf(repository.sortMode) }
     var hideUnplayable by remember { mutableStateOf(repository.hideUnplayable) }
-    var epgEnabled by remember { mutableStateOf(repository.epgEnabled) }
+    val epgEnabled = remember { repository.epgEnabled }
     var epgMap by remember { mutableStateOf(repository.currentEpg()) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var inTopControls by remember { mutableStateOf(true) }
-
-    val gridScrolled by remember {
-        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 }
-    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -95,14 +108,34 @@ internal fun IptvScreen(
 
     fun jumpToFilters() {
         scope.launch {
+            inTopControls = true
+            // Move focus out of the grid BEFORE scrolling to 0 so Compose doesn't chase a disposed item.
+            if (filterRowState.firstVisibleItemIndex > 0 || filterRowState.firstVisibleItemScrollOffset > 0) {
+                filterRowState.scrollToItem(0)
+                withFrameNanos { }
+            }
+            if (!runCatching { filterFocus.requestFocus() }.getOrDefault(false)) {
+                withFrameNanos { }
+                runCatching { filterFocus.requestFocus() }
+            }
             gridState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(filterDrawerOpen) {
+        if (filterDrawerOpen) {
             withFrameNanos { }
-            runCatching { searchFocus.requestFocus() }
+            runCatching { drawerFocus.requestFocus() }
         }
     }
 
     BackHandler {
-        if (gridScrolled || !inTopControls) jumpToFilters() else back()
+        val scrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
+        when {
+            filterDrawerOpen -> filterDrawerOpen = false
+            scrolled || !inTopControls -> jumpToFilters()
+            else -> back()
+        }
     }
 
     LaunchedEffect(activeSourceId, isAllEnabledSelected, refreshToken) {
@@ -137,35 +170,44 @@ internal fun IptvScreen(
     val groups = remember(allChannels) { IptvPlaylist.groups(allChannels) }
     val hdCount = remember(allChannels) { allChannels.count { it.isHd } }
     val unplayableCount = remember(allChannels) { allChannels.count { it.geoBlocked || it.isCleartextHttp } }
-    val filtered = remember(allChannels, query, selectedGroup, favoriteUrls, sortMode, hideUnplayable) {
-        IptvPlaylist.filter(
-            allChannels,
-            query,
-            selectedGroup,
-            favoriteUrls,
-            sortMode,
-            hideUnplayable,
-            hideUnplayable,
-        )
+    val filtered = remember(allChannels, query, selectedGroup, favoriteUrls, recentUrls, sortMode, hideUnplayable) {
+        if (selectedGroup == IptvPlaylist.RECENT_GROUP_FILTER) {
+            val base = IptvPlaylist.recentChannels(allChannels, recentUrls)
+            if (query.isBlank() && !hideUnplayable) base
+            else IptvPlaylist.filter(base, query, "", favoriteUrls, sortMode, hideUnplayable, hideUnplayable)
+        } else {
+            IptvPlaylist.filter(
+                allChannels,
+                query,
+                selectedGroup,
+                favoriteUrls,
+                sortMode,
+                hideUnplayable,
+                hideUnplayable,
+            )
+        }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
-                if (native.action == KeyEvent.ACTION_DOWN &&
-                    (native.keyCode == KeyEvent.KEYCODE_MENU || native.keyCode == KeyEvent.KEYCODE_SEARCH)
-                ) {
-                    jumpToFilters(); true
+                if (native.action == KeyEvent.ACTION_DOWN) {
+                    when (native.keyCode) {
+                        KeyEvent.KEYCODE_MENU -> { filterDrawerOpen = !filterDrawerOpen; true }
+                        KeyEvent.KEYCODE_SEARCH -> { filterDrawerOpen = false; runCatching { searchFocus.requestFocus() }; true }
+                        else -> false
+                    }
                 } else false
             }
     ) {
-        // Single compact top bar combining Back, title, Search, and actions to maximize vertical grid height.
+        // Row 1: Compact DTH header + Search + Sort + Refresh + Manage Sources
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = MatrixLayout.focusInset, vertical = 10.dp)
+                .padding(horizontal = MatrixLayout.focusInset, vertical = 8.dp)
                 .onFocusChanged { if (it.hasFocus) inTopControls = true },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -191,13 +233,14 @@ internal fun IptvScreen(
                 modifier = Modifier.weight(1f),
                 compact = true,
                 showLabel = false,
-                placeholder = when {
-                    isAllEnabledSelected -> "Search ${enabledSources.size} sources…"
-                    activeSource != null -> "Search ${activeSource.name}…"
-                    else -> "Search channels…"
-                },
+                placeholder = "Search channels…",
                 next = { scope.launch { gridState.animateScrollToItem(0) } },
             )
+            MatrixButton(
+                onClick = { filterDrawerOpen = !filterDrawerOpen },
+                compact = true,
+                role = if (filterDrawerOpen) MatrixControlRole.Commit else MatrixControlRole.Action,
+            ) { Text("Filters") }
             MatrixButton(
                 onClick = {
                     val next = sortMode.next()
@@ -216,397 +259,570 @@ internal fun IptvScreen(
                 onClick = openSources,
                 compact = true,
                 role = MatrixControlRole.Action,
-            ) { Text("Sources (${enabledSources.size}/${repository.allSources().size})") }
+            ) { Text("Sources (${enabledSources.size})") }
         }
 
-        // Main 2-pane workspace: Left sidebar (Sources + Filters + Categories) | Right dense channel grid
-        Row(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = MatrixLayout.focusInset, end = MatrixLayout.focusInset, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Left sidebar
-            LazyColumn(
-                state = sidebarState,
+        // Row 2: Always-reachable horizontal Source strip
+        if (enabledSources.isNotEmpty()) {
+            LazyRow(
+                state = sourceRowState,
                 modifier = Modifier
-                    .width(232.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .onFocusChanged { if (it.hasFocus) inTopControls = false }
-                    .matrixScrollEdges({ sidebarState.canScrollBackward }, { sidebarState.canScrollForward }),
-                contentPadding = PaddingValues(10.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.hasFocus) inTopControls = true }
+                    .matrixHorizontalScrollEdges({ sourceRowState.canScrollBackward }, { sourceRowState.canScrollForward }),
+                contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                item(key = "hdr-sources") {
-                    SidebarSectionTitle("SOURCES")
-                }
                 if (enabledSources.size > 1) {
                     item(key = "src-all") {
-                        SidebarFilterRow(
-                            label = "All enabled (${enabledSources.size})",
-                            selected = isAllEnabledSelected,
-                        ) {
-                            repository.activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
-                            activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
-                            scope.launch { gridState.scrollToItem(0) }
-                        }
+                        MatrixButton(
+                            onClick = {
+                                repository.activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
+                                activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
+                                scope.launch { gridState.scrollToItem(0) }
+                            },
+                            compact = true,
+                            role = if (isAllEnabledSelected) MatrixControlRole.Commit else MatrixControlRole.Secondary,
+                        ) { Text("All sources (${enabledSources.size})") }
                     }
                 }
                 items(enabledSources, key = { "src:${it.id}" }) { source ->
-                    SidebarFilterRow(
-                        label = source.name,
-                        selected = !isAllEnabledSelected && activeSource?.id == source.id,
-                    ) {
-                        repository.activeSourceId = source.id
-                        activeSourceId = source.id
-                        scope.launch { gridState.scrollToItem(0) }
-                    }
+                    MatrixButton(
+                        onClick = {
+                            repository.activeSourceId = source.id
+                            activeSourceId = source.id
+                            scope.launch { gridState.scrollToItem(0) }
+                        },
+                        compact = true,
+                        role = if (!isAllEnabledSelected && activeSource?.id == source.id) MatrixControlRole.Commit else MatrixControlRole.Secondary,
+                    ) { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
+            }
+        }
 
-                item(key = "hdr-filters") {
-                    SidebarSectionTitle("FILTERS", Modifier.padding(top = 8.dp))
-                }
-                item(key = "flt-all") {
-                    SidebarFilterRow("All channels", selected = selectedGroup.isEmpty()) {
+        // Row 3: Always-reachable horizontal Filter + Category strip (never buried at bottom)
+        LazyRow(
+            state = filterRowState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 2.dp)
+                .onFocusChanged { if (it.hasFocus) inTopControls = true }
+                .matrixHorizontalScrollEdges({ filterRowState.canScrollBackward }, { filterRowState.canScrollForward }),
+            contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            item(key = "flt-all") {
+                MatrixButton(
+                    onClick = {
                         selectedGroup = ""
                         scope.launch { gridState.scrollToItem(0) }
-                    }
-                }
-                if (hdCount > 0) {
-                    item(key = "flt-hd") {
-                        SidebarFilterRow("HD / 1080p+ ($hdCount)", selected = selectedGroup == IptvPlaylist.HD_GROUP_FILTER) {
+                    },
+                    modifier = Modifier.focusRequester(filterFocus),
+                    compact = true,
+                    role = if (selectedGroup.isEmpty()) MatrixControlRole.Commit else MatrixControlRole.Option,
+                ) { Text("All channels") }
+            }
+            if (hdCount > 0) {
+                item(key = "flt-hd") {
+                    MatrixButton(
+                        onClick = {
                             selectedGroup = IptvPlaylist.HD_GROUP_FILTER
                             scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
+                        },
+                        compact = true,
+                        role = if (selectedGroup == IptvPlaylist.HD_GROUP_FILTER) MatrixControlRole.Commit else MatrixControlRole.Option,
+                    ) { Text("HD / 1080p+ ($hdCount)") }
                 }
-                if (favoriteUrls.isNotEmpty()) {
-                    item(key = "flt-fav") {
-                        SidebarFilterRow("Favorites (${favoriteUrls.size})", selected = selectedGroup == IptvPlaylist.FAVORITES_GROUP_FILTER) {
+            }
+            if (favoriteUrls.isNotEmpty()) {
+                item(key = "flt-fav") {
+                    MatrixButton(
+                        onClick = {
                             selectedGroup = IptvPlaylist.FAVORITES_GROUP_FILTER
                             scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
+                        },
+                        compact = true,
+                        role = if (selectedGroup == IptvPlaylist.FAVORITES_GROUP_FILTER) MatrixControlRole.Commit else MatrixControlRole.Option,
+                    ) { Text("Favorites (${favoriteUrls.size})") }
                 }
-                if (unplayableCount > 0) {
-                    item(key = "flt-https") {
-                        SidebarFilterRow(
-                            label = if (hideUnplayable) "HTTPS only (ON)" else "Hide HTTP/Geo ($unplayableCount)",
-                            selected = hideUnplayable,
-                        ) {
+            }
+            if (recentUrls.isNotEmpty()) {
+                item(key = "flt-recent") {
+                    MatrixButton(
+                        onClick = {
+                            selectedGroup = IptvPlaylist.RECENT_GROUP_FILTER
+                            scope.launch { gridState.scrollToItem(0) }
+                        },
+                        compact = true,
+                        role = if (selectedGroup == IptvPlaylist.RECENT_GROUP_FILTER) MatrixControlRole.Commit else MatrixControlRole.Option,
+                    ) { Text("Recent") }
+                }
+            }
+            if (unplayableCount > 0) {
+                item(key = "flt-https") {
+                    MatrixButton(
+                        onClick = {
                             hideUnplayable = !hideUnplayable
                             repository.hideUnplayable = hideUnplayable
                             scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
-                }
-
-                if (groups.isNotEmpty()) {
-                    item(key = "hdr-groups") {
-                        SidebarSectionTitle("CATEGORIES", Modifier.padding(top = 8.dp))
-                    }
-                    items(groups, key = { "grp:$it" }) { grp ->
-                        SidebarFilterRow(grp, selected = selectedGroup.equals(grp, ignoreCase = true)) {
-                            selectedGroup = grp
-                            scope.launch { gridState.scrollToItem(0) }
-                        }
-                    }
+                        },
+                        compact = true,
+                        role = if (hideUnplayable) MatrixControlRole.Commit else MatrixControlRole.Option,
+                    ) { Text(if (hideUnplayable) "HTTPS only: ON" else "HTTPS only") }
                 }
             }
+            items(groups, key = { "grp:$it" }) { grp ->
+                MatrixButton(
+                    onClick = {
+                        selectedGroup = grp
+                        scope.launch { gridState.scrollToItem(0) }
+                    },
+                    compact = true,
+                    role = if (selectedGroup.equals(grp, ignoreCase = true)) MatrixControlRole.Commit else MatrixControlRole.Option,
+                ) { Text(grp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
 
-            // Right channel pane
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val statusText = when {
-                        enabledSources.isEmpty() -> "No IPTV sources enabled. Open Sources to turn on playlists."
-                        loadResult != null -> {
-                            val header = if (isAllEnabledSelected) "All enabled" else activeSource?.name.orEmpty()
-                            val shown = if (filtered.size != allChannels.size) "Showing ${filtered.size} of ${allChannels.size}" else loadResult!!.status
-                            val epgTag = if (epgEnabled && epgMap.isNotEmpty()) " · EPG live" else ""
-                            "$header · $shown$epgTag"
-                        }
-                        else -> "Loading ${if (isAllEnabledSelected) "${enabledSources.size} sources" else activeSource?.name.orEmpty()}…"
-                    }
-                    Text(
-                        statusText,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (allChannels.isNotEmpty()) {
-                        Text(
-                            "Hold OK ★ · Back/Menu filters",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                        )
-                    }
+        // Concise status strip
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = MatrixLayout.focusInset, vertical = 3.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val loaded = loadResult
+            val statusText = when {
+                enabledSources.isEmpty() -> "No IPTV sources enabled. Select Manage sources to turn on playlists."
+                loaded != null -> {
+                    val header = if (isAllEnabledSelected) "All sources" else activeSource?.name.orEmpty()
+                    val shown = if (filtered.size != allChannels.size) "Showing ${filtered.size} of ${allChannels.size}" else loaded.status
+                    val epgTag = if (epgEnabled && epgMap.isNotEmpty()) " · Guide live" else ""
+                    "$header · $shown$epgTag"
                 }
+                else -> "Loading ${if (isAllEnabledSelected) "${enabledSources.size} sources" else activeSource?.name.orEmpty()}…"
+            }
+            Text(
+                statusText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (allChannels.isNotEmpty()) {
+                Text(
+                    "Left edge or Menu: Filters · Hold OK: Favorite",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            }
+        }
 
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    MatrixScrollViewport(Modifier.fillMaxSize()) {
-                        when {
-                            loading && allChannels.isEmpty() && enabledSources.isNotEmpty() -> {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        "Loading free channels…",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
-                            }
-                            filtered.isEmpty() -> {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Text(
-                                            if (allChannels.isEmpty()) "No channels loaded from this source."
-                                            else "No channels match your filter.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            if (query.isNotBlank() || selectedGroup.isNotBlank() || hideUnplayable) {
-                                                MatrixButton(onClick = {
-                                                    query = ""
-                                                    selectedGroup = ""
-                                                    hideUnplayable = false
-                                                    repository.hideUnplayable = false
-                                                }) { Text("Clear filters") }
-                                            }
-                                            MatrixButton(onClick = openSources, role = MatrixControlRole.Action) { Text("Sources") }
-                                        }
+        // Full-width dense 2-column channel grid
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = MatrixLayout.focusInset)) {
+            MatrixScrollViewport(Modifier.fillMaxSize()) {
+                when {
+                    loading && allChannels.isEmpty() && enabledSources.isNotEmpty() -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                "Loading free channels…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
+                    filtered.isEmpty() -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    if (allChannels.isEmpty()) "No channels loaded from this source."
+                                    else "No channels match your filter.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (query.isNotBlank() || selectedGroup.isNotBlank() || hideUnplayable) {
+                                        MatrixButton(onClick = {
+                                            query = ""
+                                            selectedGroup = ""
+                                            hideUnplayable = false
+                                            repository.hideUnplayable = false
+                                        }) { Text("Clear filters") }
                                     }
+                                    MatrixButton(onClick = openSources, role = MatrixControlRole.Action) { Text("Manage sources") }
                                 }
                             }
-                            else -> {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(2),
-                                    state = gridState,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .onFocusChanged { if (it.hasFocus) inTopControls = false }
-                                        .matrixScrollEdges({ gridState.canScrollBackward }, { gridState.canScrollForward }),
-                                    contentPadding = PaddingValues(top = 4.dp, bottom = 44.dp, start = 2.dp, end = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        }
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            state = gridState,
+                            cacheWindow = gridCache,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onFocusChanged { if (it.hasFocus) inTopControls = false }
+                                .matrixScrollEdges({ gridState.canScrollBackward }, { gridState.canScrollForward }),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp, start = 2.dp, end = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            itemsIndexed(filtered, key = { _, ch -> ch.id }, contentType = { _, _ -> "channel" }) { index, channel ->
+                                val isFav = channel.streamUrl in favoriteUrls
+                                val sourceLabel = sourceNames[channel.sourceId]
+                                val metaLine = if (isAllEnabledSelected && !sourceLabel.isNullOrBlank() &&
+                                    !sourceLabel.equals(channel.group, ignoreCase = true)
                                 ) {
-                                    itemsIndexed(filtered, key = { _, ch -> ch.id }) { index, channel ->
-                                        val isFav = channel.streamUrl in favoriteUrls
-                                        val sourceLabel = sourceNames[channel.sourceId]
-                                        val metaLine = if (isAllEnabledSelected && !sourceLabel.isNullOrBlank()) {
-                                            "${channel.group} · $sourceLabel"
-                                        } else {
-                                            channel.group
-                                        }
-                                        val nowProg = remember(epgMap, channel.id, nowMs / 60_000L) {
-                                            IptvEpg.lookup(epgMap, channel, nowMs)?.now
-                                        }
-                                        var rowFocused by remember { mutableStateOf(false) }
+                                    "${channel.group} · $sourceLabel"
+                                } else {
+                                    channel.group
+                                }
+                                val nowProg = remember(epgMap, channel.id, nowMs / 60_000L) {
+                                    if (epgMap.isEmpty()) null else IptvEpg.lookup(epgMap, channel, nowMs)?.now
+                                }
+                                val hasEpgTitle = nowProg != null && nowProg.title.isNotBlank()
+                                var rowFocused by remember { mutableStateOf(false) }
 
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(MatrixCardDefaults.artworkShape)
-                                                .background(Color.White.copy(alpha = 0.045f))
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(MatrixCardDefaults.artworkShape)
+                                        .background(Color.White.copy(alpha = 0.045f))
+                                ) {
+                                    MatrixButton(
+                                        onClick = {
+                                            repository.recordRecent(channel.streamUrl)
+                                            recentUrls = repository.recentUrls()
+                                            onPlay(filtered, index, sourceNames)
+                                        },
+                                        onLongClick = {
+                                            val added = repository.toggleFavorite(channel)
+                                            favoriteUrls = repository.favorites()
+                                            notice(
+                                                if (added) "Added ${channel.displayName} to Live TV favorites"
+                                                else "Removed ${channel.displayName} from Live TV favorites"
+                                            )
+                                        },
+                                        menuRow = true,
+                                        compact = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onPreviewKeyEvent { event ->
+                                                val native = event.nativeKeyEvent
+                                                if (index % 2 == 0 && native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                                    filterDrawerOpen = true
+                                                    true
+                                                } else false
+                                            }
+                                            .onFocusChanged { rowFocused = it.isFocused },
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            MatrixButton(
-                                                onClick = { onPlay(filtered, index, sourceNames) },
-                                                onLongClick = {
-                                                    val added = repository.toggleFavorite(channel)
-                                                    favoriteUrls = repository.favorites()
-                                                    notice(
-                                                        if (added) "Added ${channel.displayName} to Live TV favorites"
-                                                        else "Removed ${channel.displayName} from Live TV favorites"
-                                                    )
-                                                },
-                                                menuRow = true,
-                                                compact = true,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .onFocusChanged { rowFocused = it.isFocused },
+                                            Text(
+                                                if (channel.channelNumber.isNotBlank()) "#${channel.channelNumber}" else "${index + 1}",
+                                                Modifier.widthIn(min = 34.dp),
+                                                color = LocalContentColor.current.copy(alpha = if (rowFocused) 0.72f else 0.58f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                            )
+                                            Box(
+                                                Modifier
+                                                    .size(48.dp, 34.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(if (rowFocused) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.09f)),
+                                                contentAlignment = Alignment.Center,
                                             ) {
+                                                var logoLoaded by remember(channel.logoUrl) { mutableStateOf(false) }
+                                                if (!logoLoaded) {
+                                                    Text(
+                                                        channel.displayName.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "TV" },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = LocalContentColor.current.copy(alpha = 0.72f),
+                                                    )
+                                                }
+                                                if (channel.logoUrl.isNotBlank()) {
+                                                    val logoReq = remember(context, channel.logoUrl) {
+                                                        ImageRequest.Builder(context)
+                                                            .data(channel.logoUrl)
+                                                            .size(96, 68)
+                                                            .allowRgb565(true)
+                                                            .crossfade(false)
+                                                            .build()
+                                                    }
+                                                    AsyncImage(
+                                                        model = logoReq,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Fit,
+                                                        onSuccess = { logoLoaded = true },
+                                                        modifier = Modifier.fillMaxSize().padding(2.dp),
+                                                    )
+                                                }
+                                            }
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Row(
-                                                    Modifier.fillMaxWidth(),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                 ) {
                                                     Text(
-                                                        if (channel.channelNumber.isNotBlank()) "#${channel.channelNumber}" else "${index + 1}",
-                                                        Modifier.widthIn(min = 32.dp),
-                                                        color = LocalContentColor.current.copy(alpha = if (rowFocused) 0.72f else 0.58f),
-                                                        style = MaterialTheme.typography.labelSmall,
+                                                        channel.displayName,
+                                                        style = MaterialTheme.typography.titleSmall,
                                                         maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
                                                     )
-                                                    Box(
-                                                        Modifier
-                                                            .size(46.dp, 32.dp)
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                            .background(if (rowFocused) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.09f)),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        var logoLoaded by remember(channel.logoUrl) { mutableStateOf(false) }
-                                                        if (!logoLoaded) {
-                                                            Text(
-                                                                channel.displayName.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "TV" },
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontWeight = FontWeight.Medium,
-                                                                color = LocalContentColor.current.copy(alpha = 0.72f),
-                                                            )
-                                                        }
-                                                        if (channel.logoUrl.isNotBlank()) {
-                                                            AsyncImage(
-                                                                model = channel.logoUrl,
-                                                                contentDescription = null,
-                                                                contentScale = ContentScale.Fit,
-                                                                onSuccess = { logoLoaded = true },
-                                                                modifier = Modifier.fillMaxSize().padding(2.dp),
-                                                            )
-                                                        }
+                                                    if (hasEpgTitle) {
+                                                        ChannelStatusPills(channel, rowFocused)
                                                     }
-                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                }
+                                                if (hasEpgTitle) {
+                                                    Text(
+                                                        nowProg.title,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = LocalContentColor.current.copy(alpha = if (rowFocused) 0.78f else 0.72f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    val progress = nowProg.progressAt(nowMs)
+                                                    if (progress > 0f) {
+                                                        Box(
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .height(2.dp)
+                                                                .clip(RoundedCornerShape(1.dp))
+                                                                .background(if (rowFocused) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f))
                                                         ) {
-                                                            Text(
-                                                                channel.displayName,
-                                                                style = MaterialTheme.typography.titleSmall,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                                modifier = Modifier.weight(1f, fill = false),
-                                                            )
-                                                            if (channel.qualityLabel.isNotBlank()) {
-                                                                val bg = when {
-                                                                    rowFocused && channel.isHd -> Color(0xFF005B7F).copy(alpha = 0.16f)
-                                                                    rowFocused -> Color.Black.copy(alpha = 0.10f)
-                                                                    channel.isHd -> Color(0xFF4CC9F0).copy(alpha = 0.22f)
-                                                                    else -> Color.White.copy(alpha = 0.12f)
-                                                                }
-                                                                val fg = when {
-                                                                    rowFocused && channel.isHd -> Color(0xFF004B6B)
-                                                                    rowFocused -> Color(0xFF222222)
-                                                                    channel.isHd -> Color(0xFF9BE7FF)
-                                                                    else -> LocalContentColor.current.copy(alpha = 0.78f)
-                                                                }
-                                                                ChannelTagPill(channel.qualityLabel, bg, fg, bold = channel.isHd)
-                                                            }
-                                                            if (channel.geoBlocked) {
-                                                                ChannelTagPill(
-                                                                    "GEO",
-                                                                    if (rowFocused) Color(0xFFE65100).copy(alpha = 0.16f) else Color(0xFFFF9F1C).copy(alpha = 0.22f),
-                                                                    if (rowFocused) Color(0xFFBF360C) else Color(0xFFFFCA7A),
-                                                                )
-                                                            }
-                                                            if (channel.isCleartextHttp) {
-                                                                ChannelTagPill(
-                                                                    "HTTP",
-                                                                    if (rowFocused) Color(0xFFC62828).copy(alpha = 0.14f) else Color(0xFFFF6B6B).copy(alpha = 0.20f),
-                                                                    if (rowFocused) Color(0xFFB71C1C) else Color(0xFFFFB4B4),
-                                                                )
-                                                            }
-                                                        }
-                                                        if (nowProg != null && nowProg.title.isNotBlank()) {
-                                                            Text(
-                                                                nowProg.title,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = LocalContentColor.current.copy(alpha = if (rowFocused) 0.78f else 0.72f),
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
-                                                            val progress = nowProg.progressAt(nowMs)
-                                                            if (progress > 0f) {
-                                                                Box(
-                                                                    Modifier
-                                                                        .fillMaxWidth()
-                                                                        .height(2.dp)
-                                                                        .clip(RoundedCornerShape(1.dp))
-                                                                        .background(if (rowFocused) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f))
-                                                                ) {
-                                                                    Box(
-                                                                        Modifier
-                                                                            .fillMaxHeight()
-                                                                            .fillMaxWidth(progress)
-                                                                            .background(if (rowFocused) Color(0xFF005B7F) else Color(0xFF4CC9F0))
-                                                                    )
-                                                                }
-                                                            }
-                                                        } else {
-                                                            Text(
-                                                                metaLine,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = LocalContentColor.current.copy(alpha = if (rowFocused) 0.70f else 0.64f),
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
+                                                            Box(
+                                                                Modifier
+                                                                    .fillMaxHeight()
+                                                                    .fillMaxWidth(progress)
+                                                                    .background(if (rowFocused) Color(0xFF005B7F) else Color(0xFF4CC9F0))
                                                             )
                                                         }
                                                     }
-                                                    if (isFav) {
+                                                } else {
+                                                    // Place badges on line 2 when EPG is absent so long channel names never truncate.
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    ) {
+                                                        ChannelStatusPills(channel, rowFocused)
                                                         Text(
-                                                            "★",
-                                                            color = if (rowFocused) Color(0xFFB26A00) else MaterialTheme.colorScheme.primary,
-                                                            style = MaterialTheme.typography.titleSmall,
+                                                            metaLine,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = LocalContentColor.current.copy(alpha = if (rowFocused) 0.70f else 0.64f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
                                                         )
                                                     }
                                                 }
                                             }
+                                            if (isFav) {
+                                                Text(
+                                                    "★",
+                                                    color = if (rowFocused) Color(0xFFB26A00) else MaterialTheme.colorScheme.primary,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = gridScrolled && filtered.isNotEmpty(),
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 8.dp),
-                    ) {
-                        MatrixButton(
-                            onClick = ::jumpToFilters,
-                            compact = true,
-                            role = MatrixControlRole.Action,
-                        ) { Text("↑ Filters") }
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun SidebarSectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun SidebarFilterRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    MatrixButton(
-        onClick = onClick,
-        compact = true,
-        menuRow = true,
-        role = if (selected) MatrixControlRole.Commit else MatrixControlRole.Option,
-        modifier = Modifier.fillMaxWidth(),
+    // Dim background behind the slide-over drawer so underlying pills never bleed through.
+    AnimatedVisibility(
+        visible = filterDrawerOpen,
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(120)),
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)))
+    }
+
+    // Tabbed slide-over Filter & Source drawer (zero permanent grid clutter; 1 press from row 100!)
+    AnimatedVisibility(
+        visible = filterDrawerOpen,
+        enter = slideInHorizontally(tween(180)) { -it } + fadeIn(tween(140)),
+        exit = slideOutHorizontally(tween(150)) { -it } + fadeOut(tween(120)),
+        modifier = Modifier.align(Alignment.CenterStart),
+    ) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(340.dp)
+                .background(Color(0xFA101219))
+                .border(1.dp, Color.White.copy(alpha = 0.16f))
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Browse & Filter", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                MatrixButton(onClick = { filterDrawerOpen = false }, compact = true, role = MatrixControlRole.Secondary) { Text("Close") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val tabs = listOf("sources" to "Sources", "filters" to "Filters", "categories" to "Groups")
+                tabs.forEachIndexed { idx, (key, label) ->
+                    MatrixButton(
+                        onClick = { drawerTab = key },
+                        compact = true,
+                        modifier = if (idx == 0) Modifier.focusRequester(drawerFocus) else Modifier,
+                        role = if (drawerTab == key) MatrixControlRole.Commit else MatrixControlRole.Option,
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                when (drawerTab) {
+                    "sources" -> {
+                        if (enabledSources.size > 1) {
+                            item(key = "drw-src-all", contentType = "drw") {
+                                MatrixButton(
+                                    onClick = {
+                                        repository.activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
+                                        activeSourceId = IptvPlaylist.ALL_ENABLED_SOURCE_ID
+                                        filterDrawerOpen = false
+                                        scope.launch { gridState.scrollToItem(0) }
+                                    },
+                                    menuRow = true,
+                                    compact = true,
+                                    role = if (isAllEnabledSelected) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("All sources (${enabledSources.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
+                        }
+                        items(enabledSources, key = { "drw-src:${it.id}" }, contentType = { "drw" }) { source ->
+                            MatrixButton(
+                                onClick = {
+                                    repository.activeSourceId = source.id
+                                    activeSourceId = source.id
+                                    filterDrawerOpen = false
+                                    scope.launch { gridState.scrollToItem(0) }
+                                },
+                                menuRow = true,
+                                compact = true,
+                                role = if (!isAllEnabledSelected && activeSource?.id == source.id) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                    "filters" -> {
+                        item(key = "drw-flt-all", contentType = "drw") {
+                            MatrixButton(
+                                onClick = { selectedGroup = ""; filterDrawerOpen = false; scope.launch { gridState.scrollToItem(0) } },
+                                menuRow = true, compact = true,
+                                role = if (selectedGroup.isEmpty()) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("All channels") }
+                        }
+                        if (hdCount > 0) item(key = "drw-flt-hd", contentType = "drw") {
+                            MatrixButton(
+                                onClick = { selectedGroup = IptvPlaylist.HD_GROUP_FILTER; filterDrawerOpen = false; scope.launch { gridState.scrollToItem(0) } },
+                                menuRow = true, compact = true,
+                                role = if (selectedGroup == IptvPlaylist.HD_GROUP_FILTER) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("HD / 1080p+ ($hdCount)") }
+                        }
+                        if (favoriteUrls.isNotEmpty()) item(key = "drw-flt-fav", contentType = "drw") {
+                            MatrixButton(
+                                onClick = { selectedGroup = IptvPlaylist.FAVORITES_GROUP_FILTER; filterDrawerOpen = false; scope.launch { gridState.scrollToItem(0) } },
+                                menuRow = true, compact = true,
+                                role = if (selectedGroup == IptvPlaylist.FAVORITES_GROUP_FILTER) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Favorites (${favoriteUrls.size})") }
+                        }
+                        if (recentUrls.isNotEmpty()) item(key = "drw-flt-rec", contentType = "drw") {
+                            MatrixButton(
+                                onClick = { selectedGroup = IptvPlaylist.RECENT_GROUP_FILTER; filterDrawerOpen = false; scope.launch { gridState.scrollToItem(0) } },
+                                menuRow = true, compact = true,
+                                role = if (selectedGroup == IptvPlaylist.RECENT_GROUP_FILTER) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Recent (${recentUrls.size})") }
+                        }
+                        if (unplayableCount > 0) item(key = "drw-flt-https", contentType = "drw") {
+                            MatrixButton(
+                                onClick = {
+                                    hideUnplayable = !hideUnplayable
+                                    repository.hideUnplayable = hideUnplayable
+                                    filterDrawerOpen = false
+                                    scope.launch { gridState.scrollToItem(0) }
+                                },
+                                menuRow = true, compact = true,
+                                role = if (hideUnplayable) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(if (hideUnplayable) "HTTPS only: ON" else "HTTPS only") }
+                        }
+                    }
+                    else -> {
+                        items(groups, key = { "drw-grp:$it" }, contentType = { "drw" }) { grp ->
+                            MatrixButton(
+                                onClick = { selectedGroup = grp; filterDrawerOpen = false; scope.launch { gridState.scrollToItem(0) } },
+                                menuRow = true, compact = true,
+                                role = if (selectedGroup.equals(grp, ignoreCase = true)) MatrixControlRole.Commit else MatrixControlRole.Option,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(grp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun ChannelStatusPills(channel: IptvPlaylist.Channel, rowFocused: Boolean) {
+    if (channel.qualityLabel.isNotBlank()) {
+        val bg = when {
+            rowFocused && channel.isHd -> Color(0xFF005B7F).copy(alpha = 0.16f)
+            rowFocused -> Color.Black.copy(alpha = 0.10f)
+            channel.isHd -> Color(0xFF4CC9F0).copy(alpha = 0.22f)
+            else -> Color.White.copy(alpha = 0.12f)
+        }
+        val fg = when {
+            rowFocused && channel.isHd -> Color(0xFF004B6B)
+            rowFocused -> Color(0xFF222222)
+            channel.isHd -> Color(0xFF9BE7FF)
+            else -> LocalContentColor.current.copy(alpha = 0.78f)
+        }
+        ChannelTagPill(channel.qualityLabel, bg, fg, bold = channel.isHd)
+    }
+    if (channel.geoBlocked) {
+        ChannelTagPill(
+            "GEO",
+            if (rowFocused) Color(0xFFE65100).copy(alpha = 0.16f) else Color(0xFFFF9F1C).copy(alpha = 0.22f),
+            if (rowFocused) Color(0xFFBF360C) else Color(0xFFFFCA7A),
+        )
+    }
+    if (channel.isCleartextHttp) {
+        ChannelTagPill(
+            "HTTP",
+            if (rowFocused) Color(0xFFC62828).copy(alpha = 0.14f) else Color(0xFFFF6B6B).copy(alpha = 0.20f),
+            if (rowFocused) Color(0xFFB71C1C) else Color(0xFFFFB4B4),
+        )
     }
 }
 
@@ -646,20 +862,24 @@ internal fun IptvSourcesScreen(
     var inTopControls by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
 
-    val listScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-
     fun jumpToFilters() {
         scope.launch {
+            inTopControls = true
+            if (langRowState.firstVisibleItemIndex > 0 || langRowState.firstVisibleItemScrollOffset > 0) {
+                langRowState.scrollToItem(0)
+                withFrameNanos { }
+            }
+            if (!runCatching { filterFocus.requestFocus() }.getOrDefault(false)) {
+                withFrameNanos { }
+                runCatching { filterFocus.requestFocus() }
+            }
             listState.scrollToItem(0)
-            withFrameNanos { }
-            runCatching { filterFocus.requestFocus() }
         }
     }
 
     BackHandler {
-        if (listScrolled || !inTopControls) jumpToFilters() else back()
+        val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        if (scrolled || !inTopControls) jumpToFilters() else back()
     }
 
     val languages = remember(sources) { listOf("" to "All languages") + IptvPlaylist.sourceLanguages(sources).map { it to it } }
@@ -782,7 +1002,7 @@ internal fun IptvSourcesScreen(
                     contentPadding = PaddingValues(MatrixLayout.focusInset),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(filteredSources, key = { it.id }) { source ->
+                    items(filteredSources, key = { it.id }, contentType = { "source" }) { source ->
                         val enabled = source.id in enabledIds
                         MatrixButton(
                             role = if (enabled) MatrixControlRole.Commit else MatrixControlRole.Option,
@@ -827,14 +1047,6 @@ internal fun IptvSourcesScreen(
                         }
                     }
                 }
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = listScrolled && filteredSources.isNotEmpty(),
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = MatrixLayout.focusInset, bottom = 10.dp),
-            ) {
-                MatrixButton(onClick = ::jumpToFilters, compact = true, role = MatrixControlRole.Action) { Text("↑ Filters") }
             }
         }
     }

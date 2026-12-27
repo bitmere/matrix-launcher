@@ -328,8 +328,9 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     }
     val focused = remember { mutableStateOf(false) }
     val frameAspect = if (card.portrait) 2f / 3f else 16f / 9f
-    var sourceAspect by remember(card.image, isSeeAll) {
-        mutableFloatStateOf(if (isSeeAll) frameAspect else artworkAspects.get(card.image) ?: frameAspect)
+    val isLiveTvLogo = card.source == "matrix-iptv"
+    var sourceAspect by remember(card.image, isSeeAll, isLiveTvLogo) {
+        mutableFloatStateOf(if (isSeeAll || isLiveTvLogo) frameAspect else artworkAspects.get(card.image) ?: frameAspect)
     }
     var posterOutcome by remember(card.image) { mutableStateOf<PosterOutcome?>(null) }
     val posterState = posterStateFor(card.image.isNotBlank(), posterOutcome)
@@ -364,20 +365,42 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                     focused = focused,
                 )
             } else {
-                if (request != null) AsyncImage(
-                    model = request,
-                    contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                    onLoading = { posterOutcome = PosterOutcome.Loading },
-                    onSuccess = {
-                        val aspect = ArtworkFit.aspect(it.result.drawable.intrinsicWidth, it.result.drawable.intrinsicHeight, frameAspect)
-                        artworkAspects.put(card.image, aspect)
-                        sourceAspect = aspect
-                        posterOutcome = PosterOutcome.Loaded
-                    },
-                    onError = { posterOutcome = PosterOutcome.Failed }
-                ) else PosterStateMark(PosterState.Error, Modifier.fillMaxSize())
-                if (posterState == PosterState.Loading || posterState == PosterState.Error) {
-                    PosterStateMark(posterState, Modifier.fillMaxSize())
+                if (request != null) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null, contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().then(if (isLiveTvLogo) Modifier.padding(horizontal = 20.dp, vertical = 18.dp) else Modifier),
+                        onLoading = { posterOutcome = PosterOutcome.Loading },
+                        onSuccess = {
+                            if (!isLiveTvLogo) {
+                                val aspect = ArtworkFit.aspect(it.result.drawable.intrinsicWidth, it.result.drawable.intrinsicHeight, frameAspect)
+                                artworkAspects.put(card.image, aspect)
+                                sourceAspect = aspect
+                            }
+                            posterOutcome = PosterOutcome.Loaded
+                        },
+                        onError = { posterOutcome = PosterOutcome.Failed }
+                    )
+                    if (posterState == PosterState.Loading || (posterState == PosterState.Error && !isLiveTvLogo)) {
+                        PosterStateMark(posterState, Modifier.fillMaxSize())
+                    }
+                    if (posterState == PosterState.Error && isLiveTvLogo) {
+                        Text(
+                            card.title.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "TV" },
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = colors.onSurface.copy(alpha = 0.72f),
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                } else if (isLiveTvLogo) {
+                    Text(
+                        card.title.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "TV" },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface.copy(alpha = 0.72f),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    PosterStateMark(PosterState.Error, Modifier.fillMaxSize())
                 }
                 val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
                 val today = remember { java.time.LocalDate.now() }

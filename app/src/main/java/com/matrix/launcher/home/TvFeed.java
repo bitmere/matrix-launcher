@@ -36,6 +36,22 @@ final class TvFeed {
         String title, pkg, provider;
     }
 
+    /** Reads published channel counts per package for diagnostics (null if permission denied/unavailable). */
+    static Map<String, Integer> publishedCounts(Context context) {
+        Map<String, Integer> counts = new HashMap<>();
+        try (Cursor c = query(context, "channel")) {
+            int scanned = 0;
+            while (c != null && c.moveToNext() && scanned++ < 500) {
+                String pkg = string(c, "package_name");
+                if (pkg.isEmpty()) continue;
+                counts.put(pkg, counts.getOrDefault(pkg, 0) + 1);
+            }
+            return counts;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     static Result read(Context context, Set<String> sources) {
         Result result = new Result();
         if(sources.isEmpty()) {

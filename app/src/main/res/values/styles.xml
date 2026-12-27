@@ -5,7 +5,7 @@
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowSwipeToDismiss">false</item>
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">#FF090B10</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

@@ -33,6 +33,7 @@ internal class IptvRepository(
 ) {
     private val cacheDir = File(context.applicationContext.cacheDir, "iptv")
     private val epgRepository = IptvEpgRepository(File(cacheDir, "epg"))
+    private val parsedMemoryCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<IptvPlaylist.Channel>>>()
 
     companion object {
         private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
@@ -194,6 +195,7 @@ internal class IptvRepository(
         val nextEnabled = enabledSourceIds().toMutableSet().apply { remove(id) }
         prefs.edit { putStringSet(MatrixPrefs.IPTV_ENABLED_SOURCES, nextEnabled) }
         runCatching { cacheFile(id).delete() }
+        parsedMemoryCache.remove(id)
         if (activeSourceId == id) activeSourceId = IptvPlaylist.DEFAULT_SOURCE_ID
     }
 
@@ -225,6 +227,62 @@ internal class IptvRepository(
         }
         prefs.edit { putStringSet(MatrixPrefs.IPTV_FAVORITES, next) }
         return added
+    }
+
+    /** Most-recently-watched channel URLs (MRU order, capped at 20) for DTH Recall & Recent tab. */
+    fun recentUrls(): List<String> {
+        val raw = prefs.getString(MatrixPrefs.IPTV_RECENT_CHANNELS, "[]").orEmpty()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val url = array.optString(i)
+                    if (url.isNotBlank()) add(url)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordRecent(streamUrl: String) {
+        val clean = streamUrl.trim()
+        if (clean.isEmpty()) return
+        val updated = (listOf(clean) + recentUrls().filterNot { it == clean }).take(20)
+        val array = JSONArray()
+        for (url in updated) array.put(url)
+        prefs.edit { putString(MatrixPrefs.IPTV_RECENT_CHANNELS, array.toString()) }
+    }
+
+    /** Reads only already-cached enabled playlists off disk (zero network I/O) for Home rows. */
+    fun loadCachedHomeRows(maxPerRow: Int = 12): Triple<List<IptvPlaylist.Channel>, List<IptvPlaylist.Channel>, Map<String, String>> {
+        val enabled = enabledSources()
+        if (enabled.isEmpty()) return Triple(emptyList(), emptyList(), emptyMap())
+        val sourceNames = allSources().associate { it.id to it.name }
+        val byUrl = LinkedHashMap<String, IptvPlaylist.Channel>()
+        val hideHttp = !allowHttpStreams
+        for (src in enabled) {
+            val file = cacheFile(src.id)
+            if (!file.isFile) continue
+            val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+            if (text.isBlank()) continue
+            for (ch in IptvPlaylist.parse(text, src.id, 400)) {
+                if (hideHttp && ch.isCleartextHttp) continue
+                val existing = byUrl[ch.streamUrl]
+                if (existing == null || ch.resolutionRank > existing.resolutionRank) {
+                    byUrl[ch.streamUrl] = ch
+                }
+            }
+        }
+        val all = byUrl.values.toList()
+        if (all.isEmpty()) return Triple(emptyList(), emptyList(), sourceNames)
+        val favSet = favorites()
+        val favChannels = all.filter { it.streamUrl in favSet }
+            .let { IptvPlaylist.sort(it, IptvPlaylist.SortMode.CLARITY, favSet) }
+            .take(maxPerRow)
+        val hdChannels = all.filter { it.isHd && !it.geoBlocked }
+            .let { IptvPlaylist.sort(it, IptvPlaylist.SortMode.CLARITY, favSet) }
+            .ifEmpty { IptvPlaylist.sort(all.filterNot { it.geoBlocked }, IptvPlaylist.SortMode.CLARITY, favSet) }
+            .take(maxPerRow)
+        return Triple(favChannels, hdChannels, sourceNames)
     }
 
     private fun cacheFile(sourceId: String): File {
@@ -277,12 +335,17 @@ internal class IptvRepository(
                 )
             }
             val cached = cacheFile(source.id)
-            val cacheFresh = cached.isFile && (System.currentTimeMillis() - cached.lastModified()) in 0 until CACHE_TTL_MS
+            val cacheMtime = if (cached.isFile) cached.lastModified() else -1L
+            val cacheFresh = cacheMtime >= 0L && (System.currentTimeMillis() - cacheMtime) in 0 until CACHE_TTL_MS
             if (!forceRefresh && cacheFresh) {
+                parsedMemoryCache[source.id]?.takeIf { it.first == cacheMtime && it.second.isNotEmpty() }?.let { hit ->
+                    return@withContext IptvLoadResult(source, hit.second, true, statusFor(hit.second, "cached"))
+                }
                 val text = runCatching { cached.readText(Charsets.UTF_8) }.getOrNull()
                 if (!text.isNullOrBlank()) {
                     val parsed = IptvPlaylist.parse(text, source.id)
                     if (parsed.isNotEmpty()) {
+                        parsedMemoryCache[source.id] = cacheMtime to parsed
                         return@withContext IptvLoadResult(source, parsed, true, statusFor(parsed, "cached"))
                     }
                 }
@@ -299,12 +362,14 @@ internal class IptvRepository(
                     )
                 }
                 writeCache(cached, downloaded)
+                parsedMemoryCache[source.id] = cached.lastModified() to parsed
                 IptvLoadResult(source, parsed, false, statusFor(parsed, "updated"))
             } catch (error: Exception) {
                 val stale = if (cached.isFile) runCatching { cached.readText(Charsets.UTF_8) }.getOrNull() else null
                 if (!stale.isNullOrBlank()) {
                     val parsed = IptvPlaylist.parse(stale, source.id)
                     if (parsed.isNotEmpty()) {
+                        parsedMemoryCache[source.id] = cached.lastModified() to parsed
                         return@withContext IptvLoadResult(
                             source,
                             parsed,

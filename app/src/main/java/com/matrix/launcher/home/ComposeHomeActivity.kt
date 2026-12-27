@@ -352,6 +352,10 @@ class ComposeHomeActivity : ComponentActivity() {
                 }
             }
             snapshot = repository.withNowPlaying(updated)
+            if (!safeMode && updated.apps.isNotEmpty()) {
+                val ids = updated.apps.map { it.id }
+                lifecycleScope.launch { repository.preloadCachedFavoriteArtwork(ids) }
+            }
             if (force) {
                 reloadStatus = "Home reload finished. " + snapshot.status
                 notice(reloadStatus)
