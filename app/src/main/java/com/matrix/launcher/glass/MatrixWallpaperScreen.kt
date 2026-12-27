@@ -21,6 +21,9 @@ internal fun MatrixWallpaperScreen(page: String, repository: ComposeHomeReposito
                 save { putBoolean(CINEMATIC_HOME, !prefs.getBoolean(CINEMATIC_HOME, false)) }
             },
             SettingAction("Import pictures", "Remote-friendly albums and pictures on this TV", MatrixControlRole.Action) { push("wallpaper-device") },
+            SettingAction("Add from image URL", "Download any single HTTPS image for offline rotation", MatrixControlRole.Action) { push("wallpaper-add-url") },
+            SettingAction("Add from RSS feed", prefs.getString(MatrixPrefs.WALLPAPER_RSS_URL, "").orEmpty().ifBlank { "Public XML RSS wallpaper feed (up to 5 images)" }) { push("wallpaper-rss") },
+            SettingAction("4K API wallpapers", "Provider: ${CustomWallpapers.providerLabel(prefs.getString(MatrixPrefs.WALLPAPER_API_PROVIDER, CustomWallpapers.PROVIDER_WALLHAVEN).orEmpty())}") { push("wallpaper-api") },
             SettingAction("Choose saved wallpaper", "Browse imported pictures and saved Commons landscapes") { push("wallpaper-gallery") },
             SettingAction("Source · ${prefs.getString("wallpaper_mode", "both")}", "Use pictures or the focused artwork's ambient color", id = "wallpaper-source") { push("wallpaper-source") },
             SettingAction("Next wallpaper", role = MatrixControlRole.Action) { if (!busy) save { putLong("wallpaper_changed", 0) } },
@@ -32,6 +35,109 @@ internal fun MatrixWallpaperScreen(page: String, repository: ComposeHomeReposito
             SettingAction("Wallpaper credits", "Creators, licenses and original Commons file pages") { push("wallpaper-credits") }
         ), back)
         "wallpaper-device" -> MatrixDevicePictures(page, repository, windowWidth, push, back, changed, notice)
+        "wallpaper-add-url" -> SettingsForm(
+            title = "Add wallpaper URL",
+            help = "Paste any direct https:// JPG, PNG, or WebP image link. Saved locally for offline rotation.",
+            fields = listOf(FormField("url", "Image URL (https://...)", "")),
+            back = back,
+        ) { values ->
+            val url = values["url"].orEmpty().trim()
+            if (!busy && url.isNotBlank()) {
+                scope.launch {
+                    busy = true
+                    try {
+                        notice(repository.wallpapers.importImageUrl(url))
+                        changed()
+                        back()
+                    } finally { busy = false }
+                }
+            } else {
+                notice("Enter a valid https:// image URL.")
+            }
+        }
+        "wallpaper-rss" -> SettingsForm(
+            title = "RSS wallpaper feed",
+            help = "Paste a public XML RSS feed URL (saves up to 5 images locally for offline rotation).",
+            fields = listOf(FormField("url", "RSS feed URL (https://...)", prefs.getString(MatrixPrefs.WALLPAPER_RSS_URL, "").orEmpty())),
+            back = back,
+        ) { values ->
+            val url = values["url"].orEmpty().trim()
+            if (!busy && url.isNotBlank()) {
+                save { putString(MatrixPrefs.WALLPAPER_RSS_URL, url) }
+                scope.launch {
+                    busy = true
+                    try {
+                        notice(repository.wallpapers.importRssFeed(url))
+                        changed()
+                        back()
+                    } finally { busy = false }
+                }
+            } else {
+                notice("Enter a valid https:// RSS feed URL.")
+            }
+        }
+        "wallpaper-api" -> {
+            val provider = prefs.getString(MatrixPrefs.WALLPAPER_API_PROVIDER, CustomWallpapers.PROVIDER_WALLHAVEN).orEmpty()
+            val savedKey = prefs.getString(MatrixPrefs.WALLPAPER_API_KEY, "").orEmpty()
+            val savedQuery = prefs.getString(MatrixPrefs.WALLPAPER_API_QUERY, "4k landscape").orEmpty()
+            val customStatus = prefs.getString(MatrixPrefs.WALLPAPER_CUSTOM_STATUS, "").orEmpty()
+            SettingsPage(
+                "4K API wallpapers",
+                customStatus.ifBlank { "Uses official APIs (Wallhaven works without a key; Unsplash & Pexels need your own free key)." },
+                listOf(
+                    SettingAction("Provider · ${CustomWallpapers.providerLabel(provider)}", "Switch between Wallhaven, Unsplash, and Pexels") { push("wallpaper-api-provider") },
+                    SettingAction("API key & search", "Query: $savedQuery · ${if (savedKey.isBlank()) "No key set" else "Key saved"}") { push("wallpaper-api-form") },
+                    SettingAction(
+                        if (busy) "Downloading…" else "Download 4K wallpapers",
+                        "Saves up to 5 16:9 images offline",
+                        role = MatrixControlRole.Commit,
+                    ) {
+                        if (!busy) scope.launch {
+                            busy = true
+                            try {
+                                notice(repository.wallpapers.downloadFromApi(provider, savedKey, savedQuery))
+                                changed()
+                            } finally { busy = false }
+                        }
+                    },
+                ),
+                back,
+            )
+        }
+        "wallpaper-api-provider" -> {
+            val active = prefs.getString(MatrixPrefs.WALLPAPER_API_PROVIDER, CustomWallpapers.PROVIDER_WALLHAVEN).orEmpty()
+            SettingsPage(
+                "Wallpaper API provider",
+                "Select an official licensed source for 16:9 wallpapers.",
+                listOf(
+                    CustomWallpapers.PROVIDER_WALLHAVEN to "Wallhaven (no key needed for SFW)",
+                    CustomWallpapers.PROVIDER_UNSPLASH to "Unsplash (requires free Access Key)",
+                    CustomWallpapers.PROVIDER_PEXELS to "Pexels (requires free API Key)",
+                ).map { (id, desc) ->
+                    SettingAction(CustomWallpapers.providerLabel(id), desc, selected = active == id, id = id) {
+                        save { putString(MatrixPrefs.WALLPAPER_API_PROVIDER, id) }
+                        back()
+                    }
+                },
+                back,
+            )
+        }
+        "wallpaper-api-form" -> SettingsForm(
+            title = "API key & search",
+            help = "Optional for Wallhaven SFW; required for Unsplash or Pexels. Keys stay local on this TV.",
+            fields = listOf(
+                FormField("query", "Search topic", prefs.getString(MatrixPrefs.WALLPAPER_API_QUERY, "4k landscape").orEmpty()),
+                FormField("key", "API key (optional for Wallhaven)", prefs.getString(MatrixPrefs.WALLPAPER_API_KEY, "").orEmpty()),
+            ),
+            back = back,
+        ) { values ->
+            save {
+                putString(MatrixPrefs.WALLPAPER_API_QUERY, values["query"].orEmpty().trim().ifBlank { "4k landscape" })
+                putString(MatrixPrefs.WALLPAPER_API_KEY, values["key"].orEmpty().trim())
+            }
+            notice("Saved API settings.")
+            back()
+        }
         "wallpaper-gallery" -> MatrixSavedWallpapers(repository, windowWidth, back, changed, notice)
         "wallpaper-source" -> SettingsPage("Wallpaper source", "With no pictures, Home uses the focused app or poster color.",
             listOf("both" to "All saved pictures", "local" to "Imported and earlier saved pictures", "downloaded" to "Commons downloads only", "off" to "Focused artwork color").map { (id, name) ->

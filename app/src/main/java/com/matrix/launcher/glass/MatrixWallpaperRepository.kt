@@ -55,6 +55,24 @@ internal class MatrixWallpaperRepository(context: Context, private val prefs: Sh
     suspend fun collection(): List<java.io.File> = withContext(Dispatchers.IO) { gate.withLock { store.collection() } }
     suspend fun select(path: String): Boolean = withContext(Dispatchers.IO) { gate.withLock { store.select(path) } }
     suspend fun credits(): List<WallpaperCredit> = withContext(Dispatchers.IO) { gate.withLock { store.initialize(); CommonsWallpapers.credits(store.downloaded) } }
+    suspend fun importImageUrl(rawUrl: String): String = withContext(Dispatchers.IO) {
+        val dir = gate.withLock { store.initialize(); store.local }
+        val job = currentCoroutineContext()
+        CustomWallpapers.downloadSingleImage(dir, rawUrl, prefs, setCurrent = true) { job.isActive }
+            .also { prefs.edit { putString(MatrixPrefs.WALLPAPER_CUSTOM_STATUS, it) } }
+    }
+    suspend fun importRssFeed(rssUrl: String): String = withContext(Dispatchers.IO) {
+        val dir = gate.withLock { store.initialize(); store.local }
+        val job = currentCoroutineContext()
+        CustomWallpapers.downloadRssFeed(dir, rssUrl, prefs) { job.isActive }
+            .also { prefs.edit { putString(MatrixPrefs.WALLPAPER_CUSTOM_STATUS, it) } }
+    }
+    suspend fun downloadFromApi(provider: String, apiKey: String, query: String): String = withContext(Dispatchers.IO) {
+        val dir = gate.withLock { store.initialize(); store.local }
+        val job = currentCoroutineContext()
+        CustomWallpapers.downloadFromApi(dir, provider, apiKey, query, prefs) { job.isActive }
+            .also { prefs.edit { putString(MatrixPrefs.WALLPAPER_CUSTOM_STATUS, it) } }
+    }
     suspend fun refresh(force: Boolean): String? = withContext(Dispatchers.IO) {
         if (!refreshGate.tryLock()) return@withContext "A Commons download is already running. Saved images still rotate offline."
         try {
