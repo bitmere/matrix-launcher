@@ -70,6 +70,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     var inputError by remember { mutableStateOf("") }
     var managedApp by remember { mutableStateOf<LaunchApp?>(null) }
     var iptvPlayback by remember { mutableStateOf<Triple<List<com.matrix.launcher.core.IptvPlaylist.Channel>, Int, Map<String, String>>?>(null) }
+    var iptvOverlayOpen by remember { mutableStateOf(false) }
     LaunchedEffect(page, iptvPlayback != null) {
         pageChanged(if (iptvPlayback != null) "iptv-player" else page)
     }
@@ -84,7 +85,13 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
             if (history.isNotEmpty()) history.removeAt(history.lastIndex)
         }
     }
-    fun goHome() { mediaJob?.cancel(); history.toList().distinct().forEach(pageState::removeState); history.clear() }
+    fun goHome() {
+        mediaJob?.cancel()
+        iptvOverlayOpen = false
+        iptvPlayback = null
+        history.toList().distinct().forEach(pageState::removeState)
+        history.clear()
+    }
     LaunchedEffect(request) { if (request.sequence > 0) { goHome(); if (request.page != "home") history.add(request.page) } }
     fun push(next: String) { mediaJob?.cancel(); history.add(next) }
     fun accountConnected() {
@@ -348,6 +355,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     iptvPlayback?.let { (queue, startIndex, sourceNames) ->
         val favsBeforePlayback = remember(queue) { repository.iptv.favorites() }
         fun closePlayback() {
+            iptvOverlayOpen = false
             iptvPlayback = null
             if (repository.iptv.favorites() != favsBeforePlayback) refresh(false)
         }
@@ -356,7 +364,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
             properties = androidx.compose.ui.window.DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
-                dismissOnBackPress = false,
+                dismissOnBackPress = !iptvOverlayOpen,
             ),
         ) {
             IptvPlayerScreen(
@@ -365,6 +373,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                 sourceNames = sourceNames,
                 repository = repository.iptv,
                 openExternal = open,
+                onOverlayChanged = { iptvOverlayOpen = it },
                 close = ::closePlayback,
             )
         }
