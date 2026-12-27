@@ -499,9 +499,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         focusedFavRef.id = app.id
                                                         inspection?.homeRow = 0
                                                         inspection?.homeCard = index
-                                                        movieFocus(null); focusArtwork("")
-                                                        title = name
-                                                        MatrixAppearance.focusApp(color)
+                                                        movieFocus(null); focusArtwork("app:$color")
+                                                        if (title != name) title = name
                                                     },
                                                     modifier = Modifier.glassTarget().focusRequester(itemRequester),
                                                     onLongClick = { appHold(app) }, showTitle = false,

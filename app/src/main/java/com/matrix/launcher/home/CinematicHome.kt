@@ -164,6 +164,8 @@ internal fun rememberCinema(focus: StateFlow<MediaCard?>, enabled: Boolean, acti
         if (!visible || !active) return@LaunchedEffect
         focus.collectLatest { card ->
             if (card == null) {
+                // Brief settle before tearing down the hero backdrop so bouncing Favorites <-> Cards doesn't churn frost.
+                if (frame != null) delay(220)
                 frame = null
                 return@collectLatest
             }

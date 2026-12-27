@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.5.4 — stable
+
+- **Eliminate Home Favorites ↔ Cards, horizontal glide & toolbar GPU jank**:
+  - Debounced `MatrixAppearance.focusApp(color)` through the shared `90ms` `MutableStateFlow` and skipped equal-palette updates so rapid D-pad moves never churn the backdrop or Toolbar glass.
+  - Scaled ambient radial backdrop textures to `<= 640×360` (4× less GPU bandwidth under bilinear filtering + dithering, preserving `BackdropQuality.size()` tests), removed mid-animation `BackdropTextures.snapshot(...)` bitmap allocations, coalesced at `90ms`, and tightened fade to `220ms`.
+  - Added a `220ms` settle debounce before clearing the Cinema hero frame + a 1-entry `CachedStaticWallpaper` memory cache so bouncing back to Favorites never re-decodes, re-bakes, or re-blurs the static wallpaper.
+  - Moved live `MatrixAppearance.palette?.primary` tint reads on `HomeChrome` (Toolbar & Now Playing) from composition into draw-phase `fillForFrame`.
+  - Optimized `MatrixScrollEdges` to cache layout offset once and use a single-pass gradient fade when no decoded photo wallpaper is active (avoids two `saveLayer` + full backdrop redraws per scroll frame).
+  - Reduced non-AGSL halo fallback rings from `4` → `2` and restricted the infinite ambient glow-rotation loop to `MatrixMaterialQuality.FULL` GPUs so Mali-G52/STATIC TVs settle completely idle.
+
 ## 3.5.3 — stable
 
 - **Cohesive skeleton loading everywhere**: added reusable reduced-motion-safe `ShimmerPlaceholder`, `ShimmerCardGrid`, and shared-clock `rememberShimmerAlpha` primitives (`ui/components/MatrixUiPrimitives.kt`). Applied card/grid skeletons matching final geometry to **first-load Home Favorites dock & row**, **individual poster/media cards**, **SIMKL / Channel Lists**, **Device Pictures**, **App Grid**, **Live TV channel grid** (with `Crossfade` keyed by state kind so typing never flickers), and **AI Search suggestion chips**.

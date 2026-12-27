@@ -20,7 +20,13 @@ import kotlinx.coroutines.flow.collectLatest
 /** Process-local visual state only; theme roles and the rest of the UI do not subscribe to it. */
 internal object MatrixAppearance {
     var palette by mutableStateOf<ArtworkPalette?>(null)
-    fun focusApp(color: Int) { palette = ArtworkPalette.app(color) }
+    fun focusApp(color: Int) {
+        val next = ArtworkPalette.app(color)
+        if (palette != next) palette = next
+    }
+    fun focusPalette(next: ArtworkPalette) {
+        if (palette != next) palette = next
+    }
 }
 
 @Composable
@@ -71,13 +77,19 @@ internal fun MatrixPanel(wide: Boolean = false, page: String = "", depth: Int = 
     }
 }
 
-/** Cancel obsolete artwork requests; briefly coalesce rapid D-pad repeats before sampling. */
+/** Cancel obsolete artwork/app color requests; coalesce rapid D-pad repeats before updating global palette. */
 @Composable
 internal fun rememberMatrixArtworkFocus(repository: ComposeHomeRepository, active: Boolean = true): (String) -> Unit {
     val image = remember { MutableStateFlow("") }
     LaunchedEffect(repository, active) {
         if (active) image.collectLatest { uri ->
-            if (uri.isNotEmpty()) { delay(80); repository.palette(uri)?.let { MatrixAppearance.palette = it } }
+            if (uri.isEmpty()) return@collectLatest
+            delay(90)
+            if (uri.startsWith("app:")) {
+                uri.removePrefix("app:").toIntOrNull()?.let(MatrixAppearance::focusApp)
+            } else {
+                repository.palette(uri)?.let(MatrixAppearance::focusPalette)
+            }
         }
     }
     return remember { { image.value = it } }
