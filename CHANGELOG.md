@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.5.1 — stable
+
+- **Prevent accidental channel switches in Live TV player**: pressing **Up** or **Down** when the HUD is hidden now safely reveals playback controls instead of switching channels (use `CH+`/`CH-`, `Prev`/`Next`, `0–9`, or `Guide` to change channels). Updated top-right hint to `"Left: Guide · Down/OK: Controls · CH+/-"`.
+- **Faster in-player channel search & Guide access**: moved **`Guide`** directly next to **`Play/Pause`** at the front of the bottom bar (instead of at the far right end) and added a **`Search channels…`** box directly inside the **`Channel Guide`** drawer so you can search live channels without exiting playback.
+
 ## 3.5.0 — stable
 
 - **Custom HTTPS image URL wallpapers**: add **Wallpapers → Add from image URL** to download any single direct `https://` JPG, PNG, or WebP image into the offline collection for rotation and Liquid Glass frost.
