@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.3 — stable
+
+- **Cohesive skeleton loading everywhere**: added reusable reduced-motion-safe `ShimmerPlaceholder`, `ShimmerCardGrid`, and shared-clock `rememberShimmerAlpha` primitives (`ui/components/MatrixUiPrimitives.kt`). Applied card/grid skeletons matching final geometry to **first-load Home Favorites dock & row**, **individual poster/media cards**, **SIMKL / Channel Lists**, **Device Pictures**, **App Grid**, **Live TV channel grid** (with `Crossfade` keyed by state kind so typing never flickers), and **AI Search suggestion chips**.
+- **Centralized design tokens**: extracted static semantic badge, overlay, aurora orb, and optical Fresnel color tokens into `ui/theme/Color.kt` (zero hardcoded `Color(0x...)` literals left in feature screens), Outfit typography into `ui/theme/Type.kt`, and spacing constants into `ui/theme/Spacing.kt` while keeping `theme.json` customization intact.
+- **State, 120fps list & focus polish**: added sealed `IptvFeedState` (`Loading`/`Content`/`Empty`/`Error`) with unit tests (`IptvUiStateTest`), `rememberSaveable` for active Live TV source/query/filter/drawer tab, lifecycle-aware `collectAsStateWithLifecycle()` on Home & Cinema, `contentType` + `key` on all remaining lazy lists, memoized channel monograms/providers/cinematic pref, `inSampleSize` bounds cap (`1920×1080`) on `WallpaperHoldCache.load`, subtle haptic feedback helper (`rememberMatrixHaptics`), and `DPAD_LEFT → Guide` on player error card buttons.
+
 ## 3.5.2 — stable
 
 - **Fix Home button stuck during Live TV playback**: `goHome()` now clears `iptvPlayback = null`, so pressing **Home** while watching IPTV always returns to the Home screen immediately instead of leaving the player Dialog stuck on top.

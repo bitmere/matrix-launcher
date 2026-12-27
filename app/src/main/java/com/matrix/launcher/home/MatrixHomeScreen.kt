@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.*
@@ -76,7 +77,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     }
     // Recomposition on settings changes is owned by the repository now: settingsState
     // exposes a StateFlow snapshot, so no SharedPreferences listener is needed here.
-    val settingsSnapshot by repository.settingsState.snapshot.collectAsState()
+    val settingsSnapshot by repository.settingsState.snapshot.collectAsStateWithLifecycle()
     settingsSnapshot.revision
     LaunchedEffect(page, orderPage, managedApp) {
         // A killed process can restore navigation, but not an in-memory movement/app context.
@@ -186,7 +187,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
 
     val reducedMotion = rememberMatrixReducedMotion()
     val focus = remember { kotlinx.coroutines.flow.MutableStateFlow<MediaCard?>(null) }
-    val cinematic = repository.prefs.getBoolean(CINEMATIC_HOME, false)
+    val cinematic = remember(settingsSnapshot.revision) { repository.prefs.getBoolean(CINEMATIC_HOME, false) }
     val cinema = rememberCinema(focus, cinematic, active = page == "home")
     val picture = cinema?.picture
     val background = remember(picture, wallpaper) {

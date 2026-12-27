@@ -2,12 +2,6 @@
 package com.matrix.launcher
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -187,7 +181,7 @@ internal fun SettingsForm(title: String, help: String, fields: List<FormField>, 
         LazyColumn(Modifier.fillMaxSize().matrixScrollEdges({ list.canScrollBackward }, { list.canScrollForward }),
             state = list, cacheWindow = cacheWindow,
             verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(MatrixLayout.focusInset)) {
-            itemsIndexed(fields, key = { _, field -> field.key }) { index, field ->
+            itemsIndexed(fields, key = { _, field -> field.key }, contentType = { _, _ -> "field" }) { index, field ->
                 MatrixTextEntry(field.label, values[field.key].orEmpty(), { values[field.key] = it }, fieldFocus[index],
                     secret = field.secret && !showSecrets, imeAction = if (index == fields.lastIndex) ImeAction.Done else ImeAction.Next,
                     next = { finishEditing(fieldFocus.getOrNull(index + 1) ?: saveFocus) })
@@ -212,25 +206,15 @@ internal fun SettingsForm(title: String, help: String, fields: List<FormField>, 
 /** Loading/error states use the same card surfaces as the content that replaces them. */
 @Composable
 internal fun MatrixLoadState(message: String, loading: Boolean = false) {
-    val pulse: State<Float>? = if (loading && LocalMatrixCapabilities.current.transitions) {
-        val transition = rememberInfiniteTransition(label = "loadPulse")
-        transition.animateFloat(
-            initialValue = 0.42f,
-            targetValue = 0.80f,
-            animationSpec = infiniteRepeatable(
-                tween(950, easing = FastOutSlowInEasing),
-                RepeatMode.Reverse,
-            ),
-            label = "loadPulseAlpha",
-        )
-    } else null
-    val barColor = MaterialTheme.colorScheme.surfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)) {
         Text(message, style = MaterialTheme.typography.bodyMedium)
         if (loading) repeat(3) {
-            Box(Modifier.fillMaxWidth(if (it == 2) .65f else 1f).height(56.dp)
-                .graphicsLayer { alpha = pulse?.value ?: 0.72f }
-                .background(barColor, MatrixCardDefaults.artworkShape))
+            ShimmerPlaceholder(
+                modifier = Modifier.fillMaxWidth(if (it == 2) .65f else 1f).height(56.dp),
+                shape = MatrixCardDefaults.artworkShape,
+                minAlpha = 0.42f,
+                maxAlpha = 0.80f,
+            )
         }
     }
 }

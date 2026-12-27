@@ -11,6 +11,7 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -155,7 +156,7 @@ internal fun rememberCinema(focus: StateFlow<MediaCard?>, enabled: Boolean, acti
     val context = LocalContext.current.applicationContext
     val tier = LocalMatrixCapabilities.current.material
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val resumed by lifecycle.lifecycle.currentStateFlow.collectAsState()
+    val resumed by lifecycle.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val visible = enabled && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     var frame by remember(visible, tier) { mutableStateOf<CinemaFrame?>(null) }
     LaunchedEffect(visible, tier, focus, active) {

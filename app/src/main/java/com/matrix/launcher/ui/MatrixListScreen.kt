@@ -66,7 +66,21 @@ internal fun MatrixList(
                     }
                 }
             }
-            data == null -> MatrixLoadState("Loading your list…", true)
+            data == null -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Loading your list…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ShimmerCardGrid(
+                    columns = columns,
+                    count = columns * 2,
+                    aspectRatio = 2f / 3f,
+                    captionBar = true,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                    modifier = Modifier.weight(1f),
+                )
+            }
             cards.isEmpty() -> {
                 MatrixLoadState(if (canPage) "No playable titles on this page." else "No titles in this list yet. Use Back to choose another list.")
                 if (canPage) MatrixListPageControls(previousPage, nextPage, initial)
