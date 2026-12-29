@@ -13,3 +13,4 @@ Key Rules:
 - Use TV Material 3 and deterministic D-pad behavior.
 - Increase versionCode in version.properties for every installed build.
 - Verify TV behavior through XML hierarchy and `dumpsys --matrix-ui` first, and use targeted screenshots for visual checks and icon-centering bounds.
+- Commit and tag strictly as `bitmere <358134869+bitmere@users.noreply.github.com>`. Never add `Co-authored-by:`, `Signed-off-by:`, `Generated-by:`, `Assisted-by:`, AI/tool credits, sign-off certificates, personal names/emails, or `.local` hostnames to commits, tags, or PR bodies.

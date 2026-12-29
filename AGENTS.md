@@ -9,6 +9,17 @@
   release, push, or open a PR without explicit user approval for that exact
   action. Show the planned diff for review before compiling and address the
   review before starting the build.
+- Git identity & attribution (applies to every AI coding agent, human, and CI):
+  commit and tag strictly as `bitmere <358134869+bitmere@users.noreply.github.com>`.
+  Before committing or tagging, verify `git config user.name` and
+  `git config user.email`. NEVER add `Co-authored-by:`, `Signed-off-by:`,
+  `Generated-by:`, `Assisted-by:`, `Acked-by:`, `Reviewed-by:`, `Authored-by:`,
+  `Committed-by:`, AI-credit footers (e.g. "Generated with ..."), `-s`/`--signoff`
+  certificates, personal names, personal emails, or `.local` machine hostnames
+  to commits, tags, or PR descriptions (also strip any auto-filled
+  `Co-authored-by:` lines in GitHub's squash-merge box). Keep
+  `THIRD_PARTY_NOTICES.md` and `LICENSE` attributions intact. Enable the repo
+  hook locally with `git config core.hooksPath .githooks`.
 - The renamed application ID is `com.matrix.launcher`. Use that namespace for
   new app code and tests. Preserve the four legacy service bridges and Home
   activity alias declared in the manifest for Android approvals and shortcuts.
