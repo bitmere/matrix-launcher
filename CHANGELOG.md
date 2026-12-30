@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.9 — stable
+
+- **Concentric, TV-standard focus border & motion across Favorites apps and media cards**:
+  - Tracked the exact painted artwork rectangle (`glassArtworkTarget`) inside each favorite card instead of the outer `ClassicCard` slot, eliminating the wide horizontal gap caused by `2:1` inset fitting vs `16:9` banner artwork.
+  - Aligned both `LightweightDockFocusRing` and `ArtworkFocusLayer` stroke centers to `focusOutlineOffset + focusOutlineWidth / 2` with matching concentric corner radius (`cardCorner + offset`) so the inner edge of the `2.dp` border sits cleanly `1.dp` outside every card on all 4 sides (zero corner overlap on bright icons like YouTube/TizenTube).
+  - Replaced the flat single-color dock border with a cached diagonal specular gradient rim and subtle 2-ring feathered halo gliding purely on `graphicsLayer`.
+  - Tuned focus springs to responsive tvOS/Android TV feel (`stiffness = 420–440f`, `damping = 0.84–0.86f`) and lifted `Clear`/`Frosted` dock rim alphas slightly so both bars read cleanly over dark wallpapers too.
+
 ## 3.5.8 — stable
 
 - **Smooth wallpaper crossfades (no more sudden image snaps)**:

@@ -736,6 +736,7 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
             }
         } else {
             Box(Modifier.fillMaxSize()
+                .glassArtworkTarget(focused)
                 .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
                 .clip(shape).background(fill),
                 contentAlignment = Alignment.Center, content = content)
@@ -755,7 +756,7 @@ private fun BoxScope.ArtworkFocusPair(
     val isFocused = focused.value
     val outline = animateFloatAsState(
         if (isFocused) 1f else 0f,
-        if (capabilities.transitions) spring(stiffness = 360f, dampingRatio = 0.90f) else snap(),
+        if (capabilities.transitions) spring(stiffness = 420f, dampingRatio = 0.86f) else snap(),
         label = "artwork focus",
     )
     // Keep one stable palette from frame 0 so the border never flashes hue 90ms after landing.
@@ -779,10 +780,11 @@ private fun BoxScope.ArtworkFocusLayer(
             .matchParentSize()
             .graphicsLayer { alpha = outline.value.coerceIn(0f, 1f) }
             .drawWithCache {
-                val offset = MatrixLayout.focusOutlineOffset.toPx()
+                val stroke = MatrixLayout.focusOutlineWidth.toPx()
+                val offset = MatrixLayout.focusOutlineOffset.toPx() + stroke * 0.5f
                 val reflection = borderHolder.resolve(
                     size.width, size.height, offset, MatrixLayout.cardCorner.toPx() + offset,
-                    MatrixLayout.focusOutlineWidth.toPx(), MatrixLayout.focusHaloSpread.toPx(), palette,
+                    stroke, MatrixLayout.focusHaloSpread.toPx(), palette,
                 )
                 onDrawBehind {
                     if (reflection != null) {

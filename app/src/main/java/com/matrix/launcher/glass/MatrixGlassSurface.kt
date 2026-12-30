@@ -168,7 +168,7 @@ private fun BoxScope.LightweightFocusPill(tracker: GlassLight, rimLight: Color) 
     )
     val pillAlpha = animateFloatAsState(
         if (tracker.hasFocus) 1f else 0f,
-        if (motion) spring(stiffness = 380f, dampingRatio = 0.92f) else snap(),
+        if (motion) spring(stiffness = 420f, dampingRatio = 0.86f) else snap(),
         label = "Toolbar pill alpha",
     )
     val pillFill = remember(rimLight) { rimLight.copy(alpha = 0.18f) }
@@ -238,7 +238,7 @@ internal fun HomeDockGlass(
     }
 }
 
-/** Single flowing focus border that glides across favorite cards purely on graphicsLayer. */
+/** Single flowing focus border that hugs the exact artwork bounds and glides purely on graphicsLayer. */
 @Composable
 private fun BoxScope.LightweightDockFocusRing(
     tracker: GlassLight,
@@ -247,21 +247,19 @@ private fun BoxScope.LightweightDockFocusRing(
 ) {
     val motion = LocalMatrixCapabilities.current.transitions
     val density = LocalDensity.current
-    val insetPx = with(density) { (MatrixLayout.artworkInset - MatrixLayout.focusOutlineOffset).toPx() }
-    val corner = MatrixLayout.cardCorner + MatrixLayout.focusOutlineOffset
-    val ringShape = remember(corner) { RoundedCornerShape(corner) }
-    val ringColor = remember(rimLight) { rimLight.copy(alpha = 0.90f) }
+    val expandPx = with(density) { (MatrixLayout.focusOutlineOffset + MatrixLayout.focusOutlineWidth * 0.5f).toPx() }
+    val corner = MatrixLayout.cardCorner + MatrixLayout.focusOutlineOffset + MatrixLayout.focusOutlineWidth * 0.5f
     val posX = remember { Animatable(0f) }
     val posY = remember { Animatable(0f) }
     var snappedOnce by remember { mutableStateOf(false) }
     val ringAlpha = animateFloatAsState(
         if (tracker.hasFocus && tracker.hasTracked && snappedOnce) 1f else 0f,
-        if (motion) spring(stiffness = 380f, dampingRatio = 0.92f) else snap(),
+        if (motion) spring(stiffness = 420f, dampingRatio = 0.86f) else snap(),
         label = "Dock ring alpha",
     )
     val travel = if (motion) spring<Float>(
-        stiffness = 340f,
-        dampingRatio = 0.88f,
+        stiffness = 420f,
+        dampingRatio = 0.84f,
         visibilityThreshold = 0.25f,
     ) else snap()
     val scrollingNow by rememberUpdatedState(scrolling)
@@ -281,10 +279,10 @@ private fun BoxScope.LightweightDockFocusRing(
         }
     }
     if (!tracker.hasTracked || tracker.targetWidth <= 0f || tracker.targetHeight <= 0f) return
-    val ringW = with(density) { (tracker.targetWidth - insetPx * 2f).coerceAtLeast(0f).toDp() }
-    val ringH = with(density) { (tracker.targetHeight - insetPx * 2f).coerceAtLeast(0f).toDp() }
+    val ringW = with(density) { (tracker.targetWidth + expandPx * 2f).coerceAtLeast(0f).toDp() }
+    val ringH = with(density) { (tracker.targetHeight + expandPx * 2f).coerceAtLeast(0f).toDp() }
     val focusScale = MatrixLayout.cardFocusScale
-    Box(
+    Spacer(
         Modifier
             .size(ringW, ringH)
             .graphicsLayer {
@@ -294,7 +292,51 @@ private fun BoxScope.LightweightDockFocusRing(
                 translationX = posX.value - size.width * 0.5f
                 translationY = posY.value - size.height * 0.5f
             }
-            .border(MatrixLayout.focusOutlineWidth, ringColor, ringShape),
+            .drawWithCache {
+                val cornerPx = corner.toPx()
+                val strokePx = MatrixLayout.focusOutlineWidth.toPx()
+                val spreadPx = MatrixLayout.focusHaloSpread.toPx()
+                val innerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx)
+                val rimBrush = Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.96f),
+                    0.28f to rimLight.copy(alpha = 0.92f),
+                    0.55f to Color.White.copy(alpha = 0.68f),
+                    1f to rimLight.copy(alpha = 0.88f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+                val rimStroke = Stroke(width = strokePx)
+                val outerStep = spreadPx * 0.5f
+                val halo1Width = outerStep + 2.dp.toPx()
+                val halo2Width = outerStep + 1.dp.toPx()
+                val halo1Offset = outerStep * 0.45f
+                val halo2Offset = outerStep * 0.95f
+                val halo1Color = rimLight.copy(alpha = 0.24f)
+                val halo2Color = rimLight.copy(alpha = 0.11f)
+                onDrawBehind {
+                    drawRoundRect(
+                        color = halo2Color,
+                        topLeft = Offset(-halo2Offset, -halo2Offset),
+                        size = Size(size.width + halo2Offset * 2f, size.height + halo2Offset * 2f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx + halo2Offset),
+                        style = Stroke(width = halo2Width),
+                    )
+                    drawRoundRect(
+                        color = halo1Color,
+                        topLeft = Offset(-halo1Offset, -halo1Offset),
+                        size = Size(size.width + halo1Offset * 2f, size.height + halo1Offset * 2f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx + halo1Offset),
+                        style = Stroke(width = halo1Width),
+                    )
+                    drawRoundRect(
+                        brush = rimBrush,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = innerRadius,
+                        style = rimStroke,
+                    )
+                }
+            },
     )
 }
 
@@ -338,6 +380,21 @@ internal fun Modifier.glassTarget(): Modifier {
     }
 }
 
+/** Reports the exact painted artwork rectangle (excluding card focus-margin insets) to the dock ring. */
+@Composable
+internal fun Modifier.glassArtworkTarget(focused: State<Boolean>): Modifier {
+    val light = LocalLight.current ?: return this
+    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val isFocused = focused.value
+    LaunchedEffect(light, isFocused) {
+        if (isFocused) light.track(coordinates[0])
+    }
+    return onGloballyPositioned {
+        coordinates[0] = it
+        if (focused.value) light.track(it)
+    }
+}
+
 @Composable
 private fun Modifier.homeGlass(
     tracker: GlassLight,
@@ -369,19 +426,19 @@ private fun Modifier.homeGlass(
         val lipRadius = androidx.compose.ui.geometry.CornerRadius((corner.toPx() - lipInset).coerceAtLeast(0f))
         val lipStyle = Stroke(width = lipWidth)
         val peakAlpha = when {
-            opaqueRim -> .18f
-            clearRim -> .42f
-            else -> .34f
+            opaqueRim -> .20f
+            clearRim -> .50f
+            else -> .40f
         }
         val midAlpha = when {
-            opaqueRim -> .06f
-            clearRim -> .14f
-            else -> .10f
+            opaqueRim -> .08f
+            clearRim -> .18f
+            else -> .14f
         }
         val tailAlpha = when {
-            opaqueRim -> .10f
-            clearRim -> .26f
-            else -> .18f
+            opaqueRim -> .12f
+            clearRim -> .30f
+            else -> .24f
         }
         val rimStroke = Brush.linearGradient(
             0f to rimBase.copy(alpha = peakAlpha),
