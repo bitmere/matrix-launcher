@@ -94,9 +94,10 @@ internal class MatrixGlassSource {
         homeFrost = null
     }
 
-    fun restoreCachedStatic(key: GlassSourceKey, fade: Boolean): Boolean {
+    fun restoreCachedStatic(key: GlassSourceKey, fade: Boolean, requireFrost: Boolean = true): Boolean {
         val hit = cachedStatic ?: return false
         if (hit.key != key || hit.decoded.isRecycled || hit.blur.isRecycled) return false
+        if (requireFrost && (hit.blur.width != key.width || hit.blur.height != key.height)) return false
         val baked = hit.baked?.takeUnless { it.isRecycled }
         publish(key, hit.decoded, hit.blur, hit.analysis, hit.samples, fade = fade, baked = baked)
         return true
@@ -271,7 +272,8 @@ internal fun rememberMatrixReducedMotion(): Boolean {
 
 @Composable
 internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
-                                       fadeFrost: Boolean, picture: Bitmap? = null): MatrixGlassSource {
+                                       fadeFrost: Boolean, picture: Bitmap? = null,
+                                       needFrost: Boolean = true): MatrixGlassSource {
     val context = LocalContext.current.applicationContext
     val base = MaterialTheme.colorScheme.background.toArgb()
     val density = LocalDensity.current.density
@@ -343,7 +345,7 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             }
         }
     }
-    LaunchedEffect(uri, generation, source.size, density, base, capabilities.wallpaper, work) {
+    LaunchedEffect(uri, generation, source.size, density, base, capabilities.wallpaper, work, needFrost) {
         if (!source.work.accepts(work)) return@LaunchedEffect
         if (!capabilities.wallpaper || uri == null) {
             source.clear(); return@LaunchedEffect
@@ -356,9 +358,13 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
         val key = GlassSourceKey(uri, generation, width, height, source.size.width, source.size.height,
             density, GlassCrop(), HomeGlassPolicy.wallpaperRadiusDp(android.os.Build.VERSION.SDK_INT),
             base, GlassDim())
-        if (key == source.key && source.homeFrost != null) return@LaunchedEffect
+        val currentFrost = source.homeFrost
+        if (key == source.key && currentFrost != null &&
+            (!needFrost || (currentFrost.bitmap.width == key.width && currentFrost.bitmap.height == key.height))) {
+            return@LaunchedEffect
+        }
         // Fast path: returning from a Cinema backdrop back to the static wallpaper hits memory with zero I/O or blur.
-        if (picture == null && source.restoreCachedStatic(key, fade = fading)) {
+        if (picture == null && source.restoreCachedStatic(key, fade = fading, requireFrost = needFrost)) {
             if (fading && source.blurred?.previous != null) {
                 source.fraction.snapTo(0f)
                 wallpaperTiming?.frostReady()
@@ -429,11 +435,14 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             val prepared = withContext(Dispatchers.Default) {
                 val colors = ArtworkColor.ambientColors(bitmap.toDrawable(context.resources))
                 val analysis = WallpaperAnalysis.from(ArtworkPalette(colors[0], colors[1]))
-                val blur = wallpaperBlur(bitmap, key.width, key.height, key.sourceRadiusPx)
-                val samples = homeWallpaperMap(bitmap, blur, key)
+                // Skip expensive 2-pass CPU blur and pixel scan when Clear/Opaque glass is active.
+                val blur = if (needFrost) wallpaperBlur(bitmap, key.width, key.height, key.sourceRadiusPx)
+                else createBitmap(1, 1, Bitmap.Config.RGB_565)
+                val samples = if (needFrost) homeWallpaperMap(bitmap, blur, key)
+                else HomeWallpaperMap(key.displayWidth, key.displayHeight, key.dim, HomeWallpaperBounds.fromRaw(1, 1, intArrayOf(0), intArrayOf(0)))
                 DecodedWallpaper(bitmap, blur, analysis, samples, baked)
             }
-            if (picture == null && fileStamp != null) {
+            if (needFrost && picture == null && fileStamp != null) {
                 withContext(Dispatchers.IO) {
                     WallpaperHoldCache.saveFrost(context, key, fileStamp, prepared.blur, prepared.analysis, prepared.samples.frostBounds)
                 }

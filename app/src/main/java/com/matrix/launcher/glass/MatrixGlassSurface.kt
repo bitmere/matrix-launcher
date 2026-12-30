@@ -238,9 +238,15 @@ internal fun HomeDockGlass(
     }
 }
 
-/** Single flowing focus border that hugs the exact artwork bounds and glides purely on graphicsLayer. */
 @Composable
-private fun BoxScope.LightweightDockFocusRing(
+internal fun rememberGlassRimLight(): Color {
+    val ambientTint = LocalMatrixGlassSource.current?.takeIf { it.decoded != null }?.analysis?.tint
+    return remember(ambientTint) { luminousGlassLight(ambientTint) }
+}
+
+/** Single flowing focus border that hugs exact artwork bounds with zero overshoot on graphicsLayer. */
+@Composable
+internal fun BoxScope.LightweightDockFocusRing(
     tracker: GlassLight,
     rimLight: Color,
     scrolling: () -> Boolean,
@@ -252,14 +258,20 @@ private fun BoxScope.LightweightDockFocusRing(
     val posX = remember { Animatable(0f) }
     val posY = remember { Animatable(0f) }
     var snappedOnce by remember { mutableStateOf(false) }
+    val ringActive = tracker.hasFocus && tracker.hasTracked && snappedOnce
     val ringAlpha = animateFloatAsState(
-        if (tracker.hasFocus && tracker.hasTracked && snappedOnce) 1f else 0f,
-        if (motion) spring(stiffness = 420f, dampingRatio = 0.86f) else snap(),
+        if (ringActive) 1f else 0f,
+        if (motion) spring(stiffness = MatrixFocusMotion.stiffness, dampingRatio = MatrixFocusMotion.damping) else snap(),
         label = "Dock ring alpha",
     )
+    val ringScale = animateFloatAsState(
+        if (ringActive) MatrixLayout.cardFocusScale else 1f,
+        if (motion) spring(stiffness = MatrixFocusMotion.stiffness, dampingRatio = MatrixFocusMotion.damping) else snap(),
+        label = "Dock ring scale",
+    )
     val travel = if (motion) spring<Float>(
-        stiffness = 420f,
-        dampingRatio = 0.84f,
+        stiffness = MatrixFocusMotion.stiffness,
+        dampingRatio = MatrixFocusMotion.damping,
         visibilityThreshold = 0.25f,
     ) else snap()
     val scrollingNow by rememberUpdatedState(scrolling)
@@ -281,14 +293,14 @@ private fun BoxScope.LightweightDockFocusRing(
     if (!tracker.hasTracked || tracker.targetWidth <= 0f || tracker.targetHeight <= 0f) return
     val ringW = with(density) { (tracker.targetWidth + expandPx * 2f).coerceAtLeast(0f).toDp() }
     val ringH = with(density) { (tracker.targetHeight + expandPx * 2f).coerceAtLeast(0f).toDp() }
-    val focusScale = MatrixLayout.cardFocusScale
     Spacer(
         Modifier
             .size(ringW, ringH)
             .graphicsLayer {
                 alpha = if (snappedOnce) ringAlpha.value else 0f
-                scaleX = focusScale
-                scaleY = focusScale
+                val s = ringScale.value
+                scaleX = s
+                scaleY = s
                 translationX = posX.value - size.width * 0.5f
                 translationY = posY.value - size.height * 0.5f
             }
@@ -340,7 +352,7 @@ private fun BoxScope.LightweightDockFocusRing(
     )
 }
 
-private class GlassLight {
+internal class GlassLight {
     var hasFocus by mutableStateOf(false)
     var hasTracked by mutableStateOf(false)
     var parent: LayoutCoordinates? = null
@@ -362,7 +374,7 @@ private class GlassLight {
     }
 }
 
-private val LocalLight = staticCompositionLocalOf<GlassLight?> { null }
+internal val LocalLight = staticCompositionLocalOf<GlassLight?> { null }
 
 @Composable
 internal fun Modifier.glassTarget(): Modifier {
@@ -380,15 +392,10 @@ internal fun Modifier.glassTarget(): Modifier {
     }
 }
 
-/** Reports the exact painted artwork rectangle (excluding card focus-margin insets) to the dock ring. */
+/** Tracks the exact painted artwork rectangle synchronously on focus change (0-frame lag). */
 @Composable
-internal fun Modifier.glassArtworkTarget(focused: State<Boolean>): Modifier {
+internal fun Modifier.glassArtworkTarget(focused: State<Boolean>, coordinates: Array<LayoutCoordinates?>): Modifier {
     val light = LocalLight.current ?: return this
-    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val isFocused = focused.value
-    LaunchedEffect(light, isFocused) {
-        if (isFocused) light.track(coordinates[0])
-    }
     return onGloballyPositioned {
         coordinates[0] = it
         if (focused.value) light.track(it)

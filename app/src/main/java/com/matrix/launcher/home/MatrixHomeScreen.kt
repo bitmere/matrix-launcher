@@ -197,7 +197,8 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
         if (picture != null) "cinema:" + picture.generationId else wallpaper
     }
     val glassSource = rememberMatrixGlassSource(background, wallpaperGeneration,
-        fadeFrost = !reducedMotion, picture = picture)
+        fadeFrost = !reducedMotion, picture = picture,
+        needFrost = glassStyle == GlassSurfaceStyle.FROSTED)
     val inheritedCapabilities = LocalMatrixCapabilities.current
     val glassCapabilities = inheritedCapabilities.withWallpaperWork(glassSource.work).copy(
         motion = if (reducedMotion) MatrixMotionPolicy.REDUCED else inheritedCapabilities.motion)
