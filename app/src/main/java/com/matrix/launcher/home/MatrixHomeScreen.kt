@@ -188,6 +188,9 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     val reducedMotion = rememberMatrixReducedMotion()
     val focus = remember { kotlinx.coroutines.flow.MutableStateFlow<MediaCard?>(null) }
     val cinematic = remember(settingsSnapshot.revision) { repository.prefs.getBoolean(CINEMATIC_HOME, false) }
+    val glassStyle = remember(settingsSnapshot.revision) {
+        GlassSurfaceStyle.fromKey(repository.prefs.getString(MatrixPrefs.GLASS_STYLE, MatrixPrefs.GLASS_STYLE_DEFAULT))
+    }
     val cinema = rememberCinema(focus, cinematic, active = page == "home")
     val picture = cinema?.picture
     val background = remember(picture, wallpaper) {
@@ -212,7 +215,11 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
     }
     val latestClock by rememberUpdatedState(clock)
     val clockProvider = remember { { latestClock } }
-    CompositionLocalProvider(LocalMatrixGlassSource provides glassSource, LocalMatrixCapabilities provides glassCapabilities) {
+    CompositionLocalProvider(
+        LocalMatrixGlassSource provides glassSource,
+        LocalMatrixCapabilities provides glassCapabilities,
+        LocalMatrixGlassStyle provides glassStyle,
+    ) {
     CompositionLocalProvider(LocalMatrixSurfaceVisible provides (page == "home")) {
     MatrixHome(snapshot, loading, clockProvider, repository, page == "home", if (glassCapabilities.wallpaper) background else null, network, request.focusReset,
         cinema = displayedCinema, movieFocus = { focus.value = it },
@@ -266,7 +273,7 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         else -> when (page) {
                         // Home settings pages are data-driven: see matrixHomeSettingsPages
                         // in MatrixSettingsPages.kt. Only the dispatch lives here.
-                        "settings", "appearance", "idle-clock", "channels", "limits", "size", "about", "theme", "backup" -> {
+                        "settings", "appearance", "glass-style", "idle-clock", "channels", "limits", "size", "about", "theme", "backup" -> {
                             val def = matrixHomeSettingsPage(page)
                             if (def != null) MatrixSettingsPage(def, settingsScope)
                         }

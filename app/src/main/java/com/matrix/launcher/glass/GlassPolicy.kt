@@ -103,6 +103,18 @@ internal const val artworkPrimaryAlpha = 84
 internal const val artworkSecondaryAlpha = 65
 internal const val artworkEdgeAlpha = 30
 
+/** User-selectable surface look (Monet-style): Frosted blur, Clear translucent glass, or Opaque matte. */
+internal enum class GlassSurfaceStyle(val key: String, val label: String, val detail: String) {
+    FROSTED("frosted", "Frosted glass", "Pre-blurred static backdrop with a subtle hairline rim"),
+    CLEAR("clear", "Clear glass", "Translucent tinted glass with a crisp light edge"),
+    OPAQUE("opaque", "Opaque", "Solid matte surface for maximum speed on low-power TVs");
+
+    companion object {
+        fun fromKey(key: String?): GlassSurfaceStyle =
+            entries.firstOrNull { it.key == key } ?: FROSTED
+    }
+}
+
 /**
  * Solves Home chrome and text colors from measured bounds off the draw path. Uses
  * small color candidates and returns a solid pair when chrome bounds are unavailable.

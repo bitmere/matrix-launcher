@@ -7,7 +7,7 @@ internal object BackupSchema {
         "matrix_home_redirect", "matrix_home_key_filter", "matrix_gamepad_passthrough")
     private val sets = setOf("sources", "hidden_rows", "simkl_pins", "simkl_sections")
     private val strings = setOf("favorites", "row_order", "search_recent_queries", "last_search_provider",
-        "ai_provider", "ai_base_url", "media_title_app", "wallpaper_mode")
+        "ai_provider", "ai_base_url", "media_title_app", "wallpaper_mode", "glass_style")
     private val integers = mapOf("list_columns" to 3..6, "idle_clock_minutes" to 0..1440,
         "ai_result_count" to 5..100, "rotation_minutes" to 1..10080)
     fun type(key: String): String? = when {

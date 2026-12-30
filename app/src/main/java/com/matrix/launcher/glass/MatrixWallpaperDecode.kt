@@ -53,7 +53,8 @@ internal suspend fun decodeMatrixWallpaper(key: GlassSourceKey): Bitmap = FileIn
         if (decoded.allocationByteCount > GlassBudget.decodedBytes)
             throw OutOfMemoryError("Wallpaper decode exceeded the bounded source budget")
         coroutineContext.ensureActive()
-        val bitmap = createBitmap(width, height)
+        val targetConfig = if (android.graphics.Color.alpha(key.theme) == 255) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        val bitmap = createBitmap(width, height, targetConfig)
         check(bitmap.allocationByteCount <= GlassBudget.decodedBytes)
         val orientedWidth = if (swapped) decoded.height else decoded.width
         val orientedHeight = if (swapped) decoded.width else decoded.height
@@ -68,7 +69,7 @@ internal suspend fun decodeMatrixWallpaper(key: GlassSourceKey): Bitmap = FileIn
                 (height - scaledHeight) * key.crop.y + scaledHeight / 2f)
             if (flipped) scale(-1f, 1f)
             rotate(rotation.toFloat())
-            drawBitmap(decoded, null, RectF(-halfWidth, -halfHeight, halfWidth, halfHeight), Paint(Paint.FILTER_BITMAP_FLAG))
+            drawBitmap(decoded, null, RectF(-halfWidth, -halfHeight, halfWidth, halfHeight), Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
         }
         if (android.graphics.Color.alpha(key.theme) == 255) bitmap.setHasAlpha(false)
         bitmap

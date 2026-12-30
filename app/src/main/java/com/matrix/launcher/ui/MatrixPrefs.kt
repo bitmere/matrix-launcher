@@ -25,6 +25,7 @@ internal object MatrixPrefs {
     const val ROW_ORDER = "row_order"
     const val LIST_COLUMNS = "list_columns"
     const val IDLE_CLOCK_MINUTES = "idle_clock_minutes"
+    const val GLASS_STYLE = "glass_style"
     const val HOME_SEARCH_ENABLED = "home_search_enabled"
     const val HOME_LIVE_TV_ENABLED = "home_live_tv_enabled"
     const val HOME_LIVE_TV_ROWS_ENABLED = "home_live_tv_rows_enabled"
@@ -112,6 +113,7 @@ internal object MatrixPrefs {
     const val AI_RESULT_COUNT_DEFAULT = 12
     const val IDLE_CLOCK_DEFAULT = 0
     const val WALLPAPER_MODE_DEFAULT = "both"
+    const val GLASS_STYLE_DEFAULT = "frosted"
 
     /** Per-app card limit key, e.g. "row_limit:com.stremio.one". */
     @JvmStatic

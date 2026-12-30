@@ -1,6 +1,5 @@
 package com.matrix.launcher
 
-import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -32,7 +31,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -48,6 +46,8 @@ internal fun LayoutCoordinates.homeCrop(backdrop: MatrixBackdropState?): HomeCro
     return HomeCrop(offset.x, offset.y, offset.x + size.width, offset.y + size.height)
 }
 
+internal val LocalMatrixGlassStyle = staticCompositionLocalOf { GlassSurfaceStyle.FROSTED }
+
 /** Draws only a verified backdrop and tone together. A stale render uses an opaque backing. */
 @Composable
 internal fun HomeChrome(
@@ -60,17 +60,29 @@ internal fun HomeChrome(
     content: @Composable BoxScope.(HomeGlassPolicy.ChromeTone) -> Unit,
 ) {
     val toolbar = role == MatrixGlass.Role.Toolbar
+    val glassStyle = LocalMatrixGlassStyle.current
     val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
-    // Reserve full Liquid Glass strictly for the Favorites dock so Toolbar actions
+    // Reserve frosted Liquid Glass strictly for the Favorites dock so Toolbar actions
     // (Search / Live TV / Inputs / Settings) and NowPlaying render in <1 ms on TV GPUs.
     val shape = remember(corner) { RoundedCornerShape(corner) }
+    val fill = when (glassStyle) {
+        GlassSurfaceStyle.OPAQUE -> ToolbarOpaqueFill
+        GlassSurfaceStyle.CLEAR -> ToolbarClearFill
+        GlassSurfaceStyle.FROSTED -> ToolbarSurfaceFill
+    }
+    val rim = when (glassStyle) {
+        GlassSurfaceStyle.OPAQUE -> ToolbarOpaqueRim
+        GlassSurfaceStyle.CLEAR -> ToolbarClearRim
+        GlassSurfaceStyle.FROSTED -> ToolbarSurfaceRim
+    }
+    val rimWidth = if (glassStyle == GlassSurfaceStyle.CLEAR) 0.75.dp else 0.5.dp
     val light = remember { GlassLight() }
     LaunchedEffect(onTreatment) { onTreatment?.invoke(HeaderTreatment.SOLID) }
     Box(
         Modifier
             .clip(shape)
-            .background(ToolbarSurfaceFill)
-            .border(0.5.dp, ToolbarSurfaceRim, shape)
+            .background(fill)
+            .border(rimWidth, rim, shape)
             .onGloballyPositioned { light.parent = it }
             .onFocusChanged { light.hasFocus = it.hasFocus },
     ) {
@@ -86,6 +98,10 @@ private val ToolbarPillFill = Color.White.copy(alpha = 0.18f)
 private val ToolbarPillRim = Color.White.copy(alpha = 0.34f)
 private val ToolbarSurfaceFill = Color.Black.copy(alpha = 0.42f)
 private val ToolbarSurfaceRim = Color.White.copy(alpha = 0.16f)
+private val ToolbarClearFill = Color.Black.copy(alpha = 0.28f)
+private val ToolbarClearRim = Color.White.copy(alpha = 0.30f)
+private val ToolbarOpaqueFill = Color.Black.copy(alpha = 0.90f)
+private val ToolbarOpaqueRim = Color.White.copy(alpha = 0.14f)
 
 private val CleanToolbarTone = HomeGlassPolicy.ChromeTone(
     foreground = HomeGlassPolicy.white,
@@ -158,53 +174,6 @@ private fun rememberChromeTone(
     return if (map == null) null else solution.value
 }
 
-/** Requests a new raster only when the held source, relative crop or lens configuration changes. */
-@Composable
-private fun rememberToolbarWarp(
-    source: MatrixGlassSource?, crop: State<HomeCrop?>, backend: ToolbarWarpBackend?, cornerPx: Float, active: Boolean, quickActions: Boolean = true,
-): ToolbarWarpFrame? {
-    val prepared = remember(source) { mutableStateOf<ToolbarWarpFrame?>(null) }
-    val latestBackend by rememberUpdatedState(backend)
-    val latestCorner by rememberUpdatedState(cornerPx)
-    val activeNow by rememberUpdatedState(active)
-    val request = remember(source, crop, quickActions) {
-        computedStateOf {
-            val owner = source ?: return@computedStateOf null
-            val frost = owner.homeFrost ?: return@computedStateOf null
-            val key = frost.key
-            if (owner.size.width != key.displayWidth || owner.size.height != key.displayHeight) return@computedStateOf null
-            ToolbarWarpRequest(frost.publication, crop.value ?: return@computedStateOf null,
-                latestCorner, latestBackend ?: return@computedStateOf null, quickActions)
-        }
-    }
-    LaunchedEffect(source, request) {
-        if (source == null) return@LaunchedEffect
-        var preparedOnce = false
-        collectToolbarWarps({ request.value }, { pending ->
-            // Do not stall initial dock glass behind the scroll-settling debounce.
-            if (!pending.quickActions && preparedOnce) kotlinx.coroutines.delay(140)
-            source.prepareToolbar(pending).also { if (it != null) preparedOnce = true }
-        }, discard = { it.bitmap.recycle() },
-            canPrepare = { it.backend != ToolbarWarpBackend.AGSL || activeNow }) {
-            prepared.value = it
-        }
-    }
-    val currentRequest = request.value
-    return prepared.value?.takeIf { frame ->
-        frame.request == currentRequest || (
-            activeNow &&
-                currentRequest != null &&
-                source?.homeFrost != null &&
-                frame.request.crop == currentRequest.crop &&
-                frame.request.backend == currentRequest.backend &&
-                frame.request.cornerPx == currentRequest.cornerPx &&
-                frame.request.quickActions == currentRequest.quickActions &&
-                frame.request.publication.key.identity.startsWith("cinema:") &&
-                currentRequest.publication.key.identity.startsWith("cinema:")
-            )
-    }
-}
-
 @Composable
 internal fun HomeDockGlass(
     path: HeaderTreatment,
@@ -214,36 +183,31 @@ internal fun HomeDockGlass(
 ) {
     val source = LocalMatrixGlassSource.current
     val backdrop = LocalMatrixBackdrop.current
+    val glassStyle = LocalMatrixGlassStyle.current
     val colors = MaterialTheme.colorScheme
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val ambientTint = source?.takeIf { it.decoded != null }?.analysis?.tint
     val dockTint = HomeGlassPolicy.glassTint(colors.surface.toArgb(), ambientTint)
-    val fill = if (path == HeaderTreatment.FROST) {
-        Color(dockTint).copy(alpha = HomeGlassPolicy.dockTintAlpha)
-    } else {
-        Color(HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)).copy(alpha = .06f)
+    val useFrost = glassStyle == GlassSurfaceStyle.FROSTED && path == HeaderTreatment.FROST
+    val effectivePath = if (useFrost) HeaderTreatment.FROST else HeaderTreatment.SOLID
+    val fill = when (glassStyle) {
+        GlassSurfaceStyle.FROSTED -> if (useFrost) {
+            Color(dockTint).copy(alpha = HomeGlassPolicy.dockTintAlpha)
+        } else {
+            Color(HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)).copy(alpha = .06f)
+        }
+        GlassSurfaceStyle.CLEAR -> Color(dockTint).copy(alpha = 0.26f)
+        GlassSurfaceStyle.OPAQUE -> Color(dockTint).copy(alpha = 0.92f)
     }
     val preferred = colors.onSurface.toArgb()
     val fallback = GlassContrast.onBase(colors.surface.toArgb(), colors.background.toArgb())
-    val dockFrost = source?.homeFrost?.takeIf { path == HeaderTreatment.FROST }
+    val dockFrost = source?.homeFrost?.takeIf { useFrost }
     val dockChrome = remember(dockFrost) { dockFrost?.map?.chrome?.withDim(HomeGlassPolicy.chromeDim) }
     val dockTone = rememberChromeTone(
         dockChrome,
         crop, scrolling, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
     )
-    val visible = LocalMatrixSurfaceVisible.current
-    val cornerPx = with(LocalDensity.current) { MatrixGlass.toolbarCorner.toPx() }
-    // Keep the dock lens intact while an in-app dialog covers Home so color/refraction never shift or flash on return.
-    val backend = toolbarWarpBackend(LocalMatrixCapabilities.current.material, android.os.Build.VERSION.SDK_INT)
-        .takeIf { dockFrost != null }
-    val lens = rememberToolbarWarp(source, crop, backend, cornerPx, visible, quickActions = false)
-    val warpChrome = remember(lens) { lens?.samples?.withDim(HomeGlassPolicy.chromeDim) }
-    val warpTone = rememberChromeTone(
-        warpChrome,
-        crop, scrolling, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
-    )
-    val solved = if (lens != null && warpTone?.first == lens.request.crop) warpTone else dockTone
-    val rim = Color(solved?.second?.rim ?: preferred)
+    val rim = if (glassStyle == GlassSurfaceStyle.CLEAR) Color.White else Color(dockTone?.second?.rim ?: preferred)
     val light = remember { GlassLight() }
     val scrollingNow by rememberUpdatedState(scrolling)
     var dockCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -260,17 +224,20 @@ internal fun HomeDockGlass(
         }
     }
     val solidFill = Color(GlassContrast.contrastingBase(preferred))
-    val ambientGlass = path == HeaderTreatment.SOLID && source?.decoded == null &&
-        backdrop?.artworkEnabled == true && LocalMatrixCapabilities.current.material != MatrixMaterialQuality.CHEAP
+    val clearRim = glassStyle == GlassSurfaceStyle.CLEAR
+    val opaqueRim = glassStyle == GlassSurfaceStyle.OPAQUE
+    val drawRim = clearRim || opaqueRim || useFrost || (source?.decoded == null &&
+        backdrop?.artworkEnabled == true && LocalMatrixCapabilities.current.material != MatrixMaterialQuality.CHEAP)
     Box(modifier.onGloballyPositioned {
         dockCoordinates = it
         if (!scrollingNow()) crop.value = it.homeCrop(backdrop)
-    }.homeGlass(light, lens?.request?.backend?.treatment ?: path, crop, MatrixGlass.toolbarCorner,
-            fill, rim, shadow = true, warp = lens, ambientGlass = ambientGlass, fillForFrame = { size ->
-                homeChromeFrameFill(fill, solidFill, solved?.first, solved != null && !scrollingNow(), size)
+    }.homeGlass(light, effectivePath, crop, MatrixGlass.toolbarCorner,
+            fill, rim, drawRim = drawRim, clearRim = clearRim, fillForFrame = { size ->
+                if (useFrost) homeChromeFrameFill(fill, solidFill, dockTone?.first, dockTone != null && !scrollingNow(), size)
+                else fill
             }),
     ) {
-        // Keep the frosted Liquid Glass dock clean and skip per-frame animated FocusLight gradients on TV GPUs.
+        // Keep the Favorites dock clean and skip per-frame warp rasters and FocusLight gradients on TV GPUs.
         CompositionLocalProvider(LocalLight provides light) { content() }
     }
 }
@@ -315,76 +282,50 @@ private fun Modifier.homeGlass(
     corner: Dp,
     fill: Color,
     rim: Color,
-    shadow: Boolean = false,
-    warp: ToolbarWarpFrame? = null,
-    ambientGlass: Boolean = false,
+    drawRim: Boolean = false,
+    clearRim: Boolean = false,
     onTreatment: ((HeaderTreatment) -> Unit)? = null,
     fillForFrame: ((Size) -> Color)? = null,
 ): Modifier {
     val source = LocalMatrixGlassSource.current
-    val tier = LocalMatrixCapabilities.current.material
     val shape = remember(corner) { RoundedCornerShape(corner) }
-    // Drop-shadow Gaussian blur forces extra offscreen RenderTargets on every frame when
-    // FocusLight/QuickActionLens animate inside Toolbar/Dock; the directional Fresnel rim provides clean separation.
-    val shadowModifier = Modifier
     val currentFill by rememberUpdatedState(fill)
-    val currentWarp by rememberUpdatedState(warp)
     val currentOnTreatment by rememberUpdatedState(onTreatment)
     val currentFillForFrame by rememberUpdatedState(fillForFrame)
     val window = remember { RectF() }
-    val panel = remember { RectF() }
-    val warpPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
-    val display = if (path != HeaderTreatment.SOLID) source?.size ?: IntSize.Zero else IntSize.Zero
-    return then(shadowModifier).clip(shape)
+    val display = if (path == HeaderTreatment.FROST) source?.size ?: IntSize.Zero else IntSize.Zero
+    return clip(shape)
         .onGloballyPositioned { tracker.parent = it }
         .onFocusChanged { tracker.hasFocus = it.hasFocus }.drawWithCache {
-        panel.set(0f, 0f, size.width, size.height)
         val rimBase = rim.copy(alpha = 1f)
-        // Fade reflected light across the surface with a cached hairline Fresnel lip.
-        val reflection = Brush.radialGradient(
-            colors = listOf(Color.White.copy(alpha = if (rimBase == Color.Black) .045f else .095f), Color.Transparent),
-            center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.6f)
         val lipWidth = MatrixGlass.edgeWidth.toPx()
         val lipInset = lipWidth * 0.5f
         val lipSize = Size((size.width - lipWidth).coerceAtLeast(0f), (size.height - lipWidth).coerceAtLeast(0f))
         val lipRadius = androidx.compose.ui.geometry.CornerRadius((corner.toPx() - lipInset).coerceAtLeast(0f))
         val lipStyle = Stroke(width = lipWidth)
+        val peakAlpha = if (clearRim) .34f else if (rimBase == Color.Black) .10f else .22f
+        val tailAlpha = if (clearRim) .20f else if (rimBase == Color.Black) .06f else .12f
         val rimStroke = Brush.linearGradient(
-            0f to rimBase.copy(alpha = if (rimBase == Color.Black) .10f else .22f),
-            .30f to rimBase.copy(alpha = .04f),
-            .65f to Color.Transparent,
-            1f to rimBase.copy(alpha = if (rimBase == Color.Black) .06f else .12f),
+            0f to rimBase.copy(alpha = peakAlpha),
+            .35f to rimBase.copy(alpha = if (clearRim) .12f else .04f),
+            .65f to if (clearRim) rimBase.copy(alpha = .06f) else Color.Transparent,
+            1f to rimBase.copy(alpha = tailAlpha),
             start = Offset.Zero,
             end = Offset(size.width, size.height),
         )
         onDrawWithContent {
-            val activeWarp = currentWarp
             val frameFill = currentFillForFrame?.invoke(size) ?: currentFill
             val bounds = crop.value
             val frame = if (display.height > 0 && source != null && bounds != null) {
-                val ready = if (path == HeaderTreatment.FROST) source.blurred != null else activeWarp != null
-                drawHomeGlassFrame(path, ready, frameFill, drawFill = { drawRect(it) }) { displayed ->
-                    if (displayed != HeaderTreatment.FROST && activeWarp != null) {
-                        drawIntoCanvas {
-                            val blend = if (source.outgoing != null) source.fraction.value else 1f
-                            if (blend < 1f) {
-                                window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
-                                source.drawFrost(it.nativeCanvas, window)
-                            }
-                            warpPaint.alpha = (blend * 255).roundToInt()
-                            it.nativeCanvas.drawBitmap(activeWarp.bitmap, null, panel, warpPaint)
-                        }
-                    } else {
-                        window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
-                        drawIntoCanvas { source.drawFrost(it.nativeCanvas, window, transition = true) }
-                    }
+                drawHomeGlassFrame(path, source.blurred != null, frameFill, drawFill = { drawRect(it) }) {
+                    window.set(-bounds.left, -bounds.top, display.width - bounds.left, display.height - bounds.top)
+                    drawIntoCanvas { source.drawFrost(it.nativeCanvas, window, transition = true) }
                 }
             } else {
                 drawRect(frameFill)
                 HeaderTreatment.SOLID
             }
-            if (frame != HeaderTreatment.SOLID || ambientGlass) {
-                drawRect(reflection)
+            if (frame != HeaderTreatment.SOLID || drawRim) {
                 drawRoundRect(
                     brush = rimStroke,
                     topLeft = Offset(lipInset, lipInset),

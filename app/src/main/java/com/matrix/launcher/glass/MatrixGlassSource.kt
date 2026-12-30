@@ -491,15 +491,16 @@ internal fun bakeWallpaperDim(bitmap: Bitmap, dim: GlassDim): Bitmap? {
     if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
     if (bitmap.allocationByteCount > GlassBudget.decodedBytes) return null
     return runCatching {
-        val copy = createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val config = if (bitmap.hasAlpha()) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+        val copy = createBitmap(bitmap.width, bitmap.height, config)
         val buffer = Canvas(copy)
-        buffer.drawBitmap(bitmap, 0f, 0f, null)
-        val shade = Paint().apply {
+        buffer.drawBitmap(bitmap, 0f, 0f, Paint(Paint.DITHER_FLAG))
+        val shade = Paint(Paint.DITHER_FLAG).apply {
             shader = LinearGradient(0f, 0f, 0f, bitmap.height.toFloat(),
                 dim.stops, null, Shader.TileMode.CLAMP)
         }
         buffer.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), shade)
-        copy.setHasAlpha(false)
+        if (!bitmap.hasAlpha()) copy.setHasAlpha(false)
         copy
     }.getOrNull()
 }

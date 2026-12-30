@@ -37,14 +37,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.LocalContentColor
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -77,32 +71,14 @@ internal object MatrixControlStyle {
         colors.onSurface.copy(alpha = .36f))))
 }
 
-/** Only the focused, visible card draws the reflection. Keep older TVs idle after one pass. */
+private val StaticFocusRotation: State<Float> = mutableFloatStateOf(0f)
+
+/** Static luminous focus rim: eliminates ~84 full-screen redraws per D-pad click on TV GPUs. */
 @Composable
-internal fun rememberMatrixFocusRotation(focused: Boolean, enabled: Boolean = true): State<Float> {
-    val rotation = remember { Animatable(0f) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val visible = LocalMatrixSurfaceVisible.current
-    val motion = LocalMatrixCapabilities.current.transitions
-    val continuousLoop = enabled && LocalMatrixCapabilities.current.material == MatrixMaterialQuality.FULL
-    LaunchedEffect(focused, lifecycle, enabled, continuousLoop, visible, motion) {
-        if (!motion || !visible || !focused) rotation.snapTo(0f)
-        else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            rotation.snapTo(0f)
-            // Skip focus glow sweeps on cards the user passes rapidly with D-pad taps.
-            kotlinx.coroutines.delay(if (enabled) 160L else 80L)
-            // Constrained TVs share the short focus transition instead of redrawing for 1.8 s.
-            rotation.animateTo(if (enabled) 36f else 5f, tween(if (enabled) 1400 else 250, easing = LinearEasing))
-            // Keep non-FULL TV GPUs (e.g. Mali-G52 STATIC) idle after the initial settle sweep.
-            while (continuousLoop) {
-                kotlinx.coroutines.delay(5000)
-                rotation.animateTo(rotation.value + 180f, tween(9600, easing = LinearEasing))
-                if (rotation.value >= 360f) rotation.snapTo(rotation.value - 360f)
-            }
-        }
-    }
-    return rotation.asState()
-}
+internal fun rememberMatrixFocusRotation(
+    @Suppress("UNUSED_PARAMETER") focused: Boolean,
+    @Suppress("UNUSED_PARAMETER") enabled: Boolean = true,
+): State<Float> = StaticFocusRotation
 
 /** Cached artwork-coloured rim and soft outward plumes; no blur, bitmap or per-frame objects. */
 internal class MatrixGlassBorder(private val bounds: android.graphics.RectF, private val radius: Float,

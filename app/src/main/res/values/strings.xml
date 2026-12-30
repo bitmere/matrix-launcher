@@ -45,6 +45,8 @@
     </plurals>
     <string name="settings_idle_clock_title">Idle clock</string>
     <string name="settings_idle_clock_description">A low-brightness clock moves each minute to reduce static pixels.</string>
+    <string name="settings_glass_style_title">Glass style</string>
+    <string name="settings_glass_style_description">Choose how the Favorites dock and top bar render over your wallpaper. Clear and Opaque skip blur rendering for maximum speed.</string>
     <string name="settings_idle_clock_off">Off</string>
     <plurals name="settings_idle_clock_minutes">
         <item quantity="one">%1$d minute</item>

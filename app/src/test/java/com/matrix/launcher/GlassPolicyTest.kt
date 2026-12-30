@@ -115,6 +115,15 @@ class GlassPolicyTest {
         }
     }
 
+    @Test fun glassSurfaceStyleParsesKnownKeysAndFallsBackToFrosted() {
+        assertEquals(GlassSurfaceStyle.FROSTED, GlassSurfaceStyle.fromKey("frosted"))
+        assertEquals(GlassSurfaceStyle.CLEAR, GlassSurfaceStyle.fromKey("clear"))
+        assertEquals(GlassSurfaceStyle.OPAQUE, GlassSurfaceStyle.fromKey("opaque"))
+        assertEquals(GlassSurfaceStyle.FROSTED, GlassSurfaceStyle.fromKey(null))
+        assertEquals(GlassSurfaceStyle.FROSTED, GlassSurfaceStyle.fromKey("unknown"))
+        assertEquals(GlassSurfaceStyle.entries.size, GlassSurfaceStyle.entries.map { it.key }.toSet().size)
+    }
+
     @Test fun glassTintBlendsAmbientWallpaperHueIntoNeutralBase() {
         val primary = 0xff4d9fff.toInt()
         val neutral = HomeGlassPolicy.neutralTint(primary)
