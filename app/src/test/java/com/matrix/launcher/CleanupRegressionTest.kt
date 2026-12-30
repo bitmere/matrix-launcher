@@ -42,6 +42,7 @@ class CleanupRegressionTest {
     }
 
     @Test fun aotOptimizationHelpersFilterPackagesAndParseStatus() {
+        assertTrue(AotOptimizationManager.isTrackedPackage("com.matrix.launcher"))
         assertTrue(AotOptimizationManager.isTrackedPackage("com.stremio.one"))
         assertTrue(AotOptimizationManager.isTrackedPackage("com.nuvio.tv"))
         assertFalse(AotOptimizationManager.isTrackedPackage("com.example.other"))

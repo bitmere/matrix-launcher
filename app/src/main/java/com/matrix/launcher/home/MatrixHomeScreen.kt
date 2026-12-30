@@ -291,9 +291,10 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                             var aotStatus by remember { mutableStateOf("Checking DEX status…") }
                             var compiling by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) {
+                                val m = AotOptimizationManager.checkStatus(context, context.packageName)
                                 val s = AotOptimizationManager.checkStatus(context, "com.stremio.one")
                                 val n = AotOptimizationManager.checkStatus(context, "com.nuvio.tv")
-                                aotStatus = "Stremio: $s · Nuvio: $n"
+                                aotStatus = "Matrix: $m · Stremio: $s · Nuvio: $n"
                             }
                             SettingsPage(stringResource(R.string.settings_aot_title),
                                 stringResource(R.string.settings_aot_description),

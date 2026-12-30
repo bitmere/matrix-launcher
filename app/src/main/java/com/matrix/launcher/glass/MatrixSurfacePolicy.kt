@@ -30,8 +30,8 @@ internal fun dialogBlurEnabled(tier: MatrixMaterialQuality, supported: Boolean) 
     tier == MatrixMaterialQuality.FULL && supported
 
 internal object MatrixFocusMotion {
-    const val stiffness = 600f
-    const val damping = 1f
+    const val stiffness = 360f
+    const val damping = 0.92f
     const val threshold = .00075f
     fun target(focused: Boolean, pressed: Boolean, focusedScale: Float) =
         if (pressed || !focused) 1f else focusedScale

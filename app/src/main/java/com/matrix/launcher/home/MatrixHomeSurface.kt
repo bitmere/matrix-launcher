@@ -503,7 +503,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         if (title != name) title = name
                                                     },
                                                     modifier = Modifier.glassTarget().focusRequester(itemRequester),
-                                                    onLongClick = { appHold(app) }, showTitle = false,
+                                                    onLongClick = { appHold(app) }, showTitle = false, showFocusBorder = false,
                                                     artworkBounds = if (inspection != null && index == 0) {
                                                         { inspection.firstFavoriteBounds = it }
                                                     } else null) { appClick(app) }
@@ -520,7 +520,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                             }
                                             if (!(loading && favorites.isEmpty())) item(key = editFavoritesKey, contentType = "action") {
                                                 MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
-                                                    modifier = Modifier.glassTarget().focusRequester(editFavRequester)) {
+                                                    modifier = Modifier.glassTarget().focusRequester(editFavRequester), showFocusBorder = false) {
                                                     focusedRow = favoritesKey
                                                     focusedCard.index = favorites.size
                                                     focusedFavRef.id = editFavoritesKey

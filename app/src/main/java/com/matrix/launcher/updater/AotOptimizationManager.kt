@@ -22,11 +22,48 @@ internal object AotOptimizationManager {
     private val compilation = Mutex()
     private val pending = mutableSetOf<String>()
     private val keyPairLock = Any()
-    private val STATUS_REGEX = Regex("""status=([a-zA-Z0-9_-]+)""")
+    private val STATUS_REGEX = Regex("""\[status=([a-zA-Z0-9_-]+)\]""")
     val TRACKED_PACKAGES = mapOf(
+        "com.matrix.launcher" to "Matrix Launcher",
         "com.stremio.one" to "Stremio",
         "com.nuvio.tv" to "Nuvio"
     )
+    private val selfCompileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+        Log.w("MatrixAot", "Background self AOT compile failed", error)
+    })
+
+    @JvmStatic
+    fun scheduleSelfCompileAsync(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        selfCompileScope.launch {
+            compileSelfIfNeeded(app, force)
+        }
+    }
+
+    /** Auto-compiles Matrix Launcher to AOT speed mode once per updated version when local ADB is authorized. */
+    suspend fun compileSelfIfNeeded(context: Context, force: Boolean = false) = withContext(Dispatchers.IO) {
+        val pkg = context.packageName
+        if (pkg !in TRACKED_PACKAGES) return@withContext
+        val prefs = context.getSharedPreferences(MatrixPrefs.FILE, Context.MODE_PRIVATE)
+        val versionCode = runCatching {
+            val info = context.packageManager.getPackageInfo(pkg, 0)
+            if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        }.getOrDefault(-1L)
+        if (!force && versionCode > 0L && prefs.getLong(MatrixPrefs.AOT_SELF_LAST_VERSION, -1L) == versionCode) {
+            return@withContext
+        }
+        val status = checkStatus(context, pkg)
+        if (status == "speed" || status == "speed-profile") {
+            if (versionCode > 0L) prefs.edit().putLong(MatrixPrefs.AOT_SELF_LAST_VERSION, versionCode).apply()
+            return@withContext
+        }
+        if (status == "unauthorized / offline") return@withContext
+        val result = compilePackage(context, pkg)
+        if (result.isSuccess && (result.getOrNull()?.contains("Success") == true || result.getOrNull()?.isBlank() == true)) {
+            if (versionCode > 0L) prefs.edit().putLong(MatrixPrefs.AOT_SELF_LAST_VERSION, versionCode).apply()
+            Log.i("MatrixAot", "Auto-compiled $pkg (v$versionCode) to AOT speed mode")
+        }
+    }
 
     private fun getKeyPair(context: Context): AdbKeyPair = synchronized(keyPairLock) {
         val priv = File(context.filesDir, "matrix_adbkey")

@@ -27,6 +27,12 @@ internal fun MatrixWallpaperScreen(page: String, repository: ComposeHomeReposito
             SettingAction("Choose saved wallpaper", "Browse imported pictures and saved Commons landscapes") { push("wallpaper-gallery") },
             SettingAction("Source · ${prefs.getString("wallpaper_mode", "both")}", "Use pictures or the focused artwork's ambient color", id = "wallpaper-source") { push("wallpaper-source") },
             SettingAction("Next wallpaper", role = MatrixControlRole.Action) { if (!busy) save { putLong("wallpaper_changed", 0) } },
+            SettingAction(
+                "Shuffle wallpapers",
+                if (prefs.getBoolean(MatrixPrefs.WALLPAPER_SHUFFLE, true)) "On · Picks a random image on each rotation" else "Off · Cycles through saved images in order",
+                checked = prefs.getBoolean(MatrixPrefs.WALLPAPER_SHUFFLE, true),
+                id = "wallpaper-shuffle",
+            ) { save { putBoolean(MatrixPrefs.WALLPAPER_SHUFFLE, !prefs.getBoolean(MatrixPrefs.WALLPAPER_SHUFFLE, true)) } },
             SettingAction("Rotate · ${prefs.getInt("rotation_minutes", 30)} minutes", id = "wallpaper-interval") { push("wallpaper-interval") },
             SettingAction("Daily Commons downloads", "Featured landscapes; no account or API key. Checks while the launcher is visible, at most once daily.", checked = prefs.getBoolean("commons_enabled", false)) { save { putBoolean("commons_enabled", !prefs.getBoolean("commons_enabled", false)) } },
             SettingAction("Download landscapes", prefs.getString("commons_status", null) ?: "Adds up to five pictures; retains saved images when offline", MatrixControlRole.Action) {

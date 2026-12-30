@@ -4,7 +4,7 @@ package com.matrix.launcher
 internal object BackupSchema {
     private val booleans = setOf("safe_mode", "home_search_enabled", "simkl_home_enabled", "search_catalog_enabled",
         "search_simkl_enabled", "search_tmdb_enabled", "ai_web_search", "ai_discovery_enabled", "commons_enabled",
-        "matrix_home_redirect", "matrix_home_key_filter", "matrix_gamepad_passthrough")
+        "matrix_home_redirect", "matrix_home_key_filter", "matrix_gamepad_passthrough", "wallpaper_shuffle")
     private val sets = setOf("sources", "hidden_rows", "simkl_pins", "simkl_sections")
     private val strings = setOf("favorites", "row_order", "search_recent_queries", "last_search_provider",
         "ai_provider", "ai_base_url", "media_title_app", "wallpaper_mode", "glass_style")

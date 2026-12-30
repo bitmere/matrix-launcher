@@ -88,8 +88,15 @@ final class PersonalWallpapers {
         if (files.isEmpty()) return null;
         File selected = null; for (File f : files) if (f.getAbsolutePath().equals(old)) selected = f;
         if (selected != null && !next && System.currentTimeMillis() < due) return selected;
-        List<File> choices = new ArrayList<>(files); if (choices.size() > 1) choices.remove(selected);
-        selected = choices.get(new Random().nextInt(choices.size()));
+        boolean shuffle = prefs.getBoolean("wallpaper_shuffle", true);
+        if (shuffle) {
+            List<File> choices = new ArrayList<>(files);
+            if (choices.size() > 1) choices.remove(selected);
+            selected = choices.get(new Random().nextInt(choices.size()));
+        } else {
+            int currentIndex = selected != null ? files.indexOf(selected) : -1;
+            selected = files.get((currentIndex + 1) % files.size());
+        }
         prefs.edit().putString("wallpaper_current", selected.getAbsolutePath())
                 .putLong("wallpaper_changed", System.currentTimeMillis()).apply();
         return selected;

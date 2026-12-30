@@ -359,8 +359,14 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
         if (key == source.key && source.homeFrost != null) return@LaunchedEffect
         // Fast path: returning from a Cinema backdrop back to the static wallpaper hits memory with zero I/O or blur.
         if (picture == null && source.restoreCachedStatic(key, fade = fading)) {
-            source.fraction.snapTo(1f)
-            wallpaperTiming?.frostReady()
+            if (fading && source.blurred?.previous != null) {
+                source.fraction.snapTo(0f)
+                wallpaperTiming?.frostReady()
+                animateWallpaperFade(source)
+            } else {
+                source.fraction.snapTo(1f)
+                wallpaperTiming?.frostReady()
+            }
             return@LaunchedEffect
         }
         val sourceChanged = !source.matchesSource(uri, generation)
@@ -444,27 +450,31 @@ internal fun rememberMatrixGlassSource(uri: String?, generation: Long,
             source.publish(key, result.bitmap, result.blur, result.analysis, result.samples, fading, baked = result.baked)
             wallpaperTiming?.frostReady()
             if (source.blurred?.previous != null) {
-                try {
-                    // Bound progress per displayed frame so a slow texture upload cannot skip the blend.
-                    var last = withFrameNanos { it }
-                    var elapsedMs = 0f
-                    while (elapsedMs < 280f) {
-                        val now = withFrameNanos { it }
-                        elapsedMs += ((now - last) / 1_000_000f).coerceIn(0f, 80f)
-                        last = now
-                        val progress = (elapsedMs / 280f).coerceAtMost(1f)
-                        source.fraction.snapTo(progress * progress * (3f - 2f * progress))
-                    }
-                } finally {
-                    source.dropPreviousFrost()
-                    source.fraction.snapTo(1f)
-                }
+                animateWallpaperFade(source)
             } else {
                 source.fraction.snapTo(1f)
             }
         }
     }
     return source
+}
+
+/** Frame-paced cubic dissolve so wallpaper/Cinema swaps flow smoothly even if one upload lags. */
+private suspend fun animateWallpaperFade(source: MatrixGlassSource, durationMs: Float = 380f) {
+    try {
+        var last = withFrameNanos { it }
+        var elapsedMs = 0f
+        while (elapsedMs < durationMs) {
+            val now = withFrameNanos { it }
+            elapsedMs += ((now - last) / 1_000_000f).coerceIn(0f, 50f)
+            last = now
+            val progress = (elapsedMs / durationMs).coerceAtMost(1f)
+            source.fraction.snapTo(progress * progress * (3f - 2f * progress))
+        }
+    } finally {
+        source.dropPreviousFrost()
+        source.fraction.snapTo(1f)
+    }
 }
 
 internal fun pressureRecoveryWaitMs(attempt: Int, recentRecoveries: Int): Long =

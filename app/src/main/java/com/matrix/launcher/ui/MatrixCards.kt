@@ -186,6 +186,7 @@ internal object MatrixCardDefaults {
 internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, width: Dp,
                            onFocus: (String, Int) -> Unit, modifier: Modifier = Modifier,
                            onLongClick: (() -> Unit)? = null, showTitle: Boolean = true,
+                           showFocusBorder: Boolean = true,
                            artworkBounds: ((LayoutCoordinates) -> Unit)? = null, onClick: () -> Unit) {
     val art by rememberMatrixBanner(app.id, repository)
     val artBitmap = remember(art) { art?.first?.asImageBitmap() }
@@ -203,7 +204,7 @@ internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, wi
         colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
         scale = MatrixCardDefaults.scale(),
         image = {
-            MatrixArtwork(16f / 9f, focused, palette = palette, artworkBounds = artworkBounds) {
+            MatrixArtwork(16f / 9f, focused, palette = palette, artworkBounds = artworkBounds, showFocusBorder = showFocusBorder) {
                 if (artBitmap != null) Image(artBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else Image(painterResource(R.drawable.ic_apps), null, Modifier.size(32.dp))
             }
@@ -234,12 +235,12 @@ internal fun matrixActionCardTone(focused: Boolean, colors: ColorScheme): HomeGl
         colors.surfaceVariant.toArgb(), colors.background.toArgb())
 
 @Composable
-internal fun MatrixActionCard(title: String, icon: Int, width: Dp, click: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit = {}) {
+internal fun MatrixActionCard(title: String, icon: Int, width: Dp, click: () -> Unit, modifier: Modifier = Modifier, showFocusBorder: Boolean = true, onFocus: () -> Unit = {}) {
     val focused = remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
     ClassicCard(onClick = click, interactionSource = interaction, modifier = modifier.matrixFocusScale(interaction).width(width).onFocusChanged { focused.value = it.isFocused; if (it.isFocused) onFocus() }, scale = MatrixCardDefaults.scale(),
-        image = { MatrixArtwork(16f / 9f, focused, fill = surfaceColor) {
+        image = { MatrixArtwork(16f / 9f, focused, fill = surfaceColor, showFocusBorder = showFocusBorder) {
             FocusAwareActionContent(title, icon, focused)
         } }, title = {}, colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border())
 }
@@ -708,6 +709,7 @@ private fun rememberCardBadgeTones(colors: ColorScheme): CardBadgeTones {
 private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modifier = Modifier, sourceAspect: Float = ratio,
                           palette: ArtworkPalette? = null, artworkBounds: ((LayoutCoordinates) -> Unit)? = null,
                           fill: Color = MaterialTheme.colorScheme.surfaceVariant,
+                          showFocusBorder: Boolean = true,
                           content: @Composable BoxScope.() -> Unit) {
     val shape = MatrixCardDefaults.artworkShape
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -725,7 +727,14 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
                     bounds.width.roundToInt().coerceIn(0, width), bounds.height.roundToInt().coerceIn(0, height)))
                 layout(width, height) { artwork.placeRelative((width - artwork.width) / 2, (height - artwork.height) / 2) }
             }, contentAlignment = Alignment.Center) {
-        ArtworkFocusPair(focused, borderHolder, palette, fallbackPalette) {
+        if (showFocusBorder) {
+            ArtworkFocusPair(focused, borderHolder, palette, fallbackPalette) {
+                Box(Modifier.fillMaxSize()
+                    .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
+                    .clip(shape).background(fill),
+                    contentAlignment = Alignment.Center, content = content)
+            }
+        } else {
             Box(Modifier.fillMaxSize()
                 .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
                 .clip(shape).background(fill),
@@ -746,16 +755,11 @@ private fun BoxScope.ArtworkFocusPair(
     val isFocused = focused.value
     val outline = animateFloatAsState(
         if (isFocused) 1f else 0f,
-        if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
+        if (capabilities.transitions) spring(stiffness = 360f, dampingRatio = 0.90f) else snap(),
         label = "artwork focus",
     )
-    val lastActivePalette = remember { mutableStateOf<ArtworkPalette?>(null) }
-    val resolvedPalette = palette
-        ?: if (isFocused) (MatrixAppearance.palette ?: lastActivePalette.value ?: fallbackPalette)
-        else (lastActivePalette.value ?: fallbackPalette)
-    if (isFocused) {
-        SideEffect { lastActivePalette.value = resolvedPalette }
-    }
+    // Keep one stable palette from frame 0 so the border never flashes hue 90ms after landing.
+    val resolvedPalette = palette ?: fallbackPalette
     ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = true)
     content()
     ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = false)
