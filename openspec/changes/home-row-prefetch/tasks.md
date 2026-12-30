@@ -1,0 +1,4 @@
+- [x] Record the installed baseline and compare Down with Up.
+- [x] Adjust Home cache windows, share caption styles and guard replacement focus jobs.
+- [x] Run focused tests and verify caption alignment, rapid reversals and held keys.
+- [x] Compare repeated TV runs with the same content, settings and compilation state. Check horizontal scrolling, memory and cold start before accepting the tradeoff.

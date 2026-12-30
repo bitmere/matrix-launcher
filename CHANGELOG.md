@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.12 — stable
+
+- Card borders now fade and scale together when you move between Favorites, movies, shows and Live TV.
+- Left and Right stay within the current row, including rows with a single card. Held Up and Down presses resume after scrolling settles.
+- Home prepares upcoming rows earlier and avoids drawing hidden focus borders.
+
 ## 3.5.11 — stable
 
 - **Restore smooth glowing per-card focus borders across Favorites and media rows**:

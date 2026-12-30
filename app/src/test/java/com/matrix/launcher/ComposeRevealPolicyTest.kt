@@ -9,6 +9,8 @@ import kotlin.math.roundToInt
 class ComposeRevealPolicyTest {
     @Test fun repeatBackpressureOnlyAppliesToHeldKeysDuringScroll() {
         assertTrue(ComposeRevealPolicy.deferRepeat(3, true))
+        assertTrue(ComposeRevealPolicy.deferRepeat(1, scrolling = false, movingFocus = true))
+        assertEquals(false, ComposeRevealPolicy.deferRepeat(0, scrolling = true, movingFocus = true))
         assertEquals(false, ComposeRevealPolicy.deferRepeat(0, true))
         assertEquals(false, ComposeRevealPolicy.deferRepeat(3, false))
     }
