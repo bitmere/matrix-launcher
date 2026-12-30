@@ -109,10 +109,10 @@ private suspend fun Context.decodeLandscape(uri: String, width: Int): Bitmap? {
     val cropWidth = minOf(bitmap.width, bitmap.height * 16 / 9)
     val cropHeight = cropWidth * 9 / 16
     // Shade once before sampling contrast. Never paint into Coil's shared bitmap.
-    val output = createBitmap(cropWidth, cropHeight)
+    val output = createBitmap(cropWidth, cropHeight, Bitmap.Config.RGB_565)
     val canvas = Canvas(output)
-    canvas.drawBitmap(bitmap, (cropWidth - bitmap.width) / 2f, (cropHeight - bitmap.height) / 2f, null)
-    val shade = Paint().apply {
+    canvas.drawBitmap(bitmap, (cropWidth - bitmap.width) / 2f, (cropHeight - bitmap.height) / 2f, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+    val shade = Paint(Paint.DITHER_FLAG).apply {
         shader = LinearGradient(0f, 0f, cropWidth * .58f, 0f,
             0x99000000.toInt(), android.graphics.Color.TRANSPARENT, Shader.TileMode.CLAMP)
     }

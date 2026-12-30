@@ -11,6 +11,7 @@ private fun matrixRouteLabel(route: String): String = when (route) {
     "channels" -> "Home channels"
     "sources" -> "App channels"
     "appearance" -> "Appearance"
+    "glass-style" -> "Glass style"
     "size" -> "Card size"
     "theme" -> "Theme"
     "backup" -> "Backup"

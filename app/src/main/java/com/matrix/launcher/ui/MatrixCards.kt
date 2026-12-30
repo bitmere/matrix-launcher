@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -748,45 +749,47 @@ private fun BoxScope.ArtworkFocusPair(
         if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
         label = "artwork focus",
     )
-    val rotation = rememberMatrixFocusRotation(isFocused, capabilities.animations)
-    ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = true)
+    val lastActivePalette = remember { mutableStateOf<ArtworkPalette?>(null) }
+    val resolvedPalette = palette
+        ?: if (isFocused) (MatrixAppearance.palette ?: lastActivePalette.value ?: fallbackPalette)
+        else (lastActivePalette.value ?: fallbackPalette)
+    if (isFocused) {
+        SideEffect { lastActivePalette.value = resolvedPalette }
+    }
+    ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = true)
     content()
-    ArtworkFocusLayer(focused, outline, rotation, borderHolder, palette, fallbackPalette, glow = false)
+    ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = false)
 }
 
 @Composable
 private fun BoxScope.ArtworkFocusLayer(
-    focused: State<Boolean>,
     outline: State<Float>,
-    rotation: State<Float>,
     borderHolder: MatrixGlassBorderHolder,
-    palette: ArtworkPalette?,
-    fallbackPalette: ArtworkPalette,
+    palette: ArtworkPalette,
     glow: Boolean,
 ) {
-    val lastActivePalette = remember { arrayOfNulls<ArtworkPalette>(1) }
-    val useAgslGlow = LocalMatrixCapabilities.current.material == MatrixMaterialQuality.FULL
-    Spacer(Modifier.matchParentSize().drawBehind {
-        val isFocused = focused.value
-        val alpha = outline.value.coerceIn(0f, 1f)
-        if (alpha <= 0f) {
-            if (!isFocused) lastActivePalette[0] = null
-            return@drawBehind
-        }
-        val offset = MatrixLayout.focusOutlineOffset.toPx()
-        val activePalette = palette ?: if (isFocused) MatrixAppearance.palette else lastActivePalette[0]
-        if (isFocused && activePalette != null) lastActivePalette[0] = activePalette
-        val glowPalette = activePalette ?: fallbackPalette
-        borderHolder.resolve(
-            size.width, size.height, offset, MatrixLayout.cardCorner.toPx() + offset,
-            MatrixLayout.focusOutlineWidth.toPx(), MatrixLayout.focusHaloSpread.toPx(), glowPalette,
-        )?.let { reflection ->
-            drawIntoCanvas {
-                if (glow) reflection.drawGlow(it.nativeCanvas, rotation.value, alpha, useAgslGlow = useAgslGlow)
-                else reflection.draw(it.nativeCanvas, rotation.value, alpha)
+    // Drive focus fade strictly via compositor alpha (graphicsLayer) so HWUI records the static
+    // halo/rim once instead of re-rasterizing SweepGradient strokes on every spring tick.
+    Spacer(
+        Modifier
+            .matchParentSize()
+            .graphicsLayer { alpha = outline.value.coerceIn(0f, 1f) }
+            .drawWithCache {
+                val offset = MatrixLayout.focusOutlineOffset.toPx()
+                val reflection = borderHolder.resolve(
+                    size.width, size.height, offset, MatrixLayout.cardCorner.toPx() + offset,
+                    MatrixLayout.focusOutlineWidth.toPx(), MatrixLayout.focusHaloSpread.toPx(), palette,
+                )
+                onDrawBehind {
+                    if (reflection != null) {
+                        drawIntoCanvas {
+                            if (glow) reflection.drawGlow(it.nativeCanvas, 0f, 1f, useAgslGlow = false)
+                            else reflection.draw(it.nativeCanvas, 0f, 1f)
+                        }
+                    }
+                }
             }
-        }
-    })
+    )
 }
 
 private val ISO_DATE_REGEX = Regex("""\b(\d{4}-\d{2}-\d{2})\b""")

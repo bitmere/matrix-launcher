@@ -89,7 +89,7 @@ internal object WallpaperHoldCache {
         }
         val options = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         val bitmap = BitmapFactory.decodeFile(image.absolutePath, options) ?: return null
         if (bitmap.width <= 0 || bitmap.height <= 0) {
