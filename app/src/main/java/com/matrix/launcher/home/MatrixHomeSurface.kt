@@ -485,8 +485,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                             rowRequester = dockEntry,
                                             restoreChild = false,
                                             isLastRow = contentRows.isEmpty(),
-                                            cacheWindow = dockCache,
-                                            ownFocusRing = false) { slotWidth ->
+                                            cacheWindow = dockCache) { slotWidth ->
                                             itemsIndexed(favorites, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app ->
                                                 val itemRequester = if (index == 0) initialFocus else remember(app.id) { FocusRequester() }
                                                 DisposableEffect(app.id, itemRequester) {
@@ -504,7 +503,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         if (title != name) title = name
                                                     },
                                                     modifier = Modifier.focusRequester(itemRequester),
-                                                    onLongClick = { appHold(app) }, showTitle = false, showFocusBorder = false,
+                                                    onLongClick = { appHold(app) }, showTitle = false,
                                                     artworkBounds = if (inspection != null && index == 0) {
                                                         { inspection.firstFavoriteBounds = it }
                                                     } else null) { appClick(app) }
@@ -521,7 +520,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                             }
                                             if (!(loading && favorites.isEmpty())) item(key = editFavoritesKey, contentType = "action") {
                                                 MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
-                                                    modifier = Modifier.focusRequester(editFavRequester), showFocusBorder = false) {
+                                                    modifier = Modifier.focusRequester(editFavRequester)) {
                                                     focusedRow = favoritesKey
                                                     focusedCard.index = favorites.size
                                                     focusedFavRef.id = editFavoritesKey
@@ -773,7 +772,6 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                     onLongClick = if (isSeeAll) null else ({ hold(card) }),
                     reserveMetaLine = reserveMeta,
                     reserveSummaryLine = reserveSummary,
-                    showFocusBorder = false,
                     home = remember(rowViewportHeight, rowScrolling, bounds) {
                         HomeMediaCardLayout(rowViewportHeight, { null }, rowScrolling, bounds)
                     }) { click(card) }
