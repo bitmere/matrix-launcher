@@ -87,6 +87,8 @@ internal object MatrixPrefs {
     const val WALLPAPER_CURRENT = "wallpaper_current"
     const val WALLPAPER_CHANGED = "wallpaper_changed"
     const val ROTATION_MINUTES = "rotation_minutes"
+    const val WALLPAPER_SHUFFLE = "wallpaper_shuffle"
+    const val AOT_SELF_LAST_VERSION = "aot_self_last_version"
     const val WALLPAPER_RSS_URL = "wallpaper_rss_url"
     const val WALLPAPER_API_PROVIDER = "wallpaper_api_provider"
     const val WALLPAPER_API_KEY = "wallpaper_api_key"

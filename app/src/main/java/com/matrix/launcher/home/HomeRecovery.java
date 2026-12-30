@@ -232,6 +232,9 @@ public final class HomeRecovery extends BroadcastReceiver {
             PendingResult pending = goAsync();
             Context app = context.getApplicationContext();
             boolean allowCycle = !Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action);
+            if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+                AotOptimizationManager.scheduleSelfCompileAsync(app, true);
+            }
             REPAIRS.execute(() -> {
                 try {
                     if (enabled(app)) ensureScreenWatcher(app);

@@ -1,6 +1,7 @@
 package com.matrix.launcher
 
 import android.graphics.RectF
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -31,13 +32,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal fun LayoutCoordinates.homeCrop(backdrop: MatrixBackdropState?): HomeCrop {
@@ -48,7 +48,29 @@ internal fun LayoutCoordinates.homeCrop(backdrop: MatrixBackdropState?): HomeCro
 
 internal val LocalMatrixGlassStyle = staticCompositionLocalOf { GlassSurfaceStyle.FROSTED }
 
-/** Draws only a verified backdrop and tone together. A stale render uses an opaque backing. */
+/**
+ * Turns raw wallpaper/image ambient color into a clean, high-key specular light tint.
+ * Caps saturation and lifts brightness so warm wallpapers cast subtle golden glass light
+ * instead of turning the whole surface muddy orange or brown.
+ */
+private fun luminousGlassLight(ambientArgb: Int?): Color {
+    if (ambientArgb == null) return Color.White
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(ambientArgb, hsv)
+    hsv[1] = hsv[1].coerceAtMost(0.42f)
+    hsv[2] = hsv[2].coerceAtLeast(0.92f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+@Composable
+private fun unifiedGlassFill(glassStyle: GlassSurfaceStyle, useFrost: Boolean, colors: androidx.tv.material3.ColorScheme): Color =
+    when (glassStyle) {
+        GlassSurfaceStyle.FROSTED -> if (useFrost) Color.Black.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.34f)
+        GlassSurfaceStyle.CLEAR -> Color.Black.copy(alpha = 0.22f)
+        GlassSurfaceStyle.OPAQUE -> Color(HomeGlassPolicy.neutralTint(colors.surface.toArgb())).copy(alpha = 0.92f)
+    }
+
+/** Unified Liquid Glass container shared by the top Toolbar, Now Playing card, and Favorites dock. */
 @Composable
 internal fun HomeChrome(
     path: HeaderTreatment,
@@ -60,60 +82,72 @@ internal fun HomeChrome(
     content: @Composable BoxScope.(HomeGlassPolicy.ChromeTone) -> Unit,
 ) {
     val toolbar = role == MatrixGlass.Role.Toolbar
+    val source = LocalMatrixGlassSource.current
+    val backdrop = LocalMatrixBackdrop.current
     val glassStyle = LocalMatrixGlassStyle.current
+    val colors = MaterialTheme.colorScheme
     val corner = if (toolbar) MatrixGlass.toolbarCorner else MatrixLayout.panelCorner
-    // Reserve frosted Liquid Glass strictly for the Favorites dock so Toolbar actions
-    // (Search / Live TV / Inputs / Settings) and NowPlaying render in <1 ms on TV GPUs.
-    val shape = remember(corner) { RoundedCornerShape(corner) }
-    val fill = when (glassStyle) {
-        GlassSurfaceStyle.OPAQUE -> ToolbarOpaqueFill
-        GlassSurfaceStyle.CLEAR -> ToolbarClearFill
-        GlassSurfaceStyle.FROSTED -> ToolbarSurfaceFill
-    }
-    val rim = when (glassStyle) {
-        GlassSurfaceStyle.OPAQUE -> ToolbarOpaqueRim
-        GlassSurfaceStyle.CLEAR -> ToolbarClearRim
-        GlassSurfaceStyle.FROSTED -> ToolbarSurfaceRim
-    }
-    val rimWidth = if (glassStyle == GlassSurfaceStyle.CLEAR) 0.75.dp else 0.5.dp
+    val useFrost = glassStyle == GlassSurfaceStyle.FROSTED && path == HeaderTreatment.FROST && source?.blurred != null
+    val effectivePath = if (useFrost) HeaderTreatment.FROST else HeaderTreatment.SOLID
+    val fill = unifiedGlassFill(glassStyle, useFrost, colors)
+    val ambientTint = source?.takeIf { it.decoded != null }?.analysis?.tint
+    val rimLight = remember(ambientTint) { luminousGlassLight(ambientTint) }
+    val crop = remember { mutableStateOf<HomeCrop?>(null) }
     val light = remember { GlassLight() }
-    LaunchedEffect(onTreatment) { onTreatment?.invoke(HeaderTreatment.SOLID) }
+    val scrollingNow by rememberUpdatedState(scrolling)
+    var chromeCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(backdrop, source?.homeFrost) {
+        val initial = chromeCoordinates
+        if (!scrollingNow() && initial != null && initial.isAttached) {
+            crop.value = initial.homeCrop(backdrop)
+        }
+        snapshotFlow { scrollingNow() }.collect { moving ->
+            val coordinates = chromeCoordinates
+            if (!moving && coordinates != null && coordinates.isAttached) {
+                crop.value = coordinates.homeCrop(backdrop)
+            }
+        }
+    }
     Box(
         Modifier
-            .clip(shape)
-            .background(fill)
-            .border(rimWidth, rim, shape)
-            .onGloballyPositioned { light.parent = it }
-            .onFocusChanged { light.hasFocus = it.hasFocus },
+            .onGloballyPositioned {
+                chromeCoordinates = it
+                if (!scrollingNow()) crop.value = it.homeCrop(backdrop)
+            }
+            .homeGlass(
+                light,
+                effectivePath,
+                crop,
+                corner,
+                fill,
+                rimLight,
+                drawRim = true,
+                clearRim = glassStyle == GlassSurfaceStyle.CLEAR,
+                opaqueRim = glassStyle == GlassSurfaceStyle.OPAQUE,
+                onTreatment = onTreatment,
+                fillForFrame = { fill },
+            ),
     ) {
-        if (toolbar && light.hasFocus) {
-            LightweightFocusPill(light)
+        if (toolbar) {
+            LightweightFocusPill(light, rimLight)
         }
         CompositionLocalProvider(LocalLight provides light) { content(CleanToolbarTone) }
     }
 }
 
 private val ToolbarPillShape = RoundedCornerShape(50)
-private val ToolbarPillFill = Color.White.copy(alpha = 0.18f)
-private val ToolbarPillRim = Color.White.copy(alpha = 0.34f)
-private val ToolbarSurfaceFill = Color.Black.copy(alpha = 0.42f)
-private val ToolbarSurfaceRim = Color.White.copy(alpha = 0.16f)
-private val ToolbarClearFill = Color.Black.copy(alpha = 0.28f)
-private val ToolbarClearRim = Color.White.copy(alpha = 0.30f)
-private val ToolbarOpaqueFill = Color.Black.copy(alpha = 0.90f)
-private val ToolbarOpaqueRim = Color.White.copy(alpha = 0.14f)
 
 private val CleanToolbarTone = HomeGlassPolicy.ChromeTone(
     foreground = HomeGlassPolicy.white,
     fill = HomeGlassPolicy.black,
-    fillAlpha = 0.42,
+    fillAlpha = 0.26,
     rim = HomeGlassPolicy.white,
     focusedGlyph = HomeGlassPolicy.white,
 )
 
-/** Ultra-light focus indicator pill moved purely on RenderNode (`graphicsLayer`), zero BitmapShader/gradients. */
+/** Ultra-light focus indicator pill moved purely on RenderNode (`graphicsLayer`), catching the image's specular tint. */
 @Composable
-private fun BoxScope.LightweightFocusPill(tracker: GlassLight) {
+private fun BoxScope.LightweightFocusPill(tracker: GlassLight, rimLight: Color) {
     val motion = LocalMatrixCapabilities.current.transitions
     val travel = if (motion) spring(
         stiffness = MatrixFocusMotion.stiffness,
@@ -132,10 +166,18 @@ private fun BoxScope.LightweightFocusPill(tracker: GlassLight) {
         visibilityThreshold = MatrixFocusMotion.threshold,
         label = "Toolbar pill y",
     )
+    val pillAlpha = animateFloatAsState(
+        if (tracker.hasFocus) 1f else 0f,
+        if (motion) spring(stiffness = 380f, dampingRatio = 0.92f) else snap(),
+        label = "Toolbar pill alpha",
+    )
+    val pillFill = remember(rimLight) { rimLight.copy(alpha = 0.18f) }
+    val pillRim = remember(rimLight) { rimLight.copy(alpha = 0.46f) }
     Box(
         Modifier
             .size(MatrixControlStyle.toolbarButtonSize)
             .graphicsLayer {
+                alpha = pillAlpha.value
                 val parentWidth = tracker.parent?.size?.width?.toFloat() ?: 0f
                 val radius = size.width * 0.5f
                 val x = if (parentWidth > 0f) parentWidth * position.value else radius
@@ -143,35 +185,9 @@ private fun BoxScope.LightweightFocusPill(tracker: GlassLight) {
                 translationX = x - radius
                 translationY = y - radius
             }
-            .background(ToolbarPillFill, ToolbarPillShape)
-            .border(0.75.dp, ToolbarPillRim, ToolbarPillShape),
+            .background(pillFill, ToolbarPillShape)
+            .border(0.75.dp, pillRim, ToolbarPillShape),
     )
-}
-
-/** Reuses the last solved colors during scroll, with an opaque backing while the crop is unverified. */
-@Composable
-private fun rememberChromeTone(
-    map: HomeChromeSamples?, crop: State<HomeCrop?>, scrolling: () -> Boolean,
-    preferred: Int, tint: Int, fallback: Int, tintStrength: Double, toolbar: Boolean = false,
-): Pair<HomeCrop, HomeGlassPolicy.ChromeTone>? {
-    val solution = remember(map, preferred, tint, fallback, tintStrength, toolbar) {
-        mutableStateOf<Pair<HomeCrop, HomeGlassPolicy.ChromeTone>?>(null)
-    }
-    val scrollingNow by rememberUpdatedState(scrolling)
-    LaunchedEffect(map, solution) {
-        if (map == null) {
-            solution.value = null
-            return@LaunchedEffect
-        }
-        snapshotFlow { crop.value.takeUnless { scrollingNow() } }.collectLatest { bounds ->
-            if (bounds != null && solution.value?.first != bounds) {
-                solution.value = withContext(Dispatchers.Default) {
-                    map.chromeTone(bounds, preferred, tint, fallback, tintStrength, toolbar)?.let { bounds to it }
-                }
-            }
-        }
-    }
-    return if (map == null) null else solution.value
 }
 
 @Composable
@@ -186,32 +202,15 @@ internal fun HomeDockGlass(
     val glassStyle = LocalMatrixGlassStyle.current
     val colors = MaterialTheme.colorScheme
     val crop = remember { mutableStateOf<HomeCrop?>(null) }
-    val ambientTint = source?.takeIf { it.decoded != null }?.analysis?.tint
-    val dockTint = HomeGlassPolicy.glassTint(colors.surface.toArgb(), ambientTint)
-    val useFrost = glassStyle == GlassSurfaceStyle.FROSTED && path == HeaderTreatment.FROST
+    val useFrost = glassStyle == GlassSurfaceStyle.FROSTED && path == HeaderTreatment.FROST && source?.blurred != null
     val effectivePath = if (useFrost) HeaderTreatment.FROST else HeaderTreatment.SOLID
-    val fill = when (glassStyle) {
-        GlassSurfaceStyle.FROSTED -> if (useFrost) {
-            Color(dockTint).copy(alpha = HomeGlassPolicy.dockTintAlpha)
-        } else {
-            Color(HomeGlassPolicy.glassTint(colors.primary.toArgb(), ambientTint)).copy(alpha = .06f)
-        }
-        GlassSurfaceStyle.CLEAR -> Color(dockTint).copy(alpha = 0.26f)
-        GlassSurfaceStyle.OPAQUE -> Color(dockTint).copy(alpha = 0.92f)
-    }
-    val preferred = colors.onSurface.toArgb()
-    val fallback = GlassContrast.onBase(colors.surface.toArgb(), colors.background.toArgb())
-    val dockFrost = source?.homeFrost?.takeIf { useFrost }
-    val dockChrome = remember(dockFrost) { dockFrost?.map?.chrome?.withDim(HomeGlassPolicy.chromeDim) }
-    val dockTone = rememberChromeTone(
-        dockChrome,
-        crop, scrolling, preferred, dockTint, fallback, HomeGlassPolicy.dockTintAlpha.toDouble(),
-    )
-    val rim = if (glassStyle == GlassSurfaceStyle.CLEAR) Color.White else Color(dockTone?.second?.rim ?: preferred)
+    val fill = unifiedGlassFill(glassStyle, useFrost, colors)
+    val ambientTint = source?.takeIf { it.decoded != null }?.analysis?.tint
+    val rimLight = remember(ambientTint) { luminousGlassLight(ambientTint) }
     val light = remember { GlassLight() }
     val scrollingNow by rememberUpdatedState(scrolling)
     var dockCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    LaunchedEffect(backdrop, dockFrost) {
+    LaunchedEffect(backdrop, source?.homeFrost) {
         val initial = dockCoordinates
         if (!scrollingNow() && initial != null && initial.isAttached) {
             crop.value = initial.homeCrop(backdrop)
@@ -223,36 +222,101 @@ internal fun HomeDockGlass(
             }
         }
     }
-    val solidFill = Color(GlassContrast.contrastingBase(preferred))
-    val clearRim = glassStyle == GlassSurfaceStyle.CLEAR
-    val opaqueRim = glassStyle == GlassSurfaceStyle.OPAQUE
-    val drawRim = clearRim || opaqueRim || useFrost || (source?.decoded == null &&
-        backdrop?.artworkEnabled == true && LocalMatrixCapabilities.current.material != MatrixMaterialQuality.CHEAP)
     Box(modifier.onGloballyPositioned {
         dockCoordinates = it
         if (!scrollingNow()) crop.value = it.homeCrop(backdrop)
     }.homeGlass(light, effectivePath, crop, MatrixGlass.toolbarCorner,
-            fill, rim, drawRim = drawRim, clearRim = clearRim, fillForFrame = { size ->
-                if (useFrost) homeChromeFrameFill(fill, solidFill, dockTone?.first, dockTone != null && !scrollingNow(), size)
-                else fill
-            }),
+            fill, rimLight, drawRim = true,
+            clearRim = glassStyle == GlassSurfaceStyle.CLEAR,
+            opaqueRim = glassStyle == GlassSurfaceStyle.OPAQUE,
+            fillForFrame = { fill }),
     ) {
-        // Keep the Favorites dock clean and skip per-frame warp rasters and FocusLight gradients on TV GPUs.
-        CompositionLocalProvider(LocalLight provides light) { content() }
+        CompositionLocalProvider(LocalLight provides light) {
+            content()
+            LightweightDockFocusRing(light, rimLight, scrolling)
+        }
     }
+}
+
+/** Single flowing focus border that glides across favorite cards purely on graphicsLayer. */
+@Composable
+private fun BoxScope.LightweightDockFocusRing(
+    tracker: GlassLight,
+    rimLight: Color,
+    scrolling: () -> Boolean,
+) {
+    val motion = LocalMatrixCapabilities.current.transitions
+    val density = LocalDensity.current
+    val insetPx = with(density) { (MatrixLayout.artworkInset - MatrixLayout.focusOutlineOffset).toPx() }
+    val corner = MatrixLayout.cardCorner + MatrixLayout.focusOutlineOffset
+    val ringShape = remember(corner) { RoundedCornerShape(corner) }
+    val ringColor = remember(rimLight) { rimLight.copy(alpha = 0.90f) }
+    val posX = remember { Animatable(0f) }
+    val posY = remember { Animatable(0f) }
+    var snappedOnce by remember { mutableStateOf(false) }
+    val ringAlpha = animateFloatAsState(
+        if (tracker.hasFocus && tracker.hasTracked && snappedOnce) 1f else 0f,
+        if (motion) spring(stiffness = 380f, dampingRatio = 0.92f) else snap(),
+        label = "Dock ring alpha",
+    )
+    val travel = if (motion) spring<Float>(
+        stiffness = 340f,
+        dampingRatio = 0.88f,
+        visibilityThreshold = 0.25f,
+    ) else snap()
+    val scrollingNow by rememberUpdatedState(scrolling)
+    LaunchedEffect(tracker.centerX, tracker.centerY, tracker.hasFocus, tracker.hasTracked) {
+        if (!tracker.hasTracked) return@LaunchedEffect
+        if (!tracker.hasFocus) {
+            snappedOnce = false
+            return@LaunchedEffect
+        }
+        if (!snappedOnce || !motion || scrollingNow()) {
+            posX.snapTo(tracker.centerX)
+            posY.snapTo(tracker.centerY)
+            snappedOnce = true
+        } else {
+            launch { posX.animateTo(tracker.centerX, travel) }
+            launch { posY.animateTo(tracker.centerY, travel) }
+        }
+    }
+    if (!tracker.hasTracked || tracker.targetWidth <= 0f || tracker.targetHeight <= 0f) return
+    val ringW = with(density) { (tracker.targetWidth - insetPx * 2f).coerceAtLeast(0f).toDp() }
+    val ringH = with(density) { (tracker.targetHeight - insetPx * 2f).coerceAtLeast(0f).toDp() }
+    val focusScale = MatrixLayout.cardFocusScale
+    Box(
+        Modifier
+            .size(ringW, ringH)
+            .graphicsLayer {
+                alpha = if (snappedOnce) ringAlpha.value else 0f
+                scaleX = focusScale
+                scaleY = focusScale
+                translationX = posX.value - size.width * 0.5f
+                translationY = posY.value - size.height * 0.5f
+            }
+            .border(MatrixLayout.focusOutlineWidth, ringColor, ringShape),
+    )
 }
 
 private class GlassLight {
     var hasFocus by mutableStateOf(false)
+    var hasTracked by mutableStateOf(false)
     var parent: LayoutCoordinates? = null
     var center by mutableFloatStateOf(.28f)
+    var centerX by mutableFloatStateOf(0f)
     var centerY by mutableFloatStateOf(0f)
+    var targetWidth by mutableFloatStateOf(0f)
+    var targetHeight by mutableFloatStateOf(0f)
     fun track(child: LayoutCoordinates?) {
         val panel = parent ?: return
         if (child == null || !child.isAttached || !panel.isAttached || panel.size.width == 0) return
         val point = panel.localPositionOf(child, Offset(child.size.width * .5f, child.size.height * .5f))
         center = (point.x / panel.size.width).coerceIn(0f, 1f)
+        centerX = point.x
         centerY = point.y
+        targetWidth = child.size.width.toFloat()
+        targetHeight = child.size.height.toFloat()
+        hasTracked = true
     }
 }
 
@@ -284,6 +348,7 @@ private fun Modifier.homeGlass(
     rim: Color,
     drawRim: Boolean = false,
     clearRim: Boolean = false,
+    opaqueRim: Boolean = false,
     onTreatment: ((HeaderTreatment) -> Unit)? = null,
     fillForFrame: ((Size) -> Color)? = null,
 ): Modifier {
@@ -303,12 +368,25 @@ private fun Modifier.homeGlass(
         val lipSize = Size((size.width - lipWidth).coerceAtLeast(0f), (size.height - lipWidth).coerceAtLeast(0f))
         val lipRadius = androidx.compose.ui.geometry.CornerRadius((corner.toPx() - lipInset).coerceAtLeast(0f))
         val lipStyle = Stroke(width = lipWidth)
-        val peakAlpha = if (clearRim) .34f else if (rimBase == Color.Black) .10f else .22f
-        val tailAlpha = if (clearRim) .20f else if (rimBase == Color.Black) .06f else .12f
+        val peakAlpha = when {
+            opaqueRim -> .18f
+            clearRim -> .42f
+            else -> .34f
+        }
+        val midAlpha = when {
+            opaqueRim -> .06f
+            clearRim -> .14f
+            else -> .10f
+        }
+        val tailAlpha = when {
+            opaqueRim -> .10f
+            clearRim -> .26f
+            else -> .18f
+        }
         val rimStroke = Brush.linearGradient(
             0f to rimBase.copy(alpha = peakAlpha),
-            .35f to rimBase.copy(alpha = if (clearRim) .12f else .04f),
-            .65f to if (clearRim) rimBase.copy(alpha = .06f) else Color.Transparent,
+            .35f to rimBase.copy(alpha = midAlpha),
+            .65f to if (opaqueRim) Color.Transparent else rimBase.copy(alpha = if (clearRim) .06f else .02f),
             1f to rimBase.copy(alpha = tailAlpha),
             start = Offset.Zero,
             end = Offset(size.width, size.height),

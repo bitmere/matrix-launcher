@@ -194,6 +194,10 @@ class ComposeHomeActivity : ComponentActivity() {
         capabilities = MatrixCapabilities.decide(safeMode, getSystemService(ActivityManager::class.java)?.isLowRamDevice == true, android.os.Build.VERSION.SDK_INT)
         if (capabilities.wallpaper) lifecycleScope.launch { updateWallpaperSource(verifyHash = false) }
         lifecycleScope.launch {
+            delay(2500L)
+            AotOptimizationManager.compileSelfIfNeeded(applicationContext)
+        }
+        lifecycleScope.launch {
             val cached = repository.loadCachedFavorites() ?: return@launch
             if (cached.favorites.isNotEmpty()) {
                 val missing = repository.preloadCachedFavoriteArtwork(cached.favorites)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.5.8 — stable
+
+- **Smooth wallpaper crossfades (no more sudden image snaps)**:
+  - Fixed `restoreCachedStatic` in `MatrixGlassSource.kt` immediately snapping `fraction` to `1f` when returning from a Cinema backdrop to Favorites.
+  - Shared a frame-paced `380 ms` cubic dissolve (`animateWallpaperFade`, per-frame delta clamped to `50 ms`) across both Cinema swaps and returning to the static wallpaper.
+- **Unified Liquid Glass on Favorites & Toolbar with wallpaper-lit edges**:
+  - Unified `HomeChrome` (Toolbar / Now Playing) and `HomeDockGlass` (Favorites dock) onto the same neutral smoked Liquid Glass surface (`Frosted` / `Clear` / `Opaque`), eliminating the `28%` muddy orange/brown fill bleed and fixing the `Frosted glass` solid-black dock regression.
+  - Added `luminousGlassLight` (high-key, saturation-capped specular tint from the active wallpaper/image) to the Fresnel rim light and flowing focus pill/ring on **both** bars so light follows the image color cleanly.
+- **Flowing sliding focus border on Favorites dock & softer card flow**:
+  - Added a single shared sliding focus border (`LightweightDockFocusRing`) inside `HomeDockGlass` moving purely on `graphicsLayer` (`translationX`/`translationY`/`alpha`, `spring(stiffness = 340f, dampingRatio = 0.88f)`) — matching the Toolbar's smooth pill glide.
+  - Softened `MatrixFocusMotion` scale and `ArtworkFocusPair` fade springs (`360f` / `0.90–0.92f`) and removed the `90 ms` mid-fade border hue flash on media cards.
+- **Automatic AOT fast mode after updates**:
+  - Added `com.matrix.launcher` to `AotOptimizationManager.TRACKED_PACKAGES` and triggered `compileSelfIfNeeded` on `MY_PACKAGE_REPLACED` (via `HomeRecovery`) and once per updated version on launch when local ADB (`127.0.0.1:5555`) is authorized. Updated `AOT Performance` settings to show Matrix Launcher's DEX status.
+- **Wallpaper shuffle toggle (`Wallpapers → Shuffle wallpapers`)**:
+  - Added `MatrixPrefs.WALLPAPER_SHUFFLE` (default On, saved in backups via `BackupSchema`) so you can switch between random non-repeating shuffle and in-order sequential rotation.
+
 ## 3.5.7 — stable
 
 - **Eliminate focus-halo animation storm & isolate RenderNode alpha**:
