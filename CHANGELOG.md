@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.11 — stable
+
+- **Restore smooth glowing per-card focus borders across Favorites and media rows**:
+  - Restored `ArtworkFocusPair` and `ArtworkFocusLayer` (cached `SweepGradient` rim + 2-ring feathered halo animated purely on `graphicsLayer` alpha) on Favorites apps, Edit favorites, and every movie, show, and Live TV row so every border scales and glows inside the card's own layer.
+  - Removed the shared `LightweightDockFocusRing` overlay that snapped size independently of position, jumped mid-scroll, reset across row changes, and lagged 1 frame behind card scale.
+  - Restored crisp zero-overshoot `v3.5.7` focus springs (`ArtworkFocusPair`: `700f / 1f`, `MatrixFocusMotion`: `600f / 1f`) while keeping `v3.5.9` concentric `1.dp` artwork alignment, `v3.5.8` unified Liquid Glass Toolbar and Favorites dock with wallpaper-lit rims, smooth `380 ms` wallpaper dissolves, auto-AOT, `Shuffle wallpapers`, `RGB_565` wallpapers/Cinema backdrops, `Glass style`, and `v3.5.10` `Clear`/`Opaque` blur-skipping.
+
 ## 3.5.10 — stable
 
 - **Unified zero-overshoot flowing borders across Favorites AND every Media row**:
