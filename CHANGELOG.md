@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.5.7 — stable
+
+- **Eliminate focus-halo animation storm & isolate RenderNode alpha**:
+  - Replaced `rememberMatrixFocusRotation`'s `160 ms` wait, `1400 ms` 60 fps sweep, and infinite `5 s` loop with a static `0f` luminous rim (eliminates ~84 full-screen redraws per D-pad click).
+  - Updated `ArtworkFocusLayer` in `MatrixCards.kt` to record the halo/rim once via `drawWithCache` and animate fades strictly on GPU compositor alpha (`graphicsLayer { alpha = ... }`), eliminating per-frame `SweepGradient` re-rasterization.
+- **Simplify Favorites dock glass & halve wallpaper GPU bandwidth**:
+  - Removed `rememberToolbarWarp` and the radial `reflection` gradient overdraw from `HomeDockGlass` in `MatrixGlassSurface.kt`, keeping static pre-blurred frost and the hairline Fresnel rim.
+  - Allocated opaque wallpapers, dimmed copies, JPEG hold loads, and Cinema `1280×720` backdrops as `RGB_565` with `DITHER_FLAG` (cutting full-screen GPU texture memory and bandwidth in half while keeping `loadFrost` at `ARGB_8888`).
+- **Add Monet-style `Glass style` setting (`Settings -> Appearance -> Glass style`)**:
+  - Choose between **Frosted glass** (default, pre-blurred static frost), **Clear glass** (translucent tinted glass with a crisp light rim, zero blur blit), and **Opaque** (solid matte surface for maximum speed on low-power TVs). Saved in backups via `BackupSchema`.
+
 ## 3.5.6 — stable
 
 - **Keep Liquid Glass strictly on Favorite apps dock for locked 60 fps Home**:
