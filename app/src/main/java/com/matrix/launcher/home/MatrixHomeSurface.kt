@@ -485,7 +485,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                             rowRequester = dockEntry,
                                             restoreChild = false,
                                             isLastRow = contentRows.isEmpty(),
-                                            cacheWindow = dockCache) { slotWidth ->
+                                            cacheWindow = dockCache,
+                                            ownFocusRing = false) { slotWidth ->
                                             itemsIndexed(favorites, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { index, app ->
                                                 val itemRequester = if (index == 0) initialFocus else remember(app.id) { FocusRequester() }
                                                 DisposableEffect(app.id, itemRequester) {
@@ -772,6 +773,7 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                     onLongClick = if (isSeeAll) null else ({ hold(card) }),
                     reserveMetaLine = reserveMeta,
                     reserveSummaryLine = reserveSummary,
+                    showFocusBorder = false,
                     home = remember(rowViewportHeight, rowScrolling, bounds) {
                         HomeMediaCardLayout(rowViewportHeight, { null }, rowScrolling, bounds)
                     }) { click(card) }

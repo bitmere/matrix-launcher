@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.5.10 — stable
+
+- **Unified zero-overshoot flowing borders across Favorites AND every Media row**:
+  - Replaced per-card dual fading `ArtworkFocusLayer` RenderTargets inside `MatrixFocusRow` with one shared `LightweightDockFocusRing` overlay gliding smoothly across every movie, show, and Live TV row (`ownFocusRing = true`; Favorites dock keeps `ownFocusRing = false`).
+  - Eliminated the 1-frame `LaunchedEffect` focus lag by tracking exact artwork bounds synchronously inside `onFocusChanged`.
+  - Switched `MatrixFocusMotion` and `LightweightDockFocusRing` to critically-damped `spring(stiffness = 500f, dampingRatio = 1.0f)` and animated the ring's `scale` on the exact same curve as the card — zero overshoot, zero border-card collision wobble.
+- **Skip wasted CPU blur & pixel scans in `Clear glass` / `Opaque` mode**:
+  - `rememberMatrixGlassSource` now skips `wallpaperBlur`, `homeWallpaperMap`, and `saveFrost` when `Glass style` is `Clear` or `Opaque`, eliminating background stalls mid-border-glide on Cinema card moves while preserving ambient edge light and smooth `380 ms` dissolves.
+
 ## 3.5.9 — stable
 
 - **Concentric, TV-standard focus border & motion across Favorites apps and media cards**:
