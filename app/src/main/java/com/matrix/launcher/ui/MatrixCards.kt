@@ -189,43 +189,23 @@ internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, wi
     val fallback = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val palette = remember(art?.second, fallback) { ArtworkPalette.app(art?.second ?: fallback) }
     val focused = remember { mutableStateOf(false) }
-    val focusState = rememberCardFocusState()
-    val focusProgress = remember(focusState) { focusState.asState() }
-    val rowTracker = LocalRowFocusTracker.current
-    val artworkCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    LaunchedEffect(art) {
-        if (focused.value) {
-            rowTracker?.focus(artworkCoords[0], palette.primary, palette.secondary)
-            onFocus(app.title, art?.second ?: fallback)
-        }
-    }
-    val interaction = remember { MutableInteractionSource() }
-    ClassicCard(
-        interactionSource = interaction,
-        onClick = onClick, onLongClick = null,
-        modifier = modifier.cardFocusMotion(interaction, focusState).tvCardClickable(onClick, onLongClick).width(width).then(if (!showTitle) Modifier.semantics { contentDescription = app.title } else Modifier).onFocusChanged {
+    val focusBridge = remember { MatrixCardFocusBridge() }
+    LaunchedEffect(art) { if (focused.value) onFocus(app.title, art?.second ?: fallback) }
+    MatrixFocusCard(
+        bridge = focusBridge,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier.width(width).then(if (!showTitle) Modifier.semantics { contentDescription = app.title } else Modifier).onFocusChanged {
             focused.value = it.isFocused
-            if (it.isFocused) {
-                rowTracker?.focus(artworkCoords[0], palette.primary, palette.secondary)
-                onFocus(app.title, art?.second ?: fallback)
-            }
+            if (it.isFocused) onFocus(app.title, art?.second ?: fallback)
         },
-        colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
-        scale = MatrixCardDefaults.scale(),
-        image = {
-            MatrixArtwork(16f / 9f, focusProgress, palette = palette, artworkBounds = artworkBounds,
-                showFocusBorder = rowTracker == null, artworkCoords = artworkCoords,
-                onCoordsUpdate = if (rowTracker != null) { coords ->
-                    if (focused.value) rowTracker.focus(coords, palette.primary, palette.secondary)
-                } else null) {
-                if (artBitmap != null) Image(artBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                else Image(painterResource(R.drawable.ic_apps), null, Modifier.size(32.dp))
-            }
-        },
-        title = {
-            if (showTitle) FocusAwareAppTitle(app.title, focused)
+    ) {
+        MatrixArtwork(16f / 9f, focusBridge, palette = palette, artworkBounds = artworkBounds) {
+            if (artBitmap != null) Image(artBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            else Image(painterResource(R.drawable.ic_apps), null, Modifier.size(32.dp))
         }
-    )
+        if (showTitle) FocusAwareAppTitle(app.title, focused)
+    }
 }
 
 @Composable
@@ -250,28 +230,20 @@ internal fun matrixActionCardTone(focused: Boolean, colors: ColorScheme): HomeGl
 @Composable
 internal fun MatrixActionCard(title: String, icon: Int, width: Dp, click: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit = {}) {
     val focused = remember { mutableStateOf(false) }
-    val focusState = rememberCardFocusState()
-    val focusProgress = remember(focusState) { focusState.asState() }
-    val rowTracker = LocalRowFocusTracker.current
-    val artworkCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val actionPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
-    val interaction = remember { MutableInteractionSource() }
+    val focusBridge = remember { MatrixCardFocusBridge() }
     val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
-    ClassicCard(onClick = click, interactionSource = interaction, modifier = modifier.cardFocusMotion(interaction, focusState).width(width).onFocusChanged {
-        focused.value = it.isFocused
-        if (it.isFocused) {
-            rowTracker?.focus(artworkCoords[0], actionPalette.primary, actionPalette.secondary)
-            onFocus()
-        }
-    }, scale = MatrixCardDefaults.scale(),
-        image = { MatrixArtwork(16f / 9f, focusProgress, fill = surfaceColor,
-            showFocusBorder = rowTracker == null, artworkCoords = artworkCoords,
-            onCoordsUpdate = if (rowTracker != null) { coords ->
-                if (focused.value) rowTracker.focus(coords, actionPalette.primary, actionPalette.secondary)
-            } else null) {
+    MatrixFocusCard(
+        bridge = focusBridge,
+        onClick = click,
+        modifier = modifier.width(width).onFocusChanged {
+            focused.value = it.isFocused
+            if (it.isFocused) onFocus()
+        },
+    ) {
+        MatrixArtwork(16f / 9f, focusBridge, fill = surfaceColor) {
             FocusAwareActionContent(title, icon, focused)
-        } }, title = {}, colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border())
+        }
+    }
 }
 
 @Composable
@@ -358,10 +330,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         }
     }
     val focused = remember { mutableStateOf(false) }
-    val focusState = rememberCardFocusState()
-    val focusProgress = remember(focusState) { focusState.asState() }
-    val rowTracker = LocalRowFocusTracker.current
-    val artworkCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val focusBridge = remember { MatrixCardFocusBridge() }
     val frameAspect = if (card.portrait) 2f / 3f else 16f / 9f
     val isLiveTvLogo = card.source == "matrix-iptv"
     var sourceAspect by remember(card.image, isSeeAll, isLiveTvLogo) {
@@ -375,8 +344,6 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         else ImageRequest.Builder(context).data(card.image).size(imageWidth, imageHeight).crossfade(false).allowRgb565(true).build()
     }
     val colors = MaterialTheme.colorScheme
-    val fallbackPalette = remember(colors.onSurface) { ArtworkPalette.app(colors.onSurface.toArgb()) }
-    val resolvedPalette = palette ?: fallbackPalette
     val captions = home?.captions
     val tones = rememberCardBadgeTones(colors)
     val badgeText = tones.badgeText
@@ -384,21 +351,15 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     val ratingTone = tones.ratingTone
     val upcomingTone = tones.upcomingTone
     val actionTone = if (isSeeAll) matrixActionCardTone(focused.value, colors) else null
-    val interaction = remember { MutableInteractionSource() }
     val artwork: @Composable (Modifier) -> Unit = { frame ->
         MatrixArtwork(
             ratio = frameAspect,
-            focusProgress = focusProgress,
+            focusBridge = focusBridge,
             modifier = frame,
             sourceAspect = sourceAspect,
             palette = palette,
             artworkBounds = home?.bounds?.let { bounds -> { bounds.artwork = it } },
             fill = actionTone?.let { Color(it.fill) } ?: colors.surfaceVariant,
-            showFocusBorder = rowTracker == null,
-            artworkCoords = artworkCoords,
-            onCoordsUpdate = if (rowTracker != null) { coords ->
-                if (focused.value) rowTracker.focus(coords, resolvedPalette.primary, resolvedPalette.secondary)
-            } else null,
         ) {
             if (isSeeAll) {
                 FocusAwareActionContent(
@@ -534,32 +495,23 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                 textAlign = TextAlign.Center, minLines = 1, maxLines = 1)
         }
     }
-    ClassicCard(
-        interactionSource = interaction,
-        onClick = onClick, onLongClick = null,
-        modifier = modifier.cardFocusMotion(interaction, focusState).tvCardClickable(onClick, effectiveLongClick).width(width).semantics {
+    MatrixFocusCard(
+        bridge = focusBridge,
+        onClick = onClick,
+        onLongClick = effectiveLongClick,
+        modifier = modifier.width(width).semantics {
             if (isSeeAll) contentDescription = card.title.ifBlank { "See all" }
             if (progress != null) stateDescription = "${(progress * 100).roundToInt()}% watched"
         }.onFocusChanged {
             focused.value = it.isFocused
-            if (it.isFocused) {
-                rowTracker?.focus(artworkCoords[0], resolvedPalette.primary, resolvedPalette.secondary)
-                onFocus(card.id)
-            }
+            if (it.isFocused) onFocus(card.id)
         },
-        colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
-        scale = MatrixCardDefaults.scale(),
-        image = {
-            if (home == null) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    artwork(Modifier.width(artworkWidth).testTag("media-poster"))
-                }
-            } else {
-                HomeMediaCardContent(home, artworkWidth, frameAspect, artwork, title, details)
+    ) {
+        if (home == null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                artwork(Modifier.width(artworkWidth).testTag("media-poster"))
             }
-        },
-        title = {
-            if (home == null) Column(
+            Column(
                 Modifier.fillMaxWidth().padding(
                     horizontal = MatrixLayout.posterCaptionHorizontalPadding,
                     vertical = MatrixLayout.posterCaptionVerticalPadding,
@@ -568,8 +520,10 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                 title()
                 details()
             }
+        } else {
+            HomeMediaCardContent(home, artworkWidth, frameAspect, artwork, title, details)
         }
-    )
+    }
 }
 
 internal data class HomeCaptionStyles(
@@ -764,29 +718,20 @@ private fun rememberCardBadgeTones(colors: ColorScheme): CardBadgeTones {
     ).also { cachedCardBadgeTones = it }
 }
 
-/** Keep layout stable, but fit the decorated surface to the decoded image itself. */
+/** Keep layout stable, fit the artwork to its decoded aspect, and draw focus glow + rim in one pass. */
 @Composable
-private fun MatrixArtwork(ratio: Float, focusProgress: State<Float>,
+private fun MatrixArtwork(ratio: Float, focusBridge: MatrixCardFocusBridge,
                           modifier: Modifier = Modifier, sourceAspect: Float = ratio,
                           palette: ArtworkPalette? = null, artworkBounds: ((LayoutCoordinates) -> Unit)? = null,
                           fill: Color = MaterialTheme.colorScheme.surfaceVariant,
-                          showFocusBorder: Boolean = true,
-                          artworkCoords: Array<LayoutCoordinates?>? = null,
-                          onCoordsUpdate: ((LayoutCoordinates) -> Unit)? = null,
                           content: @Composable BoxScope.() -> Unit) {
     val shape = MatrixCardDefaults.artworkShape
     val onSurface = MaterialTheme.colorScheme.onSurface
     val fallbackPalette = remember(onSurface) { ArtworkPalette.app(onSurface.toArgb()) }
+    val resolvedPalette = palette ?: fallbackPalette
     val borderHolder = remember { MatrixGlassBorderHolder() }
-    val trackArtwork: ((LayoutCoordinates) -> Unit)? = if (artworkCoords != null || artworkBounds != null || onCoordsUpdate != null) {
-        { coords ->
-            if (artworkCoords != null) artworkCoords[0] = coords
-            artworkBounds?.invoke(coords)
-            onCoordsUpdate?.invoke(coords)
-        }
-    } else null
     // Fit during measurement, not subcomposition: every recycled card uses this hot path.
-    // Focus outline/rotation stay inside ArtworkFocusPair so AsyncImage and badges never recompose on focus.
+    // Focus halo and rim render inside the artwork's single DrawModifierNode — zero extra RenderNodes.
     Box(modifier.fillMaxWidth().aspectRatio(ratio)
             .layout { measurable, constraints ->
                 val width = constraints.maxWidth
@@ -797,69 +742,15 @@ private fun MatrixArtwork(ratio: Float, focusProgress: State<Float>,
                     bounds.width.roundToInt().coerceIn(0, width), bounds.height.roundToInt().coerceIn(0, height)))
                 layout(width, height) { artwork.placeRelative((width - artwork.width) / 2, (height - artwork.height) / 2) }
             }, contentAlignment = Alignment.Center) {
-        if (showFocusBorder) {
-            ArtworkFocusPair(focusProgress, borderHolder, palette, fallbackPalette) {
-                Box(Modifier.fillMaxSize()
-                    .then(if (trackArtwork != null) Modifier.onGloballyPositioned(trackArtwork) else Modifier)
-                    .clip(shape).background(fill),
-                    contentAlignment = Alignment.Center, content = content)
-            }
-        } else {
-            Box(Modifier.fillMaxSize()
-                .then(if (trackArtwork != null) Modifier.onGloballyPositioned(trackArtwork) else Modifier)
+        Box(
+            Modifier.fillMaxSize()
+                .matrixArtworkFocusChrome(focusBridge, borderHolder, resolvedPalette)
+                .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
                 .clip(shape).background(fill),
-                contentAlignment = Alignment.Center, content = content)
-        }
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
     }
-}
-
-@Composable
-private fun BoxScope.ArtworkFocusPair(
-    outline: State<Float>,
-    borderHolder: MatrixGlassBorderHolder,
-    palette: ArtworkPalette?,
-    fallbackPalette: ArtworkPalette,
-    content: @Composable () -> Unit,
-) {
-    // Keep one stable palette from frame 0 so the border never flashes hue 90ms after landing.
-    // Keep both layers mounted so D-pad moves trigger zero Compose node churn or DisplayList rebuilds;
-    // HWUI skips drawing RenderNodes whose graphicsLayer alpha is 0f.
-    val resolvedPalette = palette ?: fallbackPalette
-    ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = true)
-    content()
-    ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = false)
-}
-
-@Composable
-private fun BoxScope.ArtworkFocusLayer(
-    outline: State<Float>,
-    borderHolder: MatrixGlassBorderHolder,
-    palette: ArtworkPalette,
-    glow: Boolean,
-) {
-    // Drive focus fade strictly via compositor alpha (graphicsLayer) so HWUI records the static
-    // halo/rim once instead of re-rasterizing SweepGradient strokes on every spring tick.
-    Spacer(
-        Modifier
-            .matchParentSize()
-            .graphicsLayer { alpha = outline.value.coerceIn(0f, 1f) }
-            .drawWithCache {
-                val stroke = MatrixLayout.focusOutlineWidth.toPx()
-                val offset = MatrixLayout.focusOutlineOffset.toPx() + stroke * 0.5f
-                val reflection = borderHolder.resolve(
-                    size.width, size.height, offset, MatrixLayout.cardCorner.toPx() + offset,
-                    stroke, MatrixLayout.focusHaloSpread.toPx(), palette,
-                )
-                onDrawBehind {
-                    if (reflection != null) {
-                        drawIntoCanvas {
-                            if (glow) reflection.drawGlow(it.nativeCanvas, 0f, 1f, useAgslGlow = false)
-                            else reflection.draw(it.nativeCanvas, 0f, 1f)
-                        }
-                    }
-                }
-            }
-    )
 }
 
 private val ISO_DATE_REGEX = Regex("""\b(\d{4}-\d{2}-\d{2})\b""")

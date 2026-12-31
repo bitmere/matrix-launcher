@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.15 — stable
+
+- **Lightweight zero-recomposition card focus (fixes missing Media Row border & Favorites jank)**:
+  - Replaced `GlidingGlowFocusRing` (which exited early on unpositioned row entry and spiked Favorites `p50` to `32 ms`) and TV Material `ClassicCard` with a lean `MatrixFocusCard` `Modifier.Node` chain (`MatrixCardFocus.kt`, inspired by NuvioTV's `LightweightCard`, written fresh).
+  - Keeps `.focusable(interactionSource = null)` outside the scale layer, elevates focused `zIndex` (`0.5f`), eases scale with `CubicBezierEasing(0f, 0f, 0.2f, 1f)` (`280 ms` in / `140 ms` out), and draws cached 2-ring luminous halo → content → crisp concentric `1.dp`-offset rim inside the artwork's single draw pass (zero extra `RenderNode`s, zero `LaunchedEffect` lag, zero missing borders on any row).
+
 ## 3.5.14 — stable
 
 - **Smooth gliding glowing focus border across Favorites and media rows**:
