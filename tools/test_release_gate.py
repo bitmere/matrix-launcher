@@ -772,6 +772,7 @@ class CheckCiGateTest(unittest.TestCase):
     def _jobs(self, build='success', quality='success'):
         return dict(jobs=[
             dict(name='build', status='completed', conclusion=build),
+            dict(name='release-checks', status='completed', conclusion='success'),
             dict(name='quality-gate', status='completed', conclusion=quality),
         ])
 
@@ -787,6 +788,24 @@ class CheckCiGateTest(unittest.TestCase):
              patch.object(gate, 'api', side_effect=[dict(workflow_runs=[self._run()]), self._jobs(quality='failure')]):
             passed, _ = gate.check_ci(self.SHA, max_polls=0)
         self.assertFalse(passed)
+
+    def test_missing_release_checks_cannot_be_reused(self):
+        jobs = self._jobs()
+        jobs['jobs'] = [j for j in jobs['jobs'] if j['name'] != 'release-checks']
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), patch.object(
+            gate, 'api', side_effect=[dict(workflow_runs=[self._run()]), jobs]
+        ):
+            self.assertEqual(gate.check_ci(self.SHA), (False, None))
+
+    def test_seven_minute_main_build_does_not_trigger_duplicate_validation(self):
+        active = dict(workflow_runs=[self._run(status='in_progress', conclusion=None)])
+        responses = [active] * 28 + [dict(workflow_runs=[self._run()]), self._jobs()]
+        with patch.dict(os.environ, GITHUB_REPOSITORY=gate.REPO), patch.object(
+            gate, 'api', side_effect=responses
+        ), patch.object(gate.time, 'sleep') as sleep:
+            passed, _ = gate.check_ci(self.SHA)
+        self.assertTrue(passed)
+        self.assertEqual(sleep.call_count, 28)
 
     def test_waits_for_active_ci_run_then_reuses_on_success(self):
         responses = [
