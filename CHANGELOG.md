@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.5.13 — stable
+
+- **Smoother, zero-lag card border handoffs across Favorites and media rows**:
+  - Replaced `LaunchedEffect` focus routing and `collectIsPressedAsState()` snapshot reads with a single zero-recomposition `cardFocusMotion` `Modifier.Node` (`CoroutineStart.UNDISPATCHED`) so card zoom and glowing borders start together on frame 0.
+  - Kept both `ArtworkFocusLayer` nodes permanently mounted with `graphicsLayer` alpha so D-pad moves trigger zero Compose node mount/unmount churn or DisplayList rebuilds (HWUI skips `alpha == 0f` layers).
+  - Tuned the symmetric critically-damped focus spring to `700f / 1f` for faster, zero-overshoot transitions.
+- **Build, CI & test warning cleanup**:
+  - Upgraded Gradle wrapper from `9.5.0` to `9.9.4` (with verified SHA-256) and replaced deprecated Groovy space-assignment syntax in `app/build.gradle` (plus matching `tools/test_release_gate.py` assertion).
+  - Set `cache-provider: basic` on `gradle/actions/setup-gradle` in `ci.yml` and `release.yml` to use open-source `actions/cache` and remove the proprietary enhanced-caching notice.
+  - Migrated all 5 Compose UI test files to `androidx.compose.ui.test.junit4.v2.createComposeRule`.
+
 ## 3.5.12 — stable
 
 - Card borders now fade and scale together when you move between Favorites, movies, shows and Live TV.

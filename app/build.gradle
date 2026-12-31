@@ -58,9 +58,9 @@ android {
             if (keyFile) {
                 def signingStore = new File(keyProps['storeFile'])
                 storeFile = signingStore.isAbsolute() ? signingStore : new File(keyFile.parentFile, keyProps['storeFile'])
-                storePassword keyProps['storePassword']
-                keyAlias keyProps['keyAlias']
-                keyPassword keyProps['keyPassword']
+                storePassword = keyProps['storePassword']
+                keyAlias = keyProps['keyAlias']
+                keyPassword = keyProps['keyPassword']
             }
         }
     }
@@ -79,7 +79,7 @@ android {
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig keyFile ? signingConfigs.release : null
+            signingConfig = keyFile ? signingConfigs.release : null
         }
         // Update the local Preview in place to keep its feed identical across runs.
         benchmark {
@@ -103,8 +103,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     testOptions {
