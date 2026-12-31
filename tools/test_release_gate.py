@@ -573,7 +573,7 @@ class WorkflowAndSigningTest(unittest.TestCase):
         self.assertIn("System.getenv('GITHUB_ACTIONS') != 'true'", self.gradle)
         self.assertIn("['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].any", self.gradle)
         self.assertIn('Release signing keystore is missing', self.gradle)
-        self.assertIn('signingConfig keyFile ? signingConfigs.release : null', self.gradle)
+        self.assertIn('signingConfig = keyFile ? signingConfigs.release : null', self.gradle)
         self.assertNotIn('signingConfigs.debug', self.gradle)
         self.assertIn('minifyEnabled = true', self.gradle)
         self.assertIn('shrinkResources = true', self.gradle)
