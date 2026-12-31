@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.14 — stable
+
+- **Smooth gliding glowing focus border across Favorites and media rows**:
+  - Added `GlidingGlowFocusRing` inside `MatrixFocusRow`: one shared luminous 2-ring feathered halo + diagonal specular rim that smoothly glides and morphs all four edges and primary/secondary glow colors in one critically-damped `540f / 1f` spring (matching Top Quick Actions smoothness while preserving vivid app-brand glow colors).
+  - Tracks live card bounds on every draw frame via `localBoundingBoxOf(child, clipBounds = false)` and `LazyListState` scroll ticks — zero mid-scroll jumps and exact alignment with scaled cards (including captioned posters).
+  - Skips mounting the 2 per-card `ArtworkFocusLayer` RenderNodes for cards inside `MatrixFocusRow` (cutting GPU `Scratch RenderTarget` bloat dramatically; standalone Search/Apps grids keep per-card glowing borders).
+
 ## 3.5.13 — stable
 
 - **Smoother, zero-lag card border handoffs across Favorites and media rows**:
