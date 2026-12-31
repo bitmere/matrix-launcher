@@ -1,35 +1,30 @@
 package com.matrix.launcher
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Constraints
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
-/** Shared critically-damped spring for card zoom and gliding focus border glow. */
-internal const val cardFocusStiffness = 540f
-internal const val cardFocusDamping = 1f
 
 /** Holds the latest focused card/item id without triggering parent recomposition on D-pad moves. */
 internal class FocusedCardRef(var id: String?)
@@ -43,148 +38,67 @@ internal val focusedCardRefSaver: Saver<FocusedCardRef, Any> = Saver(
 internal fun FocusRequester.requestFocusSafely(): Boolean =
     runCatching { requestFocus() }.isSuccess
 
-/** Holds one card's interruptible focus progress without recomposing the card body. */
-@Stable
-internal class CardFocusState {
-    val progress = Animatable(0f)
-    fun asState(): State<Float> = progress.asState()
-}
-
-@Composable
-internal fun rememberCardFocusState(): CardFocusState = remember { CardFocusState() }
-
-/** One interruptible progress value drives both the artwork rim and card scale. */
-@Composable
-internal fun rememberCardProgress(focused: State<Boolean>): State<Float> {
-    val progress = remember { Animatable(0f) }
-    DriveCardProgress(focused, progress)
-    return progress.asState()
-}
-
-// Isolate the focus read here so the card and its image stay out of recomposition.
-@Composable
-private fun DriveCardProgress(
-    focused: State<Boolean>,
-    progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
-) {
-    val active = focused.value
-    val animate = LocalMatrixCapabilities.current.transitions
-    LaunchedEffect(active, animate) {
-        val target = if (active) 1f else 0f
-        if (progress.value == target) return@LaunchedEffect
-        if (animate) progress.animateTo(target, spring(stiffness = cardFocusStiffness, dampingRatio = cardFocusDamping))
-        else progress.snapTo(target)
-    }
-}
-
 /**
- * Drives both [CardFocusState.progress] and card scale from a single Modifier.Node:
- * zero recompositions, zero LaunchedEffect lag, and zero node mount/unmount on D-pad moves.
+ * Throttles held D-pad directional repeats without recompositions so rapid key
+ * repeats do not flood focus traversal and HWUI on constrained TV GPUs.
+ * First presses (`repeatCount == 0`) always pass straight through.
  */
-@Composable
-internal fun Modifier.cardFocusMotion(
-    interaction: MutableInteractionSource,
-    state: CardFocusState,
-): Modifier = this.then(CardFocusElement(interaction, state, LocalMatrixCapabilities.current.transitions))
+internal fun Modifier.dpadRepeatThrottle(
+    horizontalGateMs: Long = 80L,
+    verticalGateMs: Long = 112L,
+): Modifier = this.then(DpadRepeatThrottleElement(horizontalGateMs, verticalGateMs))
 
-private data class CardFocusElement(
-    val interaction: MutableInteractionSource,
-    val state: CardFocusState,
-    val animate: Boolean,
-) : ModifierNodeElement<CardFocusNode>() {
-    override fun create() = CardFocusNode(interaction, state, animate)
-    override fun update(node: CardFocusNode) = node.update(interaction, state, animate)
+private data class DpadRepeatThrottleElement(
+    val horizontalGateMs: Long,
+    val verticalGateMs: Long,
+) : ModifierNodeElement<DpadRepeatThrottleNode>() {
+    override fun create() = DpadRepeatThrottleNode(horizontalGateMs, verticalGateMs)
+    override fun update(node: DpadRepeatThrottleNode) = node.update(horizontalGateMs, verticalGateMs)
     override fun InspectorInfo.inspectableProperties() {
-        name = "cardFocusMotion"
-        properties["animate"] = animate
+        name = "dpadRepeatThrottle"
+        properties["horizontalGateMs"] = horizontalGateMs
+        properties["verticalGateMs"] = verticalGateMs
     }
 }
 
-private class CardFocusNode(
-    private var interaction: MutableInteractionSource,
-    private var state: CardFocusState,
-    private var animate: Boolean,
-) : Modifier.Node(), LayoutModifierNode {
-    private var observerJob: Job? = null
-    private var animJob: Job? = null
-    private var isFocused = false
-    private var isPressed by mutableStateOf(false)
+private class DpadRepeatThrottleNode(
+    private var horizontalGateMs: Long,
+    private var verticalGateMs: Long,
+) : KeyInputModifierNode, CompositionLocalConsumerModifierNode, Modifier.Node() {
+    override val shouldAutoInvalidate: Boolean = false
+    private var hasRepeat = false
+    private var lastRepeatMs = 0L
 
-    override fun onAttach() {
-        observe()
+    fun update(nextHorizontal: Long, nextVertical: Long) {
+        horizontalGateMs = nextHorizontal
+        verticalGateMs = nextVertical
     }
 
-    override fun onDetach() {
-        animJob?.cancel()
-        animJob = null
-        observerJob?.cancel()
-        observerJob = null
-    }
-
-    fun update(nextInteraction: MutableInteractionSource, nextState: CardFocusState, nextAnimate: Boolean) {
-        val changed = interaction !== nextInteraction || state !== nextState
-        interaction = nextInteraction
-        state = nextState
-        animate = nextAnimate
-        if (changed && isAttached) {
-            isFocused = false
-            isPressed = false
-            observe()
-            applyTarget()
+    override fun onPreKeyEvent(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        if (native.action != AndroidKeyEvent.ACTION_DOWN) return false
+        val direction = when (native.keyCode) {
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> FocusDirection.Up
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> FocusDirection.Down
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> FocusDirection.Left
+            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> FocusDirection.Right
+            else -> return false
         }
+        if (native.repeatCount == 0) {
+            hasRepeat = false
+            return false
+        }
+        val isVertical = direction == FocusDirection.Up || direction == FocusDirection.Down
+        val gateMs = if (isVertical) verticalGateMs else horizontalGateMs
+        val now = native.eventTime
+        if (hasRepeat && now >= lastRepeatMs && now - lastRepeatMs < gateMs) return true
+        hasRepeat = true
+        lastRepeatMs = now
+        currentValueOf(LocalFocusManager).moveFocus(direction)
+        return true
     }
 
-    private fun observe() {
-        observerJob?.cancel()
-        observerJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            interaction.interactions.collect { event ->
-                when (event) {
-                    is FocusInteraction.Focus -> {
-                        isFocused = true
-                        applyTarget()
-                    }
-                    is FocusInteraction.Unfocus -> {
-                        isFocused = false
-                        applyTarget()
-                    }
-                    is PressInteraction.Press -> isPressed = true
-                    is PressInteraction.Release, is PressInteraction.Cancel -> isPressed = false
-                }
-            }
-        }
-    }
-
-    private fun applyTarget() {
-        val target = if (isFocused) 1f else 0f
-        if (state.progress.targetValue == target && (animJob?.isActive == true || state.progress.value == target)) return
-        animJob?.cancel()
-        animJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (animate) {
-                state.progress.animateTo(
-                    target,
-                    spring(
-                        stiffness = cardFocusStiffness,
-                        dampingRatio = cardFocusDamping,
-                        visibilityThreshold = MatrixFocusMotion.threshold,
-                    ),
-                )
-            } else {
-                state.progress.snapTo(target)
-            }
-        }
-    }
-
-    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val placeable = measurable.measure(constraints)
-        return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
-                val fraction = if (isPressed) 0f else state.progress.value.coerceIn(0f, 1f)
-                val s = 1f + (MatrixLayout.cardFocusScale - 1f) * fraction
-                scaleX = s
-                scaleY = s
-            }
-        }
-    }
+    override fun onKeyEvent(event: KeyEvent): Boolean = false
 }
 
 /**

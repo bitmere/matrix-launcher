@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.5.16 — stable
+
+- **App info on long press & smoother remote-hold navigation**:
+  - Added an **App info** option to the app long-press menu for user-installed apps alongside **Uninstall app** (when firmware provides an App info screen), making force stop, cache clear, and permissions one click away.
+  - Added zero-recomposition `Modifier.dpadRepeatThrottle` on Home (`80 ms` horizontal / `112 ms` vertical via `native.eventTime`, passing first presses straight through) to keep held D-pad scrolling smooth on TV GPUs.
+  - Folded long-press (`380 ms` hold, orphan-`UP` guard, cancel on focus loss) and press feedback directly into `CardFocusInputNode`, removing the duplicate `tvCardClickable` wrapper on `MatrixFocusCard` and replacing `SELECT_KEYS` array lookups with a direct `when` check.
+  - Shared one row-level `rememberShimmerAlpha` clock only while posters in that row are loading, stopped `"See all"` cards from recomposing their outer `MatrixMediaCard` on focus, and switched `WarmNextPoster` to a memory-cache check plus non-blocking `enqueue(...)` (local cache only).
+  - Removed dead `cardFocusMotion` / `rememberCardProgress` APIs and unused `ClassicCard` leftovers from `MatrixCards.kt` and `MatrixFocusMotion.kt`, and added focused tests for press/long-press/orphan-`UP` and repeat throttling.
+
 ## 3.5.15 — stable
 
 - **Lightweight zero-recomposition card focus (fixes missing Media Row border & Favorites jank)**:
