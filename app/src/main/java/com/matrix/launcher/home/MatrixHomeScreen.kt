@@ -280,14 +280,23 @@ internal fun MatrixHomeApp(snapshot: HomeSnapshot, loading: Boolean, clock: Loca
                         }
                         "apps", "favorites", "sources" -> MatrixAppGrid(page, snapshot, repository, refresh, ::back, ::favoritesOrder,
                             { managedApp = it; push("app-options") }, ::openApp)
-                        "app-options" -> managedApp?.let { app -> SettingsPage(app.title, "Changes affect only Matrix. App removal always uses the system confirmation.", listOf(
-                            SettingAction(if (app.id in snapshot.favorites) "Remove favorite" else "Add favorite") {
-                                repository.saveFavorites(if (app.id in snapshot.favorites) snapshot.favorites - app.id else snapshot.favorites + app.id); refresh(false); back()
-                            },
-                            SettingAction("Open", role = MatrixControlRole.Action) { openApp(app) },
-                            SettingAction("Reorder favorites") { favoritesOrder(snapshot.favorites) },
-                            SettingAction(if (AppManagement.canUninstall(context, app.id)) "Uninstall app" else "App info", role = if (AppManagement.canUninstall(context, app.id)) MatrixControlRole.Destructive else MatrixControlRole.Option) { AppManagement.intent(context, app.id)?.let(open) }
-                        ), ::back) }
+                        "app-options" -> managedApp?.let { app ->
+                            val appInfoIntent = remember(context, app.id) { SystemSettings.appInfo(context, app.id) }
+                            val canUninstall = remember(context, app.id) { AppManagement.canUninstall(context, app.id) }
+                            SettingsPage(app.title, "Changes affect only Matrix. App removal always uses the system confirmation.", buildList {
+                                add(SettingAction(if (app.id in snapshot.favorites) "Remove favorite" else "Add favorite") {
+                                    repository.saveFavorites(if (app.id in snapshot.favorites) snapshot.favorites - app.id else snapshot.favorites + app.id); refresh(false); back()
+                                })
+                                add(SettingAction("Open", role = MatrixControlRole.Action) { openApp(app) })
+                                add(SettingAction("Reorder favorites") { favoritesOrder(snapshot.favorites) })
+                                if (appInfoIntent != null) {
+                                    add(SettingAction("App info") { open(appInfoIntent) })
+                                }
+                                if (canUninstall) {
+                                    add(SettingAction("Uninstall app", role = MatrixControlRole.Destructive) { AppManagement.intent(context, app.id)?.let(open) })
+                                }
+                            }, ::back)
+                        }
                         "aot-control" -> {
                             var aotStatus by remember { mutableStateOf("Checking DEX status…") }
                             var compiling by remember { mutableStateOf(false) }

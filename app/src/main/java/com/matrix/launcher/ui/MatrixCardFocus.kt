@@ -37,20 +37,24 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val FOCUSED_Z_INDEX = 0.5f
 private const val UNFOCUSED_Z_INDEX = 0f
 private const val FOCUS_IN_MS = 280
 private const val FOCUS_OUT_MS = 140
+private const val LONG_PRESS_MS = 380L
 private val FOCUS_EASING = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 private val Z_INDEX_SPRING = spring<Float>(visibilityThreshold = 0.01f)
-private val SELECT_KEYS = intArrayOf(
+
+private fun isSelectKey(keyCode: Int): Boolean = when (keyCode) {
     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
     AndroidKeyEvent.KEYCODE_ENTER,
     AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
-    AndroidKeyEvent.KEYCODE_BUTTON_A,
-)
+    AndroidKeyEvent.KEYCODE_BUTTON_A -> true
+    else -> false
+}
 
 /**
  * Lightweight card focus state shared between the unscaled focus/input node,
@@ -105,10 +109,7 @@ internal fun MatrixFocusCard(
     val animate = LocalMatrixCapabilities.current.transitions
     Column(
         modifier = modifier
-            .then(
-                if (onLongClick != null) Modifier.tvCardClickable(onClick, onLongClick) else Modifier
-            )
-            .then(CardFocusInputElement(bridge, onClick = if (onLongClick == null) onClick else null, onLongClick = onLongClick))
+            .then(CardFocusInputElement(bridge, onClick = onClick, onLongClick = onLongClick))
             .focusable(interactionSource = null)
             .then(CardVisualElement(bridge, animate)),
         content = content,
@@ -139,9 +140,13 @@ private class CardFocusInputNode(
 ) : FocusEventModifierNode, KeyInputModifierNode, SemanticsModifierNode, Modifier.Node() {
     override val shouldAutoInvalidate: Boolean = false
     override val shouldMergeDescendantSemantics: Boolean = true
+    private var holdJob: Job? = null
+    private var sawDown = false
+    private var longPressed = false
 
     fun update(nextBridge: MatrixCardFocusBridge, nextClick: (() -> Unit)?, nextLongClick: (() -> Unit)?) {
         if (bridge !== nextBridge) {
+            cancelHold()
             bridge.clear()
             bridge = nextBridge
         }
@@ -149,24 +154,58 @@ private class CardFocusInputNode(
         onLongClick = nextLongClick
     }
 
-    override fun onDetach() { bridge.clear() }
-    override fun onReset() { bridge.clear() }
+    override fun onDetach() {
+        cancelHold()
+        bridge.clear()
+    }
+
+    override fun onReset() {
+        cancelHold()
+        bridge.clear()
+    }
+
+    private fun cancelHold() {
+        holdJob?.cancel()
+        holdJob = null
+        sawDown = false
+        longPressed = false
+    }
 
     override fun onFocusEvent(focusState: FocusState) {
+        if (!focusState.isFocused) cancelHold()
         bridge.setFocused(focusState.isFocused)
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val click = onClick ?: return false
+        if (onClick == null && onLongClick == null) return false
         val native = event.nativeKeyEvent
-        if (native.keyCode !in SELECT_KEYS) return false
+        if (!isSelectKey(native.keyCode)) return false
         when (native.action) {
-            AndroidKeyEvent.ACTION_DOWN -> if (native.repeatCount == 0) bridge.setPressed(true)
+            AndroidKeyEvent.ACTION_DOWN -> if (native.repeatCount == 0 && !sawDown) {
+                sawDown = true
+                longPressed = false
+                bridge.setPressed(true)
+                val hold = onLongClick
+                if (hold != null && isAttached) {
+                    holdJob?.cancel()
+                    holdJob = coroutineScope.launch {
+                        delay(LONG_PRESS_MS)
+                        holdJob = null
+                        longPressed = true
+                        bridge.setPressed(false)
+                        hold()
+                    }
+                }
+            }
             AndroidKeyEvent.ACTION_UP -> {
+                // Swallow orphan UPs whose DOWN belonged to another card/row.
+                if (!sawDown) return true
+                val didLongPress = longPressed
+                cancelHold()
                 bridge.setPressed(false)
-                click()
+                if (!didLongPress) onClick?.invoke()
             }
         }
         return true

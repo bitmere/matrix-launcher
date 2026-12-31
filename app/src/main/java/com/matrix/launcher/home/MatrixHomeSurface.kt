@@ -434,7 +434,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 }
                 val listBottomPadding = if (contentRows.isEmpty()) 34.dp else maxOf(34.dp, viewportHeight - resolvedLastRowHeight)
                 CompositionLocalProvider(LocalBringIntoViewSpec provides verticalReveal) {
-                    LazyColumn(state = list, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                    LazyColumn(state = list, cacheWindow = cacheWindow, modifier = Modifier.fillMaxSize().dpadRepeatThrottle().onGloballyPositioned {
                         inspection?.homeViewportBounds = it
                     },
                         contentPadding = PaddingValues(top = 0.dp, bottom = listBottomPadding)) {
@@ -703,7 +703,11 @@ private fun WarmNextPoster(list: LazyListState, rows: List<MediaRow>, favoritesI
             val w = with(density) { MatrixLayout.mediaWidth(width, card.portrait, available, columns).roundToPx() }
             if (w <= 0) return@collectLatest
             val h = (w * if (card.portrait) 1.5f else 9f / 16f).toInt().coerceAtLeast(1)
-            context.imageLoader.execute(ImageRequest.Builder(context).data(card.image).size(w, h)
+            val loader = context.imageLoader
+            val cacheKey = coil.memory.MemoryCache.Key(card.image)
+            if (loader.memoryCache?.get(cacheKey) != null) return@collectLatest
+            loader.enqueue(ImageRequest.Builder(context).data(card.image).size(w, h)
+                .memoryCacheKey(cacheKey)
                 .allowRgb565(true).networkCachePolicy(CachePolicy.DISABLED).build())
         }
     }
@@ -732,6 +736,13 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     val retainedId = ids.getOrNull(matrixRestoreIndex(ids, focusedId))
     val inspection = LocalMatrixUiInspection.current
     val rowScrolling = remember(scrolling, state) { { scrolling() || state.isScrollInProgress } }
+    var loadingCards by remember(row.id) { mutableIntStateOf(0) }
+    val rowShimmer = rememberShimmerAlpha(minAlpha = 0.20f, maxAlpha = 0.44f, enabled = loadingCards > 0)
+    val rowShimmerReader = rememberUpdatedState(rowShimmer)
+    val readRowShimmer = remember { { rowShimmerReader.value } }
+    val onLoadingChanged = remember(row.id) {
+        { loading: Boolean -> loadingCards = (loadingCards + if (loading) 1 else -1).coerceAtLeast(0) }
+    }
     var measuredHeadingHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val fallbackHeadingHeight = headingTop + with(density) { MaterialTheme.typography.titleLarge.lineHeight.toDp() } + headingBottom
@@ -779,6 +790,8 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                     onLongClick = if (isSeeAll) null else ({ hold(card) }),
                     reserveMetaLine = reserveMeta,
                     reserveSummaryLine = reserveSummary,
+                    shimmerAlpha = readRowShimmer,
+                    onLoadingChanged = onLoadingChanged,
                     home = remember(rowViewportHeight, rowScrolling, bounds, captions) {
                         HomeMediaCardLayout(rowViewportHeight, { null }, rowScrolling, captions, bounds)
                     }) { click(card) }

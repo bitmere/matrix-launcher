@@ -1,6 +1,5 @@
 package com.matrix.launcher
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -8,9 +7,7 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.*
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,9 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -52,9 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlin.math.roundToInt
 import androidx.tv.material3.Border
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ColorScheme
-import androidx.tv.material3.ClassicCard
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
@@ -138,7 +131,7 @@ internal fun Modifier.tvCardClickable(
         }
 }
 
-/** Keep TV Material's outer ClassicCard border off so only [MatrixArtwork]'s glow rim frames focus. */
+/** Keep TV Material's outer card border off so only [MatrixArtwork]'s glow rim frames focus. */
 internal fun focusedCardBorder(): Border = Border.None
 
 internal fun cardTitleColor(focused: Boolean, onSurface: Color, onSurfaceVariant: Color): Color =
@@ -162,21 +155,6 @@ internal fun posterStateFor(hasImageUrl: Boolean, outcome: PosterOutcome?): Post
 
 internal object MatrixCardDefaults {
     val artworkShape get() = RoundedCornerShape(MatrixLayout.cardCorner)
-    @Composable
-    fun shape() = CardDefaults.shape(RectangleShape)
-    @Composable
-    fun border() = CardDefaults.border(
-        border = Border.None,
-        focusedBorder = focusedCardBorder(),
-        pressedBorder = Border.None
-    )
-    @Composable
-    fun scale() = CardDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f)
-    @Composable
-    fun colors() = CardDefaults.colors(
-        containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface,
-        focusedContainerColor = Color.Transparent, focusedContentColor = MaterialTheme.colorScheme.onSurface
-    )
 }
 
 @Composable
@@ -316,6 +294,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                              home: HomeMediaCardLayout? = null, palette: ArtworkPalette? = null,
                              reserveMetaLine: Boolean = false, reserveSummaryLine: Boolean = false,
                              compactCaption: Boolean = false, titleLines: Int = if (compactCaption) 1 else 2,
+                             shimmerAlpha: (() -> Float)? = null, onLoadingChanged: ((Boolean) -> Unit)? = null,
                              onClick: () -> Unit) {
     val isSeeAll = card.isSeeAllCard()
     val effectiveLongClick = if (isSeeAll) null else onLongClick
@@ -350,7 +329,14 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     val badgeSurface = tones.badgeSurface
     val ratingTone = tones.ratingTone
     val upcomingTone = tones.upcomingTone
-    val actionTone = if (isSeeAll) matrixActionCardTone(focused.value, colors) else null
+    val actionFill = if (isSeeAll) Color(matrixActionCardTone(false, colors).fill) else colors.surfaceVariant
+    val isLoading = !isSeeAll && posterState == PosterState.Loading
+    if (onLoadingChanged != null) {
+        DisposableEffect(isLoading, onLoadingChanged) {
+            if (isLoading) onLoadingChanged(true)
+            onDispose { if (isLoading) onLoadingChanged(false) }
+        }
+    }
     val artwork: @Composable (Modifier) -> Unit = { frame ->
         MatrixArtwork(
             ratio = frameAspect,
@@ -359,7 +345,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
             sourceAspect = sourceAspect,
             palette = palette,
             artworkBounds = home?.bounds?.let { bounds -> { bounds.artwork = it } },
-            fill = actionTone?.let { Color(it.fill) } ?: colors.surfaceVariant,
+            fill = actionFill,
         ) {
             if (isSeeAll) {
                 FocusAwareActionContent(
@@ -390,6 +376,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                             shape = MatrixCardDefaults.artworkShape,
                             minAlpha = 0.20f,
                             maxAlpha = 0.44f,
+                            sharedAlpha = shimmerAlpha?.invoke(),
                         )
                     } else if (posterState == PosterState.Error && !isLiveTvLogo) {
                         PosterStateMark(posterState, Modifier.fillMaxSize())
