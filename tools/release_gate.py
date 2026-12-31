@@ -394,7 +394,7 @@ def anonymous(meta, tag, work):
     return sha
 
 
-REQUIRED_CI_JOBS = ('build', 'quality-gate')
+REQUIRED_CI_JOBS = ('build', 'release-checks', 'quality-gate')
 ACTIVE_RUN_STATUSES = ('queued', 'in_progress', 'waiting', 'pending', 'requested')
 HARD_FAIL_CONCLUSIONS = ('failure', 'timed_out', 'action_required', 'startup_failure')
 
@@ -415,7 +415,8 @@ def _ci_jobs_passed(run_id):
     )
 
 
-def check_ci(source, max_polls=24, poll_seconds=15):
+# Leave room for a cold main build before repeating keyless validation.
+def check_ci(source, max_polls=40, poll_seconds=15):
     require(re.fullmatch(r'[0-9a-f]{40}', source), 'Invalid SOURCE_SHA')
     endpoint = f'{repo_path()}/actions/workflows/ci.yml/runs?head_sha={source}&per_page=100'
     for poll in range(max_polls + 1):
