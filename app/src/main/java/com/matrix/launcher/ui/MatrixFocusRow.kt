@@ -17,6 +17,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
@@ -43,7 +45,12 @@ internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferred
     val gap = with(density) { MatrixLayout.gap.roundToPx() }
     val inspection = LocalMatrixUiInspection.current
     val outerInset = (horizontalInset - MatrixLayout.focusInset).coerceAtLeast(0.dp)
-    Box(Modifier.fillMaxWidth().padding(horizontal = outerInset)) {
+    val rowTracker = rememberRowFocusTracker()
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = outerInset)
+            .onGloballyPositioned { rowTracker.rowCoords = it }
+            .onFocusChanged { rowTracker.hasFocus = it.hasFocus },
+    ) {
         // Home already measured this width; do not subcompose every channel to measure it again.
         val viewport = with(density) { (availableWidth - outerInset * 2).coerceAtLeast(1.dp).roundToPx() }
         val fit = MatrixLayout.rowFit(viewport, with(density) { preferredWidth.roundToPx() }, inset, gap, columns)
@@ -56,7 +63,10 @@ internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferred
             inspection?.rows?.set(rowKey, MatrixRowGeometry(state, fit.columns, fit.cardWidth))
             onDispose { inspection?.rows?.remove(rowKey) }
         }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides reveal) {
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides reveal,
+            LocalRowFocusTracker provides rowTracker,
+        ) {
             LazyRow(state = state,
                 cacheWindow = cacheWindow ?: LazyListDefaults.cacheWindow(state),
                 modifier = Modifier.width(with(density) { fit.viewport.toDp() })
@@ -76,6 +86,10 @@ internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferred
                     }.focusGroup(),
                 contentPadding = PaddingValues(horizontal = MatrixLayout.focusInset, vertical = verticalInset),
                 horizontalArrangement = Arrangement.spacedBy(with(density) { fit.gap.toDp() })) { content(width) }
+        }
+        GlidingGlowFocusRing(rowTracker) {
+            state.firstVisibleItemIndex
+            state.firstVisibleItemScrollOffset
         }
     }
 }

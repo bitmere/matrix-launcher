@@ -27,8 +27,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Shared critically-damped spring for card zoom and per-card focus border glow. */
-internal const val cardFocusStiffness = 700f
+/** Shared critically-damped spring for card zoom and gliding focus border glow. */
+internal const val cardFocusStiffness = 540f
 internal const val cardFocusDamping = 1f
 
 /** Holds the latest focused card/item id without triggering parent recomposition on D-pad moves. */
