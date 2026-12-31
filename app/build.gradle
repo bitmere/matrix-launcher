@@ -111,6 +111,10 @@ android {
         unitTests {
             includeAndroidResources = true
             returnDefaultValues = true
+            all {
+                // Avoid Maven Central HTTP 429 throttling on shared CI runners during Robolectric runtime jar fetches.
+                systemProperty('robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2')
+            }
         }
     }
 }
