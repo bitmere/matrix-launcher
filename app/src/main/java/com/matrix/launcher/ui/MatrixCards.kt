@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.snap
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -192,19 +189,20 @@ internal fun MatrixAppCard(app: LaunchApp, repository: ComposeHomeRepository, wi
     val fallback = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val palette = remember(art?.second, fallback) { ArtworkPalette.app(art?.second ?: fallback) }
     val focused = remember { mutableStateOf(false) }
+    val focusProgress = rememberCardProgress(focused)
     LaunchedEffect(art) { if (focused.value) onFocus(app.title, art?.second ?: fallback) }
     val interaction = remember { MutableInteractionSource() }
     ClassicCard(
         interactionSource = interaction,
         onClick = onClick, onLongClick = null,
-        modifier = modifier.matrixFocusScale(interaction).tvCardClickable(onClick, onLongClick).width(width).then(if (!showTitle) Modifier.semantics { contentDescription = app.title } else Modifier).onFocusChanged {
+        modifier = modifier.cardFocusScale(interaction, focusProgress).tvCardClickable(onClick, onLongClick).width(width).then(if (!showTitle) Modifier.semantics { contentDescription = app.title } else Modifier).onFocusChanged {
             focused.value = it.isFocused
             if (it.isFocused) onFocus(app.title, art?.second ?: fallback)
         },
         colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
         scale = MatrixCardDefaults.scale(),
         image = {
-            MatrixArtwork(16f / 9f, focused, palette = palette, artworkBounds = artworkBounds) {
+            MatrixArtwork(16f / 9f, focused, focusProgress, palette = palette, artworkBounds = artworkBounds) {
                 if (artBitmap != null) Image(artBitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else Image(painterResource(R.drawable.ic_apps), null, Modifier.size(32.dp))
             }
@@ -237,13 +235,14 @@ internal fun matrixActionCardTone(focused: Boolean, colors: ColorScheme): HomeGl
 @Composable
 internal fun MatrixActionCard(title: String, icon: Int, width: Dp, click: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit = {}) {
     val focused = remember { mutableStateOf(false) }
+    val focusProgress = rememberCardProgress(focused)
     val interaction = remember { MutableInteractionSource() }
     val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
-    ClassicCard(onClick = click, interactionSource = interaction, modifier = modifier.matrixFocusScale(interaction).width(width).onFocusChanged {
+    ClassicCard(onClick = click, interactionSource = interaction, modifier = modifier.cardFocusScale(interaction, focusProgress).width(width).onFocusChanged {
         focused.value = it.isFocused
         if (it.isFocused) onFocus()
     }, scale = MatrixCardDefaults.scale(),
-        image = { MatrixArtwork(16f / 9f, focused, fill = surfaceColor) {
+        image = { MatrixArtwork(16f / 9f, focused, focusProgress, fill = surfaceColor) {
             FocusAwareActionContent(title, icon, focused)
         } }, title = {}, colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border())
 }
@@ -332,6 +331,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         }
     }
     val focused = remember { mutableStateOf(false) }
+    val focusProgress = rememberCardProgress(focused)
     val frameAspect = if (card.portrait) 2f / 3f else 16f / 9f
     val isLiveTvLogo = card.source == "matrix-iptv"
     var sourceAspect by remember(card.image, isSeeAll, isLiveTvLogo) {
@@ -345,7 +345,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         else ImageRequest.Builder(context).data(card.image).size(imageWidth, imageHeight).crossfade(false).allowRgb565(true).build()
     }
     val colors = MaterialTheme.colorScheme
-    val captions = if (home != null) rememberHomeTextSection(colors.onSurfaceVariant) else null
+    val captions = home?.captions
     val tones = rememberCardBadgeTones(colors)
     val badgeText = tones.badgeText
     val badgeSurface = tones.badgeSurface
@@ -357,6 +357,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         MatrixArtwork(
             ratio = frameAspect,
             focused = focused,
+            focusProgress = focusProgress,
             modifier = frame,
             sourceAspect = sourceAspect,
             palette = palette,
@@ -415,9 +416,9 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
                     PosterStateMark(PosterState.Error, Modifier.fillMaxSize())
                 }
                 val ratingBadge = remember(card.metadata) { extractRatingBadge(card.metadata) }
-                val today = remember { java.time.LocalDate.now() }
-                val isUpcoming = remember(card.metadata, card.summary, today) { isUpcomingCard(card.metadata, card.summary, today) }
-                val secondaryBadge = ratingBadge ?: if (isUpcoming) "UPCOMING" else null
+                val secondaryBadge = ratingBadge ?: remember(card.metadata, card.summary) {
+                    if (isUpcomingCard(card.metadata, card.summary)) "UPCOMING" else null
+                }
                 if (card.mediaType.isNotBlank() || secondaryBadge != null) {
                     val hasPrimary = card.mediaType.isNotBlank()
                     // "Movie" plus a rating needs more width than a Compact poster. A squeezed
@@ -470,16 +471,14 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         }
     }
     val title: @Composable () -> Unit = {
-        val style = MaterialTheme.typography.bodyMedium
-        val resolvedStyle = captions?.style(style) ?: style
+        val resolvedStyle = captions?.title ?: MaterialTheme.typography.bodyMedium
         val resolvedColor = captions?.color
         // Keep the 2-line caption height on Home so "See all" artwork matches sibling posters.
         FocusAwareMediaTitle(if (isSeeAll) "" else card.title, focused, resolvedStyle, resolvedColor, colors,
             lines = titleLines)
     }
     val details: @Composable () -> Unit = {
-        val style = MaterialTheme.typography.bodySmall
-        val captionStyle = captions?.style(style) ?: style
+        val captionStyle = captions?.details ?: MaterialTheme.typography.bodySmall
         val captionColor = captions?.color ?: colors.onSurfaceVariant
         if (!isSeeAll) {
             val metaText = remember(card.metadata) { card.metadata.replace("\n", " · ").trim() }
@@ -502,7 +501,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     ClassicCard(
         interactionSource = interaction,
         onClick = onClick, onLongClick = null,
-        modifier = modifier.matrixFocusScale(interaction).tvCardClickable(onClick, effectiveLongClick).width(width).semantics {
+        modifier = modifier.cardFocusScale(interaction, focusProgress).tvCardClickable(onClick, effectiveLongClick).width(width).semantics {
             if (isSeeAll) contentDescription = card.title.ifBlank { "See all" }
             if (progress != null) stateDescription = "${(progress * 100).roundToInt()}% watched"
         }.onFocusChanged {
@@ -512,7 +511,7 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
         colors = MatrixCardDefaults.colors(), shape = MatrixCardDefaults.shape(), border = MatrixCardDefaults.border(),
         scale = MatrixCardDefaults.scale(),
         image = {
-            if (home == null || captions == null) {
+            if (home == null) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     artwork(Modifier.width(artworkWidth).testTag("media-poster"))
                 }
@@ -534,10 +533,26 @@ internal fun MatrixMediaCard(card: MediaCard, width: Dp, onFocus: (String) -> Un
     )
 }
 
+internal data class HomeCaptionStyles(
+    val title: androidx.compose.ui.text.TextStyle,
+    val details: androidx.compose.ui.text.TextStyle,
+    val color: Color,
+)
+
+@Composable
+internal fun rememberHomeCaptionStyles(): HomeCaptionStyles {
+    val section = rememberHomeTextSection(MaterialTheme.colorScheme.onSurfaceVariant)
+    val typography = MaterialTheme.typography
+    return remember(section, typography.bodyMedium, typography.bodySmall) {
+        HomeCaptionStyles(section.style(typography.bodyMedium), section.style(typography.bodySmall), section.color)
+    }
+}
+
 internal data class HomeMediaCardLayout(
     val viewportHeight: Dp,
     val previewBudget: () -> Dp?,
     val scrolling: () -> Boolean,
+    val captions: HomeCaptionStyles,
     val bounds: MatrixHomeCardBounds? = null,
 )
 
@@ -712,7 +727,8 @@ private fun rememberCardBadgeTones(colors: ColorScheme): CardBadgeTones {
 
 /** Keep layout stable, but fit the decorated surface to the decoded image itself. */
 @Composable
-private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modifier = Modifier, sourceAspect: Float = ratio,
+private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, focusProgress: State<Float>,
+                          modifier: Modifier = Modifier, sourceAspect: Float = ratio,
                           palette: ArtworkPalette? = null, artworkBounds: ((LayoutCoordinates) -> Unit)? = null,
                           fill: Color = MaterialTheme.colorScheme.surfaceVariant,
                           content: @Composable BoxScope.() -> Unit) {
@@ -732,7 +748,7 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
                     bounds.width.roundToInt().coerceIn(0, width), bounds.height.roundToInt().coerceIn(0, height)))
                 layout(width, height) { artwork.placeRelative((width - artwork.width) / 2, (height - artwork.height) / 2) }
             }, contentAlignment = Alignment.Center) {
-        ArtworkFocusPair(focused, borderHolder, palette, fallbackPalette) {
+        ArtworkFocusPair(focused, focusProgress, borderHolder, palette, fallbackPalette) {
             Box(Modifier.fillMaxSize()
                 .then(if (artworkBounds != null) Modifier.onGloballyPositioned(artworkBounds) else Modifier)
                 .clip(shape).background(fill),
@@ -744,23 +760,22 @@ private fun MatrixArtwork(ratio: Float, focused: State<Boolean>, modifier: Modif
 @Composable
 private fun BoxScope.ArtworkFocusPair(
     focused: State<Boolean>,
+    outline: State<Float>,
     borderHolder: MatrixGlassBorderHolder,
     palette: ArtworkPalette?,
     fallbackPalette: ArtworkPalette,
     content: @Composable () -> Unit,
 ) {
-    val capabilities = LocalMatrixCapabilities.current
     val isFocused = focused.value
-    val outline = animateFloatAsState(
-        if (isFocused) 1f else 0f,
-        if (capabilities.transitions) spring(stiffness = 700f, dampingRatio = 1f) else snap(),
-        label = "artwork focus",
-    )
     // Keep one stable palette from frame 0 so the border never flashes hue 90ms after landing.
     val resolvedPalette = palette ?: fallbackPalette
-    ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = true)
+    // Leave the artwork in the same composition slot. Only the active and
+    // fading cards need the two extra layers, even while a new row is measured.
+    val fading by remember(outline) { derivedStateOf { outline.value > 0f } }
+    val showBorder = isFocused || fading
+    if (showBorder) ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = true)
     content()
-    ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = false)
+    if (showBorder) ArtworkFocusLayer(outline, borderHolder, resolvedPalette, glow = false)
 }
 
 @Composable
@@ -798,13 +813,12 @@ private fun BoxScope.ArtworkFocusLayer(
 private val ISO_DATE_REGEX = Regex("""\b(\d{4}-\d{2}-\d{2})\b""")
 private val YEAR_REGEX = Regex("""\b(\d{4})\b""")
 
-/** Returns true only when an unrated title carries an unreleased status or future release date. */
-internal fun isUpcomingCard(
+/** Called only after the rating check, for titles without a score. */
+private fun isUpcomingCard(
     metadata: String,
     summary: String = "",
     today: java.time.LocalDate = java.time.LocalDate.now(),
 ): Boolean {
-    if (extractRatingBadge(metadata) != null) return false
     if (metadata.contains("Upcoming", ignoreCase = true) ||
         summary.contains("Upcoming", ignoreCase = true) ||
         metadata.contains("TBA", ignoreCase = true) ||

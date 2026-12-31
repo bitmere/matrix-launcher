@@ -87,9 +87,9 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE d MMMM", locale) }
     val focusArtwork = rememberMatrixArtworkFocus(repository, active)
     val initialFocus = remember { FocusRequester() }
-    // Keep the next channel composed. A taller reserved caption made 0.35 of the
-    // viewport too short to prepare that row before Down.
-    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .55f, behindFraction = .35f) }
+    // The first Down reveals a full row and part of the next one. Give the
+    // vertical list priority over speculative cards to the right of each row.
+    val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1.5f, behindFraction = .35f) }
     val list = rememberLazyListState()
     val dockCache = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .5f) }
     val dockState = rememberLazyListState()
@@ -278,7 +278,8 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 }
             } finally {
                 if (trace?.result == "pending") trace.result = "cancelled"
-                focusMove = null
+                // A fresh press can replace this job before cancellation finishes.
+                if (focusMove === coroutineContext[Job]) focusMove = null
             }
         }
     }
@@ -299,8 +300,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 MatrixUiInspection.VerticalMove(if (down) "Down" else "Up", repeat, it.homeFocus())
                     .also { move -> it.verticalMove = move }
             }
-            if (resettingHome || (focusMove != null && repeat > 0) ||
-                ComposeRevealPolicy.deferRepeat(repeat, list.isScrollInProgress)) {
+            if (resettingHome || ComposeRevealPolicy.deferRepeat(repeat, list.isScrollInProgress, focusMove != null)) {
                 if (repeat > 0 && inspection != null) inspection.deferredRepeats++
                 trace?.result = "deferred"
                 return@onPreviewKeyEvent true
@@ -310,11 +310,11 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                 focusMove = null
             }
             if (down && toolbarFocused && (!list.shows(favoritesKey) || !dockState.shows(dockTargetKey()))) {
-                if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"
+                moveToRow(favoritesKey, trace)
                 return@onPreviewKeyEvent true
             }
             if (!down && focusedRow == contentRows.firstOrNull()?.id) {
-                if (repeat == 0) moveToRow(favoritesKey, trace) else trace?.result = "deferred"
+                moveToRow(favoritesKey, trace)
                 return@onPreviewKeyEvent true
             }
             if (!down && (focusedRow == favoritesKey || focusedRow == MatrixPrefs.NOW_PLAYING_ROW)) {
@@ -323,8 +323,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                         val moved = nowPlayingEntry.requestFocus(FocusDirection.Up)
                         trace?.target = MatrixPrefs.NOW_PLAYING_ROW
                         trace?.result = if (moved) "moved" else "blocked"
-                    } else if (repeat == 0) moveToRow(MatrixPrefs.NOW_PLAYING_ROW, trace)
-                    else trace?.result = "deferred"
+                    } else moveToRow(MatrixPrefs.NOW_PLAYING_ROW, trace)
                 } else {
                     val moved = lastTool.requestFocus(FocusDirection.Up) ||
                         (lastTool != inputsEntry && inputsEntry.requestFocus(FocusDirection.Up))
@@ -502,7 +501,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                                         movieFocus(null); focusArtwork("app:$color")
                                                         if (title != name) title = name
                                                     },
-                                                    modifier = Modifier.focusRequester(itemRequester),
+                                                    modifier = Modifier.rowFocusEdges(index, favorites.size).focusRequester(itemRequester),
                                                     onLongClick = { appHold(app) }, showTitle = false,
                                                     artworkBounds = if (inspection != null && index == 0) {
                                                         { inspection.firstFavoriteBounds = it }
@@ -520,7 +519,7 @@ internal fun MatrixHome(snapshot: HomeSnapshot, loading: Boolean, clockProvider:
                                             }
                                             if (!(loading && favorites.isEmpty())) item(key = editFavoritesKey, contentType = "action") {
                                                 MatrixActionCard("Edit favorites", R.drawable.ic_edit_favorites, slotWidth, favoritesEdit,
-                                                    modifier = Modifier.focusRequester(editFavRequester)) {
+                                                    modifier = Modifier.rowFocusEdges(favorites.size, favorites.size).focusRequester(editFavRequester)) {
                                                     focusedRow = favoritesKey
                                                     focusedCard.index = favorites.size
                                                     focusedFavRef.id = editFavoritesKey
@@ -721,7 +720,10 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     val reserveMeta = captionReserve.first
     val reserveSummary = captionReserve.second
     val preferred = MatrixLayout.mediaWidth(width, portraitOnly, availableWidth, columns)
-    val rowCache = remember { LazyLayoutCacheWindow(aheadFraction = .5f, behindFraction = .25f) }
+    val rowCache = remember {
+        LazyLayoutCacheWindow(aheadFraction = .25f, behindFraction = .25f, isNonScrollCachingEnabled = false)
+    }
+    val captions = rememberHomeCaptionStyles()
     val state = rememberLazyListState()
     val first = remember { FocusRequester() }
     val retained = remember { FocusRequester() }
@@ -733,13 +735,17 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
     var measuredHeadingHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val fallbackHeadingHeight = headingTop + with(density) { MaterialTheme.typography.titleLarge.lineHeight.toDp() } + headingBottom
+    val reservedHeadingPx = with(density) { fallbackHeadingHeight.roundToPx() }
     val resolvedHeadingHeight = if (measuredHeadingHeight > 0) with(density) { measuredHeadingHeight.toDp() } else fallbackHeadingHeight
     val rowViewportHeight = HomePosterLayout.rowSafeViewport(viewportHeight, resolvedHeadingHeight)
     val rowModifier = (if (onRowHeight != null) Modifier.onSizeChanged { onRowHeight(it.height) } else Modifier)
         .then(AtomicRowBringIntoViewElement)
     Column(rowModifier) {
         val text = rememberHomeTextSection(MaterialTheme.colorScheme.onBackground)
-        Box(Modifier.onSizeChanged { measuredHeadingHeight = it.height }
+        Box(Modifier.onSizeChanged {
+            // A single-line heading usually matches its reservation. Avoid invalidating the entire row.
+            measuredHeadingHeight = if (it.height == reservedHeadingPx) 0 else it.height
+        }
             .padding(horizontal = MatrixLayout.homeArtworkEdge)
             .padding(top = headingTop, bottom = headingBottom)) {
             val observe = if (isFirstRow) Modifier.onGloballyPositioned {
@@ -767,13 +773,14 @@ private fun MatrixChannelRow(row: MediaRow, width: Dp, availableWidth: Dp, viewp
                     inspection?.focusedChannelCard = bounds
                     onFocus(index, card)
                 }, modifier = (if (index == 0) Modifier.focusRequester(first) else Modifier)
+                    .rowFocusEdges(index, row.cards.lastIndex)
                     .then(if (isRetained) Modifier.focusRequester(retained) else Modifier),
                     artworkWidth = if (portraitOnly) slotWidth else MatrixLayout.mediaWidth(slotWidth, card.portrait, availableWidth, columns),
                     onLongClick = if (isSeeAll) null else ({ hold(card) }),
                     reserveMetaLine = reserveMeta,
                     reserveSummaryLine = reserveSummary,
-                    home = remember(rowViewportHeight, rowScrolling, bounds) {
-                        HomeMediaCardLayout(rowViewportHeight, { null }, rowScrolling, bounds)
+                    home = remember(rowViewportHeight, rowScrolling, bounds, captions) {
+                        HomeMediaCardLayout(rowViewportHeight, { null }, rowScrolling, captions, bounds)
                     }) { click(card) }
             }
         }

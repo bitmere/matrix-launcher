@@ -21,6 +21,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 
+/** Keep horizontal presses at row edges from falling through to the toolbar. */
+internal fun Modifier.rowFocusEdges(index: Int, lastIndex: Int): Modifier =
+    if (index != 0 && index != lastIndex) this else focusProperties {
+        if (index == 0) start = FocusRequester.Cancel
+        if (index == lastIndex) end = FocusRequester.Cancel
+    }
+
 /** Outer alignment is outside scrolling, so ordinary D-pad reveal cannot consume it. */
 @Composable
 internal fun MatrixFocusRow(state: LazyListState, horizontalInset: Dp, preferredWidth: Dp, rowKey: String,

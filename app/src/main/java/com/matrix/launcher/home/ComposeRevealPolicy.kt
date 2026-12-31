@@ -6,7 +6,8 @@ import androidx.compose.ui.unit.dp
 /** Reveal clipped edges, but keep an already-visible card and its surrounding Home context in place. */
 internal object ComposeRevealPolicy {
     /** Let a held D-pad advance again when its previous reveal has settled; never queue repeats. */
-    fun deferRepeat(repeat: Int, scrolling: Boolean): Boolean = repeat > 0 && scrolling
+    fun deferRepeat(repeat: Int, scrolling: Boolean, movingFocus: Boolean = false): Boolean =
+        repeat > 0 && (scrolling || movingFocus)
 
     fun distance(offset: Float, extent: Float, viewport: Float, inset: Float = 0f): Float {
         if (viewport <= 0f || extent <= 0f) return 0f

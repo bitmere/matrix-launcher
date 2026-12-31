@@ -2,10 +2,15 @@ package com.matrix.launcher
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,6 +35,41 @@ internal val focusedCardRefSaver: Saver<FocusedCardRef, Any> = Saver(
 /** Requests focus without throwing if a lazy item detached or disposed mid-frame. */
 internal fun FocusRequester.requestFocusSafely(): Boolean =
     runCatching { requestFocus() }.isSuccess
+
+/** One interruptible progress value drives both the artwork rim and card scale. */
+@Composable
+internal fun rememberCardProgress(focused: State<Boolean>): State<Float> {
+    val progress = remember { Animatable(0f) }
+    DriveCardProgress(focused, progress)
+    return progress.asState()
+}
+
+// Isolate the focus read here so the card and its image stay out of recomposition.
+@Composable
+private fun DriveCardProgress(
+    focused: State<Boolean>,
+    progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+) {
+    val active = focused.value
+    val animate = LocalMatrixCapabilities.current.transitions
+    LaunchedEffect(active, animate) {
+        val target = if (active) 1f else 0f
+        if (progress.value == target) return@LaunchedEffect
+        if (animate) progress.animateTo(target, spring(stiffness = 420f, dampingRatio = 1f))
+        else progress.snapTo(target)
+    }
+}
+
+@Composable
+internal fun Modifier.cardFocusScale(interaction: MutableInteractionSource, progress: State<Float>): Modifier {
+    val pressed = interaction.collectIsPressedAsState()
+    return graphicsLayer {
+        val fraction = if (pressed.value) 0f else progress.value.coerceIn(0f, 1f)
+        val scale = 1f + (MatrixLayout.cardFocusScale - 1f) * fraction
+        scaleX = scale
+        scaleY = scale
+    }
+}
 
 /**
  * Library scale targets must all be 1: this is the sole changing scale, not a multiplier.

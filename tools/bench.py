@@ -8,8 +8,8 @@ dropped from the cold-start median. Compares medians against a previous
 run's JSON with --baseline and reports pass/fail per gate, always printing
 the raw numbers alongside the verdicts.
 
-Cannot run on this VM: the user's TV is not reachable from here. Run it
-from a machine on the same network as the TV (see the tv-bench skill).
+For an optimized local build, use :app:assembleBenchmark and pass
+--package com.matrix.launcher.preview. The package shares local Preview data.
 
 Usage:
     python3 tools/bench.py --serial <TV-IP>:5555 [--runs 3] [--baseline bench-2026-11-14.json] [--output bench.json]
@@ -104,37 +104,34 @@ def parse_total_time(am_start_output):
 
 
 def parse_framestats(text):
-    """Parse `dumpsys gfxinfo <pkg> framestats` into frame durations in ms.
-
-    Rows after the ---PROFILEDATA--- marker are comma-separated integers;
-    total frame time is FrameCompleted - IntendedVsync (columns 12 and 1,
-    0-based), in nanoseconds. Returns a list of durations in milliseconds.
-    """
+    """Read timestamps by name because Android versions use different columns."""
     durations = []
-    in_data = False
-    for line in text.splitlines():
-        line = line.strip()
+    columns = None
+    for raw in text.splitlines():
+        line = raw.strip()
         if line.startswith("---PROFILEDATA---"):
-            in_data = True
+            columns = None
             continue
-        if not in_data or not line or "," not in line:
+        parts = line.rstrip(",").split(",")
+        if parts[0] == "Flags":
+            columns = {name: index for index, name in enumerate(parts)}
             continue
-        parts = line.split(",")
+        if not columns or parts[0] != "0":
+            continue
         try:
-            values = [int(p) for p in parts]
-        except ValueError:
+            start = int(parts[columns["IntendedVsync"]])
+            end = int(parts[columns["FrameCompleted"]])
+        except (KeyError, IndexError, ValueError):
             continue
-        if len(values) < 13:
-            continue
-        intended_vsync, frame_completed = values[1], values[12]
-        if frame_completed <= intended_vsync:
-            continue
-        durations.append((frame_completed - intended_vsync) / 1_000_000.0)
+        if 0 < start < end < 2**63 - 1:
+            durations.append((end - start) / 1_000_000.0)
     return durations
 
 
 def framestat_frame_count(text):
-    return len(parse_framestats(text))
+    # The frame history is a ring buffer. Use the cumulative count for idle FPS.
+    total = re.search(r"Total frames rendered:\s*(\d+)", text)
+    return int(total.group(1)) if total else len(parse_framestats(text))
 
 
 def percentile(values, pct):
@@ -149,15 +146,9 @@ def percentile(values, pct):
 
 def parse_pss_mb(meminfo_text):
     """Total PSS in MB from `dumpsys meminfo <pkg>` (TOTAL line, KB)."""
-    for line in meminfo_text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("TOTAL"):
-            parts = stripped.split()
-            if len(parts) >= 2:
-                try:
-                    return int(parts[1]) / 1024.0
-                except ValueError:
-                    return None
+    match = re.search(r"^\s*TOTAL(?: PSS:)?\s+(\d+)\b", meminfo_text, re.MULTILINE)
+    if match:
+        return int(match.group(1)) / 1024.0
     return None
 
 
@@ -200,7 +191,7 @@ def cold_start(adb, package, activity, key_latency):
     return total
 
 
-def tour(adb):
+def tour(adb, package):
     """The fixed D-pad tour. Returns the number of key events sent."""
     keys = 0
     for _ in range(FOCUS_MOVES):
@@ -221,8 +212,10 @@ def tour(adb):
     adb.key("KEYCODE_BACK")  # menu close
     keys += 1
     time.sleep(0.5)
-    adb.key("KEYCODE_HOME")  # Home press (already home: a no-op, then idle at rest)
-    keys += 1
+    # Home leaves the benchmark package when stable is the default launcher.
+    if package == PACKAGE:
+        adb.key("KEYCODE_HOME")
+        keys += 1
     return keys
 
 
@@ -237,22 +230,27 @@ def one_run(adb, args, run_index):
     adb.shell("dumpsys", "gfxinfo", args.package, "reset", check=False)
     frames_before = framestat_frame_count(
         adb.shell("dumpsys", "gfxinfo", args.package, "framestats"))
-    keys_sent = tour(adb)
+    keys_sent = tour(adb, args.package)
     time.sleep(1.0)
-    tour_frames = parse_framestats(
-        adb.shell("dumpsys", "gfxinfo", args.package, "framestats"))
-    frames_after_tour = len(tour_frames)
-    idle_before = framestat_frame_count(
-        adb.shell("dumpsys", "gfxinfo", args.package, "framestats"))
+    report = adb.shell("dumpsys", "gfxinfo", args.package, "framestats")
+    tour_frames = parse_framestats(report)
+    if not tour_frames:
+        raise RuntimeError("No usable gfxinfo frames for the navigation tour")
+    frames_after_tour = framestat_frame_count(report)
+    idle_before = frames_after_tour
     time.sleep(IDLE_SECONDS)
     idle_after = framestat_frame_count(
         adb.shell("dumpsys", "gfxinfo", args.package, "framestats"))
     idle_fps = (idle_after - idle_before) / IDLE_SECONDS
     meminfo = adb.shell("dumpsys", "meminfo", args.package)
     pss_mb = parse_pss_mb(meminfo)
+    if pss_mb is None:
+        raise RuntimeError("No TOTAL PSS found in dumpsys meminfo")
     dump = adb.shell("dumpsys", "activity", args.package, "--matrix-ui", check=False)
     latency = parse_key_latency(dump)
-    janky = sum(1 for d in tour_frames if d > FRAME_BUDGET_MS)
+    # Prefer the platform deadline metric over an estimate on the last frames.
+    missed = re.search(r"Janky frames:\s*(\d+)", report)
+    janky = int(missed.group(1)) if missed else sum(1 for d in tour_frames if d > FRAME_BUDGET_MS)
     run = {
         "cold_total_time_ms": total_time_ms,
         "keys_sent": keys_sent,

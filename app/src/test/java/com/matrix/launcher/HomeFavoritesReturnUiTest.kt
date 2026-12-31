@@ -40,6 +40,11 @@ class HomeFavoritesReturnUiTest {
                         MediaCard("c2", "Second Show", "", "link-2", metadata = "2024 · IMDb 7.5", mediaType = "Movie"),
                     ),
                 ),
+                MediaRow(
+                    id = "channel-row-2",
+                    title = "Short row",
+                    cards = listOf(MediaCard("single", "Only Show", "", "link-3")),
+                ),
             ),
             status = "",
         )
@@ -84,6 +89,17 @@ class HomeFavoritesReturnUiTest {
         val firstCard = compose.onNodeWithText("First Show")
         firstCard.assertIsFocused()
 
+        firstCard.performKeyInput { pressKey(Key.DirectionLeft) }
+        firstCard.assertIsFocused()
+        firstCard.performKeyInput { pressKey(Key.DirectionDown) }
+        val single = compose.onNodeWithText("Only Show")
+        single.assertIsFocused()
+        single.performKeyInput { pressKey(Key.DirectionRight) }
+        single.assertIsFocused()
+        single.performKeyInput { pressKey(Key.DirectionLeft) }
+        single.assertIsFocused()
+        single.performKeyInput { pressKey(Key.DirectionUp) }
+        firstCard.assertIsFocused()
         firstCard.performKeyInput { pressKey(Key.DirectionUp) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("One").assertIsFocused()

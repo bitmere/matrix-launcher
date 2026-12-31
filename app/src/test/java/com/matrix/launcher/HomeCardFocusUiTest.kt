@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -29,6 +31,41 @@ import org.robolectric.annotation.Config
 class HomeCardFocusUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun focusHandoffOverlapsAndReversesWithoutSnapping() {
+        val first = mutableStateOf(true)
+        val second = mutableStateOf(false)
+        lateinit var outgoing: State<Float>
+        lateinit var incoming: State<Float>
+        compose.setContent {
+            outgoing = rememberCardProgress(first)
+            incoming = rememberCardProgress(second)
+        }
+        compose.mainClock.autoAdvance = false
+        // This test observes state directly, so idle does not imply the spring has settled.
+        compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle {
+            check(outgoing.value == 1f && incoming.value == 0f) { "Initial: ${outgoing.value}, ${incoming.value}" }
+            first.value = false
+            second.value = true
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeUntil(timeoutMillis = 1000) { incoming.value > 0f }
+        compose.mainClock.advanceTimeBy(48)
+        compose.runOnIdle {
+            check(outgoing.value > 0f && outgoing.value < 1f) { "During: ${outgoing.value}, ${incoming.value}" }
+            check(incoming.value > 0f && incoming.value < 1f)
+            check(kotlin.math.abs(outgoing.value + incoming.value - 1f) < .02f)
+            first.value = true
+            second.value = false
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(32)
+        compose.runOnIdle { check(outgoing.value < 1f && incoming.value > 0f) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { check(outgoing.value == 1f && incoming.value == 0f) }
+    }
+
     private val previous = MediaCard(
         "prev", "Previous title", "", "link-prev",
         metadata = "2024 · IMDb 7.1", mediaType = "Movie", summary = "A longer home summary",
@@ -40,11 +77,14 @@ class HomeCardFocusUiTest {
     )
 
     @Test fun downFromSeeAllMovesToTheNextRow() {
-        val layout = HomeMediaCardLayout(viewportHeight = 360.dp, previewBudget = { null }, scrolling = { false })
         val firstReserve = homeRowCaptionReserve(listOf(previous, seeAll))
         val secondReserve = homeRowCaptionReserve(listOf(next))
         compose.setContent {
             MatrixTvTheme {
+                val layout = HomeMediaCardLayout(
+                    viewportHeight = 360.dp, previewBudget = { null }, scrolling = { false },
+                    captions = rememberHomeCaptionStyles(),
+                )
                 Column(Modifier.fillMaxSize()) {
                     val first = rememberLazyListState()
                     val second = rememberLazyListState()

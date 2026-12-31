@@ -81,6 +81,15 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig keyFile ? signingConfigs.release : null
         }
+        // Update the local Preview in place to keep its feed identical across runs.
+        benchmark {
+            initWith release
+            applicationIdSuffix = '.preview'
+            versionNameSuffix = '-benchmark'
+            matchingFallbacks = ['release']
+            signingConfig = preview.signingConfig
+            debuggable = false
+        }
     }
     // A sideloaded launcher only ships English resources; strip unused AndroidX locale tables.
     androidResources { localeFilters += ['en'] }
